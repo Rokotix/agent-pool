@@ -52,7 +52,8 @@ jobs:
           build=true
           if [ "$EVENT" = push ] && [ "$release" = false ]; then build=false; fi
           matrix=$(node -e '
-            const all = { mac: "macos-latest", win: "windows-latest", linux: "ubuntu-latest" };
+            // The Intel macOS runner builds the Apple silicon app too; arm64 runners are often short of capacity.
+            const all = { mac: "macos-15-intel", win: "windows-latest", linux: "ubuntu-latest" };
             const want = process.argv[1].split(/[ ,]+/).filter(t => all[t]);
             console.log(JSON.stringify({ include: want.map(t => ({ target: t, os: all[t] })) }));
           ' "$TARGETS")
