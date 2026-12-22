@@ -51,7 +51,7 @@ The builds are not code-signed yet.
 
 ## Get started
 
-1. **Add your accounts.** Choose **Claude** to sign in through the browser.
+1. **Add your accounts.** Choose **Claude** or **Codex** and sign in through the browser.
 2. **Start the proxy** with the power button.
 3. **Connect your tools** in Settings → Connect: copy the command for Claude Code or Codex, or connect your IDE.
 
