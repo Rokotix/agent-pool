@@ -110,6 +110,10 @@
   .acct:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--panel); }
   .acct.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
   .acct.off { opacity: .55; }
+  .acct[draggable="true"] { cursor: grab; }
+  .acct.dragging { opacity: .4; }
+  .acct.drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
+  .acct.drop-after { box-shadow: 0 3px 0 0 var(--accent); }
   .acct-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
   .acct-top .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
@@ -947,8 +951,8 @@
     <ul>
       <li>The dot shows the state: green ready, yellow paused or no token, red error, grey disabled.</li>
       <li><b>5h</b> and <b>Week</b> are the quota used in the current window. Bars turn yellow at 75% and red at the switch threshold.</li>
-      <li><b>P0, P1…</b> is the priority: lower numbers are used first. Model chips show what the account served recently.</li>
-      <li>Click an account for details: enable or disable, cordon, priority, sign in again, rename, remove.</li>
+      <li>The order is the priority: the account at the top is used first. Drag a card up or down to change it. Model chips show what the account served recently.</li>
+      <li>Click an account for details: enable or disable, cordon, move up or down, sign in again, rename, remove.</li>
     </ul>
 
     <h4>Overview (middle)</h4>
@@ -1285,18 +1289,17 @@ function renderAccounts() {
   $('#acctCount').textContent = list.length ? `· ${list.length}` : '';
   const open = $('#detailModal').classList.contains('on');
   const key = JSON.stringify([list, open && selected, state.settings?.threshold]);
-  if (key !== lastListKey) {
+  if (key !== lastListKey && dragFrom == null) {
     lastListKey = key;
     $('#acctList').innerHTML = list.length ? list.map((a, i) => {
       const h = health(a), q = a.quota || {};
       const tags = [
-        `<span class="tag ptag" title="Priority ${a.priority} · lower is used first">P${a.priority}</span>`,
         a.tier ? `<span class="tag">${esc(a.tier)}</span>` : '',
         a.cordoned ? '<span class="tag warn">cordon</span>' : '',
         h.cls === 'bad' || h.cls === 'warn' || a.disabled ? `<span class="tag ${h.cls}">${h.text}</span>` : '',
         a.live?.active ? '<span class="tag ok">in use</span>' : '',
       ].join('') + (a.live?.recentModels || []).map(m => `<span class="mchip">${esc(m)}</span>`).join('');
-      return `<button class="acct${open && a.name === selected ? ' sel' : ''}${a.disabled ? ' off' : ''}" data-i="${i}">
+      return `<button class="acct${open && a.name === selected ? ' sel' : ''}${a.disabled ? ' off' : ''}" data-i="${i}" draggable="${list.length > 1}" title="Drag to change the order: the top account is used first">
         <div class="acct-top"><span class="sdot ${h.cls}${a.live?.active ? ' active' : ''}" title="${h.text}"></span><span class="nm">${esc(a.name)}</span></div>
         <div class="qrow"><span>5h</span>${bar(q.h5)}<span class="pct">${q.h5 == null ? '—' : pct(q.h5) + '%'}</span></div>
         <div class="qrow"><span>Week</span>${bar(q.d7)}<span class="pct">${q.d7 == null ? '—' : pct(q.d7) + '%'}</span></div>
@@ -1306,6 +1309,55 @@ function renderAccounts() {
   }
   renderDetail();
 }
+// Order = priority: the card at the top is used first. Drag a card to move it; the new order is saved for all.
+let dragFrom = null;
+function saveOrder(list) {
+  state.accounts = list.map((a, i) => ({ ...a, priority: i }));
+  lastListKey = ''; lastDetailKey = '';
+  renderAccounts();
+  api('/api/accounts/order', { accounts: list.map(a => ({ index: a.index, name: a.name })) })
+    .catch(e => toast(e.message)).finally(loadOverview);
+}
+function moveAccount(from, to) {
+  const list = state.accounts.slice();
+  if (from === to || to < 0 || to >= list.length) return;
+  const [a] = list.splice(from, 1);
+  list.splice(to, 0, a);
+  saveOrder(list);
+}
+const clearDrop = () => $$('#acctList .drop-before, #acctList .drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+$('#acctList').addEventListener('dragstart', e => {
+  const b = e.target.closest('.acct'); if (!b) return;
+  dragFrom = +b.dataset.i;
+  b.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', b.dataset.i);
+});
+$('#acctList').addEventListener('dragover', e => {
+  if (dragFrom == null) return;
+  const b = e.target.closest('.acct'); if (!b) return;
+  e.preventDefault();
+  const r = b.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+  clearDrop();
+  if (+b.dataset.i !== dragFrom) b.classList.add(after ? 'drop-after' : 'drop-before');
+});
+$('#acctList').addEventListener('drop', e => {
+  if (dragFrom == null) return;
+  e.preventDefault();
+  const b = e.target.closest('.acct'), from = dragFrom;
+  const after = b?.classList.contains('drop-after');
+  const onCard = b && (b.classList.contains('drop-before') || after);
+  clearDrop(); dragFrom = null;
+  if (!onCard) { lastListKey = ''; return renderAccounts(); }
+  let to = +b.dataset.i + (after ? 1 : 0);
+  if (to > from) to--;
+  if (to === from) { lastListKey = ''; return renderAccounts(); }
+  moveAccount(from, to);
+});
+$('#acctList').addEventListener('dragend', () => {
+  clearDrop();
+  if (dragFrom != null) { dragFrom = null; lastListKey = ''; renderAccounts(); }
+});
 $('#acctList').addEventListener('click', e => {
   const b = e.target.closest('.acct'); if (!b) return;
   selected = state.accounts[+b.dataset.i].name;
@@ -1390,7 +1442,7 @@ function renderDetail() {
   const quotas = [qb('5-hour session', q.h5, q.h5Reset), qb('Week (all models)', q.d7, q.d7Reset)];
   if (q.sonnet != null) quotas.push(qb('Week · Sonnet', q.sonnet, q.sonnetReset));
   if (q.fable != null) quotas.push(qb('Week · Fable', q.fable, q.fableReset));
-  const sub = [a.email && a.email !== a.name ? a.email : '', a.provider === 'openai' || a.provider === 'codex' ? 'Codex' : a.provider === 'anthropic' ? 'Claude' : a.provider, a.tier, `P${a.priority}`].filter(Boolean).map(esc).join(' · ');
+  const sub = [a.email && a.email !== a.name ? a.email : '', a.provider === 'openai' || a.provider === 'codex' ? 'Codex' : a.provider === 'anthropic' ? 'Claude' : a.provider, a.tier].filter(Boolean).map(esc).join(' · ');
 
   $('#detailTitle').textContent = a.name; $('#detailTitle').title = a.name;
   $('#detailSub').innerHTML = sub;
@@ -1417,7 +1469,9 @@ function renderDetail() {
       <div class="sect"><h4>Rotation</h4>
         ${row('Enabled', 'The account takes part in rotation', `<label class="switch"><input type="checkbox" data-d="enabled" ${a.disabled ? '' : 'checked'}><span></span></label>`)}
         ${row('Cordon', 'No new conversations; the ones already on it stay', `<label class="switch"><input type="checkbox" data-d="cordon" ${a.cordoned ? 'checked' : ''}><span></span></label>`)}
-        ${row('Priority', 'Lower is used first', `<input class="prio" type="number" data-d="priority" value="${a.priority}">`)}
+        ${(() => { const i = state.accounts.findIndex(x => x.name === a.name), n = state.accounts.length;
+          return row('Order', `${i + 1} of ${n} · the top of the list is used first. You can also drag cards in the list.`,
+            `<div class="btns"><button data-a="move-up" ${i <= 0 ? 'disabled' : ''}>↑ Up</button><button data-a="move-down" ${i >= n - 1 ? 'disabled' : ''}>↓ Down</button></div>`); })()}
       </div>
       <div class="sect"><h4>Limits &amp; network</h4>
         ${row('End date', ends ? `Stops being used after ${esc(ends)}` : 'Not set: the account has no end date',
@@ -1448,13 +1502,15 @@ $('#detail').addEventListener('change', e => {
   const d = e.target.dataset.d;
   if (d === 'enabled') run([e.target.checked ? 'enable' : 'disable', a.name]);
   else if (d === 'cordon') run([e.target.checked ? 'cordon' : 'uncordon', a.name]);
-  else if (d === 'priority') run(['priority', a.name, String(parseInt(e.target.value, 10) || 0)]);
 });
-$('#detail').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.d === 'priority') e.target.blur(); });
 $('#detail').addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const a = selAcct(); if (!a) return;
   const name = a.name, act = b.dataset.a;
+  if (act === 'move-up' || act === 'move-down') {
+    const i = state.accounts.findIndex(x => x.name === name);
+    return moveAccount(i, act === 'move-up' ? i - 1 : i + 1);
+  }
   if (act === 'switch') return run(['switch', name]);
   if (act === 'relogin') { closeDetail(); return run(['login', '--oauth', '--name', name]); }
   if (act === 'release') return (await uiConfirm({ title: 'Release conversations', message: `Unpin every conversation held by "${name}". They move to other accounts on their next request.`, ok: 'Release' })) && run(['release', name]);

@@ -360,7 +360,8 @@ async function accountsView() {
     endsAt: a.endsAt ?? null,
     routing: maskUrl(a.routing),
   }));
-  return list;
+  // Shown top to bottom in rotation order: lower priority first, config order among equals.
+  return list.sort((x, y) => x.priority - y.priority || x.index - y.index);
 }
 
 function httpGetJson(port, path, apiKey) {
@@ -644,6 +645,13 @@ const server = createServer(async (req, res) => {
       if (bad) return send(res, 400, { error: bad });
       const job = DEMO && (args[0] === 'switch' || args[0] === 'release') ? demoJob(args) : startJob(args);
       return send(res, 200, { id: job.id });
+    }
+    // Account order from the list (drag and drop): top is used first.
+    if (req.method === 'POST' && p === '/api/accounts/order') {
+      const { accounts } = await readBody(req);
+      try { await remote.editConfig({ op: 'order', accounts }); await remote.reloadProxy(); }
+      catch (e) { return send(res, 409, { error: e.message }); }
+      return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/capture') {
       const { args } = await readBody(req);

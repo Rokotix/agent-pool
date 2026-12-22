@@ -1,8 +1,8 @@
 # Release: builds the desktop app for macOS, Windows and Linux and publishes it as a GitHub release.
 #
 # A push to main that changes "version" in package.json to one without a release (tag vX.Y.Z) builds
-# all three and publishes release vX.Y.Z. The app updates itself from the latest release, and the site's
-# Download section reads it too, so nothing else needs to change.
+# all three and publishes release vX.Y.Z. The app updates itself from the latest release,
+# so nothing else needs to change.
 #
 # Run it by hand from the Actions tab for a test build (files come back as run artifacts) or, with
 # "Publish a release" ticked, to release the current version.
@@ -122,7 +122,7 @@ jobs:
       - name: Publish the release
         run: |
           ls -la files
-          # Upload everything to a draft first and publish at the end, so the app and the site only see
+          # Upload everything to a draft first and publish at the end, so the app only sees
           # the new version once all of its files are there.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "Agent Pool ${TAG#v}" --generate-notes files/*

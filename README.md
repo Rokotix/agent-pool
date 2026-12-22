@@ -29,7 +29,6 @@ file is created.
 | `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), terminal (`terminal.mjs`), global rules (`rules.mjs`) |
 | `src/ui/` | The single-page UI (`index.html`) |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
-| `site/` | Landing page, a separate repository ([Rokotix/agent-pool-site](https://github.com/Rokotix/agent-pool-site)); git-ignored here |
 | `build/` | App icon (`icon.png`, rendered from `assets/logo.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |
@@ -104,8 +103,6 @@ From there, nothing else needs doing:
     running from a folder it can write to (straight from the dmg or from Downloads), it falls back to
     the old way: it downloads the new `.dmg` to Downloads,
     checks its sha512, opens it and quits; drag Agent Pool onto Applications and choose Replace.
-- **The site** (`site/`) reads the latest release from the GitHub API when the page opens, so its
-  Download section always offers the newest files without a redeploy.
 
 Run the workflow by hand (Actions → Release → Run workflow) for a test build of chosen targets, whose
 files come back as run artifacts, or tick **Publish a release** to release the current version.

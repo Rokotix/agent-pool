@@ -443,5 +443,7 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     signOut: () => exclusive('signing out', signOut),
     enable,
     addDevice, removeDevice,
+    // Also used by the server for other config edits (account order).
+    editConfig, reloadProxy,
   };
 }

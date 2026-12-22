@@ -4,6 +4,4 @@ data-demo/
 node_modules/
 # build output
 dist/
-# The site is its own repository (Rokotix/agent-pool-site)
-site/
 .DS_Store

@@ -1,7 +1,8 @@
-// Edits proxy.clientKeys through the engine's locked, secret-aware config writer, so a running proxy's own
+// Edits proxy.clientKeys and account order through the engine's locked, secret-aware config writer, so a running proxy's own
 // writes (token refreshes) are never lost. Run as a child of the UI server with TEAMCLAUDE_CONFIG set; it reads
 // one operation as JSON on stdin (keys stay off the command line) and prints { ok } or { ok: false, error }.
 //   { op: 'add', name, key, weeklyUsd|null }   { op: 'remove', name }
+//   { op: 'order', accounts: [{ index, name }, ...] }  top first: the account at position i gets priority i
 
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +15,18 @@ try {
   const op = JSON.parse(input);
   const { atomicConfigUpdate } = await import(pathToFileURL(join(engineDir, 'src', 'config.js')).href);
   await atomicConfigUpdate(cfg => {
+    if (op.op === 'order') {
+      const accts = Array.isArray(cfg.accounts) ? cfg.accounts : [];
+      const list = Array.isArray(op.accounts) ? op.accounts : [];
+      const seen = new Set(list.map(x => x?.index));
+      // The page sends every account, as it saw them; refuse if the file has changed since (added, removed, renamed).
+      if (list.length !== accts.length || seen.size !== accts.length
+        || list.some(x => !Number.isInteger(x?.index) || accts[x.index]?.name !== x.name)) {
+        throw new Error('The account list changed in the meantime. Reload and try again.');
+      }
+      list.forEach((x, i) => { accts[x.index].priority = i; });
+      return;
+    }
     cfg.proxy ||= {};
     const keys = Array.isArray(cfg.proxy.clientKeys) ? cfg.proxy.clientKeys : [];
     if (op.op === 'add') {
