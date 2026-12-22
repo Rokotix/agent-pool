@@ -1,4 +1,4 @@
-// Updates from the release folder set at build time (AP_UPDATE_URL, see README "Releasing").
+// Updates from the release folder set at build time (AP_UPDATE_URL, see docs/development.md "Releasing").
 //
 // Windows and Linux: electron-updater downloads the new build and installs it on restart.
 // macOS: the build is not signed, so Squirrel.Mac (electron-updater's way) refuses it. Instead the app

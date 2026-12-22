@@ -1,4 +1,4 @@
-// electron-builder settings for the desktop app. See README "Desktop app" and "Releasing".
+// electron-builder settings for the desktop app. See docs/development.md "Desktop app" and "Releasing".
 //
 // Updates come from the latest GitHub release of this repo (the Release workflow publishes there).
 // AP_UPDATE_URL points a build at another folder instead, for example https://example.com/agent-pool/.

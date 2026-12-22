@@ -1,150 +1,77 @@
+<div align="center">
+
+<img src="build/icon.png" width="112" alt="">
+
 # Agent Pool
 
-<img src="assets/logo.svg" width="48" alt="">
+**One local proxy for all your Claude and Codex accounts.**
 
-Agent Pool runs several Claude and Codex accounts behind one local proxy. When an account runs low on
-quota, new requests move to the next one, so Claude Code and Codex keep working. Everything is managed
-from a web UI: accounts, rotation and quota settings, model routes and one-click
-IDE setup.
+When an account runs low on quota, new requests move to the next one, so Claude Code and Codex keep working.
 
-The proxy itself is [teamclaude](https://github.com/KarpelesLab/teamclaude) (MIT), vendored in `engine/`.
+[![Release](https://img.shields.io/github/v/release/Rokotix/agent-pool?style=flat-square&label=release&labelColor=0a0a0a&color=c8f169)](https://github.com/Rokotix/agent-pool/releases/latest) ![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-0a0a0a?style=flat-square)
+
+[Website](https://lab.rokotix.com) · [Download](https://github.com/Rokotix/agent-pool/releases/latest) · [Development](docs/development.md)
+
+<img src="docs/screens.png" alt="Agent Pool in demo mode: the overview with quota and activity, the account list, and the Connect settings">
+
+</div>
+
+## Features
+
+- **Account rotation**: set the usage threshold, the account order and how sessions are spread.
+- **Quota at a glance**: 5-hour and weekly usage for every account, with live activity.
+- **One-click IDE setup**: VS Code, Cursor, Windsurf and other VS Code based editors.
+- **Model routes**: choose which accounts serve which models.
+- **Shared rules**: one set of instructions for every agent that uses the pool.
+- **Remote access**: reach the pool from your other devices over your own Cloudflare Tunnel.
+
+## Install
+
+**macOS**
+
+```bash
+curl -fsSL https://github.com/Rokotix/agent-pool/releases/latest/download/install.sh | sh
+```
+
+**Windows and Linux**: get the `.exe`, `.AppImage` or `.deb` from the [latest release](https://github.com/Rokotix/agent-pool/releases/latest).
+
+The app checks for updates itself.
+
+<details>
+<summary>The system blocks the first launch?</summary>
+
+<br>
+
+The builds are not code-signed yet.
+
+- **macOS**, only for a `.dmg` downloaded in a browser: click Done, then System Settings → Privacy & Security → **Open Anyway**. The command above avoids this.
+- **Windows**: More info → **Run anyway**.
+
+</details>
+
+## Get started
+
+1. **Add your accounts.** Choose **Claude** to sign in through the browser.
+2. **Start the proxy** with the power button.
+3. **Connect your tools** in Settings → Connect: copy the command for Claude Code or Codex, or connect your IDE.
+
+## Local by design
+
+The app's server listens on `127.0.0.1` only, and account tokens stay in the app's data folder on your machine. Remote access is off until you set it up, and every remote device needs its own key.
 
 ## Run from source
 
 Requires Node 20 or newer.
 
 ```bash
-npm install          # once: fonts and desktop tooling
-npm start            # http://127.0.0.1:4747/
-npm run demo         # 20 fake accounts and simulated quota, no proxy needed (data in data-demo/)
+npm install
+npm start          # http://127.0.0.1:4747
+npm run demo       # 20 fake accounts, no proxy needed
 ```
 
-Ports: `UI_PORT=4800 TC_PORT=3470 npm start`. `TC_PORT` is only read on the first run, when the config
-file is created.
+Project layout, desktop builds, releases and internals are in [docs/development.md](docs/development.md).
 
-## Layout
+---
 
-| Path | What it is |
-|---|---|
-| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`) |
-| `src/ui/` | The single-page UI (`index.html`) |
-| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
-| `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
-| `electron-builder.config.cjs` | Desktop build settings |
-| `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |
-| `assets/` | Logo |
-| `data/` | Config, state and backups. Holds account tokens: git-ignored |
-
-## Desktop app
-
-The desktop app is the same UI in its own window. It starts the server itself, on its own Electron
-binary in Node mode, so it needs no Node install. Its data lives in the app's data folder rather than
-`data/`:
-
-| OS | Data folder |
-|---|---|
-| macOS | `~/Library/Application Support/Agent Pool/data` |
-| Windows | `%APPDATA%\Agent Pool\data` |
-| Linux | `~/.config/Agent Pool/data` |
-
-Help → Server Log and Help → Data Folder open them. Quitting the app stops the server and any proxy
-started from it.
-
-```bash
-npm run desktop       # run the desktop shell from source
-npm run dist:mac      # dist/: .dmg and .zip for Apple silicon and Intel
-npm run dist:win      # dist/: NSIS installer (.exe) for x64 (Windows on ARM runs it too)
-npm run dist:linux    # dist/: AppImage and .deb for x64. Build on Linux
-```
-
-The **Release** GitHub workflow (`.github/workflows/release.yml`) builds all three on their own runners
-and publishes them; see below.
-
-The builds are not code-signed:
-
-- **macOS** signs ad hoc only, without a Developer ID or notarization. A `.dmg` downloaded in a browser is
-  marked as coming from the internet, and Gatekeeper blocks the app's first launch ("Apple could not
-  verify…"): click Done, then System Settings → Privacy & Security → **Open Anyway**. The dmg window
-  shows these steps. It is needed once: updates are downloaded by the app itself and open without it.
-  To skip it entirely, install from Terminal instead; a copy fetched with `curl` carries no such mark:
-
-  ```bash
-  curl -fsSL https://github.com/Rokotix/agent-pool/releases/latest/download/install.sh | sh
-  ```
-
-  The script (`scripts/install.sh`, attached to every release) picks the Apple silicon or Intel build,
-  checks its sha512, puts Agent Pool in `/Applications` (or `~/Applications`) and opens it. Run it again
-  to update by hand.
-- **Windows** SmartScreen shows "Windows protected your PC": More info → Run anyway.
-
-## Releasing and updates
-
-Releases are automatic. Raise `version` in `package.json` and push to `main`:
-
-```bash
-npm version patch --no-git-tag-version   # or minor / major, or edit package.json
-git commit -am "Release 0.1.1" && git push
-```
-
-The **Release** workflow then builds macOS, Windows and Linux on GitHub's runners and publishes GitHub
-release `v0.1.1` with every file attached. It uploads to a draft and publishes only when all files
-are there. A push that does not change the version to a new one builds nothing.
-
-From there, nothing else needs doing:
-
-- **The app** checks `https://github.com/Rokotix/agent-pool/releases/latest/download/latest*.yml` at
-  launch and every 6 hours. When there is a newer version an **Update to vX.Y.Z** button appears in the
-  header (the app menu has **Check for Updates…**).
-  - **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and
-    restarts.
-  - **macOS**: Update downloads the new `.zip`, checks its sha512, quits, swaps the app bundle in place
-    and opens it again (Squirrel.Mac, electron-updater's way, needs a signed app). If the app is not
-    running from a folder it can write to (straight from the dmg or from Downloads), it falls back to
-    the old way: it downloads the new `.dmg` to Downloads,
-    checks its sha512, opens it and quits; drag Agent Pool onto Applications and choose Replace.
-
-Run the workflow by hand (Actions → Release → Run workflow) for a test build of chosen targets, whose
-files come back as run artifacts, or tick **Publish a release** to release the current version.
-
-To serve updates from your own server instead, set the repository variable `AP_UPDATE_URL` (or the
-environment variable for a local build) to that folder and upload the release files there, the
-`latest*.yml` files last. Apps built before the change keep checking the old place.
-
-## Isolation from a standalone teamclaude
-
-Agent Pool can run next to a separately installed teamclaude without touching it.
-
-| | Standalone teamclaude | Agent Pool |
-|---|---|---|
-| Config | `~/.config/teamclaude.json` | `data/agent-pool.json` |
-| Proxy port | 3456 | 3466 (3456 is refused) |
-| Code | global install | `engine/` |
-| Self-update | on | off |
-
-Commands that would write outside this folder are refused in the UI: `run`, `attach`, `update`,
-`callback`, `service install/uninstall`, `alias --install` and `codex-config --install`.
-
-## IDE setup
-
-Settings → Connect finds VS Code, Cursor, Windsurf, VSCodium and other VS Code based IDEs. **Connect**
-installs the Claude Code extension when it is missing and sets `claudeCode.environmentVariables` to
-`ANTHROPIC_BASE_URL=http://localhost:3466` in the IDE's `settings.json`, edited in place so comments
-survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
-`data/ide-backups/`; **Disconnect** restores them. Reload the IDE window afterwards.
-
-## Global rules
-
-Settings → Rotation → Rules holds instructions for every agent that goes through the pool: Claude Code, Codex, IDE
-extensions and your remote devices alike. The proxy adds them to each model request, so a change applies
-from the next request on, including in running sessions. Nothing is written to the agents' own files, and
-agents that do not use the pool are not affected. The text is kept in `data/rules.json`.
-
-Versions up to 0.1.3 wrote the rules into a marked block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`.
-Applying rules removes that block; the file is copied to `data/rules-backups/` first.
-
-## Notes
-
-- **Import from Claude Code** shares that login's refresh token with any other tool that holds it, and
-  the two can invalidate each other. Prefer adding accounts with **Claude** (browser sign-in).
-- Stopping the server also stops a proxy it started.
-- The server binds to 127.0.0.1, checks the Host header and requires a token generated at each launch.
+The proxy is [teamclaude](https://github.com/KarpelesLab/teamclaude) (MIT), vendored in [`engine/`](engine/).
+Developed by [Rokotix Labs](https://rokotix.com).
