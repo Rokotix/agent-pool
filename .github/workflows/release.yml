@@ -1,39 +1,76 @@
-# Builds the desktop app for macOS, Windows and Linux.
-# Run it from the Actions tab, or push a tag such as v0.2.0. The installers and the latest*.yml update
-# files are attached to the run as artifacts; upload them to the folder in the AP_UPDATE_URL variable.
-name: Desktop build
+# Release: builds the desktop app for macOS, Windows and Linux and publishes it as a GitHub release.
+#
+# A push to main that changes "version" in package.json to one without a release (tag vX.Y.Z) builds
+# all three and publishes release vX.Y.Z. The app updates itself from the latest release, and the site's
+# Download section reads it too, so nothing else needs to change.
+#
+# Run it by hand from the Actions tab for a test build (files come back as run artifacts) or, with
+# "Publish a release" ticked, to release the current version.
+name: Release
 
 on:
+  push:
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
     inputs:
       targets:
         description: 'Which builds: any of mac, win, linux'
         default: 'mac,win,linux'
-  push:
-    tags: ['v*']
+      release:
+        description: 'Publish a release of the version in package.json (needs all three builds)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
+      version: ${{ steps.p.outputs.version }}
+      build: ${{ steps.p.outputs.build }}
+      release: ${{ steps.p.outputs.release }}
+      matrix: ${{ steps.p.outputs.matrix }}
     steps:
-      - id: m
+      - uses: actions/checkout@v4
+      - id: p
         env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           TARGETS: ${{ inputs.targets || 'mac,win,linux' }}
+          WANT_RELEASE: ${{ inputs.release }}
         run: |
-          node -e '
+          version=$(node -p "require('./package.json').version")
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exists=true; else exists=false; fi
+          release=false
+          if [ "$exists" = false ] && { [ "$EVENT" = push ] || [ "$WANT_RELEASE" = true ]; }; then release=true; fi
+          # A release needs every build; a push that does not release builds nothing.
+          if [ "$release" = true ]; then TARGETS=mac,win,linux; fi
+          build=true
+          if [ "$EVENT" = push ] && [ "$release" = false ]; then build=false; fi
+          matrix=$(node -e '
             const all = { mac: "macos-latest", win: "windows-latest", linux: "ubuntu-latest" };
-            const want = process.env.TARGETS.split(/[ ,]+/).filter(t => all[t]);
-            console.log("matrix=" + JSON.stringify({ include: want.map(t => ({ target: t, os: all[t] })) }));
-          ' >> "$GITHUB_OUTPUT"
+            const want = process.argv[1].split(/[ ,]+/).filter(t => all[t]);
+            console.log(JSON.stringify({ include: want.map(t => ({ target: t, os: all[t] })) }));
+          ' "$TARGETS")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "v$version: release exists=$exists, build=$build, release=$release, targets=$TARGETS" >> "$GITHUB_STEP_SUMMARY"
+
   build:
     needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
+      # Empty unless the repository variable is set: then updates come from GitHub releases.
       AP_UPDATE_URL: ${{ vars.AP_UPDATE_URL }}
     steps:
       - uses: actions/checkout@v4
@@ -59,3 +96,27 @@ jobs:
             dist/*.deb
             dist/*.blockmap
             dist/latest*.yml
+
+  release:
+    needs: [plan, build]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish the release
+        run: |
+          ls -la files
+          # Upload everything to a draft first and publish at the end, so the app and the site only see
+          # the new version once all of its files are there.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Agent Pool ${TAG#v}" --generate-notes files/*
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

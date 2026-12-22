@@ -29,6 +29,7 @@ file is created.
 | `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), terminal (`terminal.mjs`), global rules (`rules.mjs`) |
 | `src/ui/` | The single-page UI (`index.html`) |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
+| `site/` | Landing page, a separate repository ([Rokotix/agent-pool-site](https://github.com/Rokotix/agent-pool-site)); git-ignored here |
 | `build/` | App icon (`icon.png`, rendered from `assets/logo.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |
@@ -53,12 +54,12 @@ started from it.
 ```bash
 npm run desktop       # run the desktop shell from source
 npm run dist:mac      # dist/: .dmg and .zip for Apple silicon and Intel
-npm run dist:win      # dist/: NSIS installer (.exe) for x64 and arm64
+npm run dist:win      # dist/: NSIS installer (.exe) for x64 (Windows on ARM runs it too)
 npm run dist:linux    # dist/: AppImage and .deb for x64. Build on Linux (node-pty is compiled there)
 ```
 
-The **Desktop build** GitHub workflow (`.github/workflows/release.yml`) builds all three on their own
-runners. Run it from the Actions tab or push a `v*` tag; the files come back as run artifacts.
+The **Release** GitHub workflow (`.github/workflows/release.yml`) builds all three on their own runners
+and publishes them; see below.
 
 The builds are not code-signed:
 
@@ -68,27 +69,36 @@ The builds are not code-signed:
 
 ## Releasing and updates
 
-The app checks for a new version at launch and every 6 hours, from a folder on your own server. When
-one is found, an **Update to vX.Y.Z** button appears in the header (Help shows the version and a
-**Check for updates** button; the app menu has **Check for Updates…**).
+Releases are automatic. Raise `version` in `package.json` and push to `main`:
 
-- **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and restarts.
-- **macOS**: an unsigned app cannot replace itself, so Update downloads the new `.dmg` to Downloads,
-  checks its sha512, opens it and quits; drag Agent Pool onto Applications and choose Replace.
+```bash
+npm version patch --no-git-tag-version   # or minor / major, or edit package.json
+git commit -am "Release 0.1.1" && git push
+```
 
-To release:
+The **Release** workflow then builds macOS, Windows and Linux on GitHub's runners and publishes GitHub
+release `v0.1.1` with every file attached. It uploads to a draft and publishes only when all files
+are there. A push that does not change the version to a new one builds nothing.
 
-1. Raise `version` in `package.json` (updates are found by version number), commit, tag `vX.Y.Z`.
-2. Build with the update folder set, either in the workflow (repository variable `AP_UPDATE_URL`) or
-   locally: `AP_UPDATE_URL=https://example.com/agent-pool/ npm run dist:mac`.
-   A build made without `AP_UPDATE_URL` never checks for updates.
-3. Upload everything from `dist/` (or the workflow artifacts) to that folder: the installers, the
-   `.zip` files, the `.blockmap` files and `latest-mac.yml`, `latest.yml` (Windows) and
-   `latest-linux.yml`. Upload the installers first and the `latest*.yml` files last, so nobody is told
-   about a version whose files are not there yet.
+From there, nothing else needs doing:
 
-The folder must be served over HTTPS (plain HTTP works only for testing on 127.0.0.1). Changing the URL
-later needs one more build with the new value, installed the old way.
+- **The app** checks `https://github.com/Rokotix/agent-pool/releases/latest/download/latest*.yml` at
+  launch and every 6 hours. When there is a newer version an **Update to vX.Y.Z** button appears in the
+  header (Help shows the version and a **Check for updates** button; the app menu has **Check for
+  Updates…**).
+  - **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and
+    restarts.
+  - **macOS**: an unsigned app cannot replace itself, so Update downloads the new `.dmg` to Downloads,
+    checks its sha512, opens it and quits; drag Agent Pool onto Applications and choose Replace.
+- **The site** (`site/`) reads the latest release from the GitHub API when the page opens, so its
+  Download section always offers the newest files without a redeploy.
+
+Run the workflow by hand (Actions → Release → Run workflow) for a test build of chosen targets, whose
+files come back as run artifacts, or tick **Publish a release** to release the current version.
+
+To serve updates from your own server instead, set the repository variable `AP_UPDATE_URL` (or the
+environment variable for a local build) to that folder and upload the release files there, the
+`latest*.yml` files last. Apps built before the change keep checking the old place.
 
 ## Isolation from a standalone teamclaude
 
