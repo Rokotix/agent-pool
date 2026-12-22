@@ -1,0 +1,24 @@
+{
+  "name": "agent-pool",
+  "productName": "Agent Pool",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pool Claude and Codex accounts behind one local proxy, managed from a web UI.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server/server.mjs",
+    "demo": "node -e \"process.env.DEMO='1';import('./src/server/server.mjs')\""
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-web-links": "^0.11.0",
+    "@xterm/xterm": "^5.5.0",
+    "electron-updater": "^6.8.11",
+    "node-pty": "^1.0.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
