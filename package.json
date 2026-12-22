@@ -5,9 +5,14 @@
   "version": "0.1.0",
   "description": "Pool Claude and Codex accounts behind one local proxy, managed from a web UI.",
   "type": "module",
+  "main": "src/desktop/main.cjs",
   "scripts": {
     "start": "node src/server/server.mjs",
-    "demo": "node -e \"process.env.DEMO='1';import('./src/server/server.mjs')\""
+    "demo": "node -e \"process.env.DEMO='1';import('./src/server/server.mjs')\"",
+    "desktop": "electron .",
+    "dist:mac": "electron-builder --config electron-builder.config.cjs --mac --publish never",
+    "dist:win": "electron-builder --config electron-builder.config.cjs --win --publish never",
+    "dist:linux": "electron-builder --config electron-builder.config.cjs --linux --publish never"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
@@ -20,5 +25,6 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
-  }
+  },
+  "author": "Agent Pool"
 }

@@ -324,6 +324,12 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// Started by the desktop app: it asks over IPC (signals do not reach a child on Windows), and if the app
+// goes away without asking, the server goes with it.
+if (process.send) {
+  process.on('message', m => { if (m?.type === 'shutdown') shutdown(); });
+  process.on('disconnect', shutdown);
+}
 
 // ── data for the page ──────────────────────────────────────
 
@@ -446,10 +452,35 @@ async function withLive(list, cfg, status) {
   });
 }
 
+const WIN = process.platform === 'win32';
+
+// The command that starts the engine's `run` in the user's terminal. In the desktop app the engine runs on
+// the app's own binary in Node mode; on Windows the terminal is PowerShell.
+function runLine() {
+  const q = s => JSON.stringify(s);
+  const vars = { TEAMCLAUDE_CONFIG: CONFIG_PATH, TEAMROUTER_CONFIG: CONFIG_PATH, TEAMCLAUDE_DISABLE_AUTOUPDATE: '1', TEAMROUTER_DISABLE_AUTOUPDATE: '1' };
+  const electron = !!process.versions.electron;
+  if (electron) vars.ELECTRON_RUN_AS_NODE = '1';
+  const node = electron || WIN ? q(process.execPath) : 'node';
+  if (WIN) return Object.entries(vars).map(([k, v]) => `$env:${k}=${q(v)}; `).join('') + `& ${node} ${q(ENTRY)} run`;
+  return Object.entries(vars).map(([k, v]) => `${k}=${v === '1' ? v : q(v)} `).join('') + `${node} ${q(ENTRY)} run`;
+}
+
 // Which CLIs the user's login shell can find (the terminal tab runs that shell, so its PATH is the one that counts).
 async function findClis() {
-  const shell = process.env.SHELL || '/bin/zsh';
   const names = ['claude', 'codex', 'npm', 'brew', 'curl'];
+  if (WIN) {
+    const found = {};
+    for (const n of names) {
+      found[n] = await new Promise(res => {
+        const c = spawn('where.exe', [n], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+        let o = ''; c.stdout.on('data', d => { o += d; });
+        c.on('close', code => res(code === 0 ? o.split(/\r?\n/)[0].trim() || null : null)); c.on('error', () => res(null));
+      });
+    }
+    return found;
+  }
+  const shell = process.env.SHELL || '/bin/zsh';
   const script = names.map(n => `printf '%s=%s\\n' ${n} "$(command -v ${n} 2>/dev/null)"`).join('; ');
   const out = await new Promise(res => {
     const c = spawn(shell, ['-lc', script], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env } });
@@ -475,6 +506,9 @@ async function overview() {
     serving: status ? servingRows(status).map(r => ({ label: r.label, side: r.side, movedFrom: r.movedFrom, accounts: r.accounts.map(x => ({ name: x.name, at: x.at, moved: !!x.from })) })) : [],
     configPath: CONFIG_PATH,
     cliEntry: ENTRY,
+    runLine: runLine(),
+    platform: process.platform,
+    desktop: !!process.env.AP_DESKTOP,
     port,
     up,
     managed: proxy.running,
@@ -675,4 +709,5 @@ server.listen(UI_PORT, '127.0.0.1', () => {
   console.log(`Config:         ${CONFIG_PATH}`);
   console.log(`Proxy port:     see the config (default ${cfgPort}); never 3456.`);
   console.log('Ctrl+C to quit (a proxy started from the UI stops too).');
+  process.send?.({ type: 'ready', url: `http://127.0.0.1:${UI_PORT}/` });
 });

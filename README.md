@@ -26,12 +26,69 @@ file is created.
 
 | Path | What it is |
 |---|---|
-| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), terminal (`terminal.mjs`) |
+| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), terminal (`terminal.mjs`), global rules (`rules.mjs`) |
 | `src/ui/` | The single-page UI (`index.html`) |
-| `src/desktop/` | Desktop app shell (Electron) |
+| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
+| `build/` | App icon (`icon.png`, rendered from `assets/logo.svg`) |
+| `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |
-| `assets/` | Logo and app icon |
+| `assets/` | Logo |
 | `data/` | Config, state and backups. Holds account tokens: git-ignored |
+
+## Desktop app
+
+The desktop app is the same UI in its own window. It starts the server itself, on its own Electron
+binary in Node mode, so it needs no Node install. Its data lives in the app's data folder rather than
+`data/`:
+
+| OS | Data folder |
+|---|---|
+| macOS | `~/Library/Application Support/Agent Pool/data` |
+| Windows | `%APPDATA%\Agent Pool\data` |
+| Linux | `~/.config/Agent Pool/data` |
+
+Help → Server Log and Help → Data Folder open them. Quitting the app stops the server and any proxy
+started from it.
+
+```bash
+npm run desktop       # run the desktop shell from source
+npm run dist:mac      # dist/: .dmg and .zip for Apple silicon and Intel
+npm run dist:win      # dist/: NSIS installer (.exe) for x64 and arm64
+npm run dist:linux    # dist/: AppImage and .deb for x64. Build on Linux (node-pty is compiled there)
+```
+
+The **Desktop build** GitHub workflow (`.github/workflows/release.yml`) builds all three on their own
+runners. Run it from the Actions tab or push a `v*` tag; the files come back as run artifacts.
+
+The builds are not code-signed:
+
+- **macOS** signs ad hoc only. The first launch of a downloaded copy is blocked by Gatekeeper: right-click
+  the app → Open, or System Settings → Privacy & Security → Open Anyway.
+- **Windows** SmartScreen shows "Windows protected your PC": More info → Run anyway.
+
+## Releasing and updates
+
+The app checks for a new version at launch and every 6 hours, from a folder on your own server. When
+one is found, an **Update to vX.Y.Z** button appears in the header (Help shows the version and a
+**Check for updates** button; the app menu has **Check for Updates…**).
+
+- **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and restarts.
+- **macOS**: an unsigned app cannot replace itself, so Update downloads the new `.dmg` to Downloads,
+  checks its sha512, opens it and quits; drag Agent Pool onto Applications and choose Replace.
+
+To release:
+
+1. Raise `version` in `package.json` (updates are found by version number), commit, tag `vX.Y.Z`.
+2. Build with the update folder set, either in the workflow (repository variable `AP_UPDATE_URL`) or
+   locally: `AP_UPDATE_URL=https://example.com/agent-pool/ npm run dist:mac`.
+   A build made without `AP_UPDATE_URL` never checks for updates.
+3. Upload everything from `dist/` (or the workflow artifacts) to that folder: the installers, the
+   `.zip` files, the `.blockmap` files and `latest-mac.yml`, `latest.yml` (Windows) and
+   `latest-linux.yml`. Upload the installers first and the `latest*.yml` files last, so nobody is told
+   about a version whose files are not there yet.
+
+The folder must be served over HTTPS (plain HTTP works only for testing on 127.0.0.1). Changing the URL
+later needs one more build with the new value, installed the old way.
 
 ## Isolation from a standalone teamclaude
 

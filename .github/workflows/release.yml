@@ -1,0 +1,49 @@
+# Builds the desktop app for macOS, Windows and Linux.
+# Run it from the Actions tab, or push a tag such as v0.2.0. The installers and the latest*.yml update
+# files are attached to the run as artifacts; upload them to the folder in the AP_UPDATE_URL variable.
+name: Desktop build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: mac
+          - os: windows-latest
+            target: win
+          - os: ubuntu-latest
+            target: linux
+    runs-on: ${{ matrix.os }}
+    env:
+      AP_UPDATE_URL: ${{ vars.AP_UPDATE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install build tools (Linux)
+        if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential python3 rpm libarchive-tools
+      # node-pty has no Linux prebuild; npm ci compiles it here.
+      - run: npm ci
+      - run: npm run dist:${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-pool-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.blockmap
+            dist/latest*.yml

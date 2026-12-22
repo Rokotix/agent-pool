@@ -32,7 +32,8 @@ export async function createTerminal({ root, allowRequest }) {
   function shellEnv() {
     const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'AgentPool' };
     // Settings that belong to this UI server, not to the user's shell.
-    for (const k of ['UI_PORT', 'TC_PORT', 'DEMO']) delete env[k];
+    // ELECTRON_RUN_AS_NODE comes from the desktop app and would break Electron apps started from the shell.
+    for (const k of ['UI_PORT', 'TC_PORT', 'DEMO', 'AP_DATA_DIR', 'AP_DESKTOP', 'ELECTRON_RUN_AS_NODE']) delete env[k];
     return env;
   }
 

@@ -290,6 +290,12 @@
   .radd-row { display: flex; gap: 8px; align-items: center; }
   .radd-row input { flex: 1; }
   .radd-row small { color: var(--muted); font-size: 12px; }
+  .update-pill { height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-size: 12.5px; white-space: nowrap; }
+  .update-pill:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  .update-pill:disabled { opacity: .85; cursor: default; }
+  .update-pill.err { border-color: var(--warn); background: transparent; }
+  .help-version { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; display: flex; gap: 10px; align-items: center; }
+  .help-version button { height: 26px; font-size: 12px; }
   .rules-intro { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   #rulesText { width: 100%; height: 210px; resize: vertical; font: 12.5px/1.55 var(--mono); padding: 10px 12px; }
   .rules-targets { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
@@ -406,6 +412,7 @@
   <span id="proxyPill" class="statusdot" role="img" aria-label="proxy off" title="proxy off"></span>
   <a id="dashLink" href="#" target="_blank" rel="noopener" hidden>Dashboard ↗</a>
   <span class="spacer"></span>
+  <button class="update-pill" id="btnUpdate" hidden></button>
   <span class="info" id="isoInfo">own config</span>
   <button class="iconbtn" id="btnConnect" title="Run Claude Code / Codex through Agent Pool" aria-label="Run Claude Code through Agent Pool" aria-haspopup="menu">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
@@ -743,6 +750,7 @@
     <h4>Phím tắt</h4>
     <ul><li><kbd>Esc</kbd> đóng cửa sổ đang mở. <kbd>Enter</kbd> chạy lệnh gõ ở Output.</li></ul>
    </div>
+   <div class="help-version" id="helpVersion" hidden></div>
   </div>
 </div>
 
@@ -944,9 +952,6 @@ async function loadOverview() {
   renderOverview();
   renderAccounts();
   updateRunButtons();
-  const node = 'node ' + JSON.stringify(state.cliEntry);
-  const cp = JSON.stringify(state.configPath);
-  state.runLine = `TEAMCLAUDE_CONFIG=${cp} TEAMROUTER_CONFIG=${cp} TEAMCLAUDE_DISABLE_AUTOUPDATE=1 TEAMROUTER_DISABLE_AUTOUPDATE=1 ${node} run`;
 }
 
 // ── accounts: list (left) + detail (middle) ──
@@ -1457,6 +1462,39 @@ $('#rtAdd').onclick = async () => {
   else toast('Adding the route failed, see Output');
   renderRoutes();
 };
+// Desktop app only: version and updates, through the bridge in src/desktop/preload.cjs.
+const desk = window.agentPoolDesktop || null;
+let deskInfo = null;
+function renderUpdate(u) {
+  const b = $('#btnUpdate');
+  if (!u) return;
+  deskInfo.update = u;
+  const show = { available: `Update to v${u.version}`, downloading: u.progress == null ? 'Downloading…' : `Downloading ${u.progress}%`, ready: u.manual ? 'Opening installer…' : 'Restarting…', error: u.version ? 'Update failed, retry' : null };
+  const label = show[u.status];
+  b.hidden = !label;
+  if (label) b.textContent = label;
+  b.disabled = u.status === 'downloading' || u.status === 'ready';
+  b.classList.toggle('err', u.status === 'error');
+  b.title = u.status === 'error' ? u.error || '' : u.status === 'available' ? 'A new version of Agent Pool is ready to install' : '';
+  const hv = $('#helpVersion');
+  hv.hidden = false;
+  const line = { checking: 'checking for updates…', none: 'up to date', available: `v${u.version} available`, error: `update check failed: ${u.error || ''}`, unsupported: 'updates not set up for this build' }[u.status] || '';
+  hv.innerHTML = `<span>Agent Pool v${esc(deskInfo.version)}${line ? ' · ' + esc(line) : ''}</span>${u.enabled ? '<button id="btnCheckUpd">Check for updates</button>' : ''}`;
+  const c = $('#btnCheckUpd'); if (c) c.onclick = () => desk.checkForUpdates().then(s => renderUpdate(s?.update));
+}
+if (desk) {
+  desk.info().then(i => { deskInfo = i; if (i) renderUpdate(i.update); });
+  desk.onUpdate(s => { if (deskInfo) renderUpdate(s.update); });
+  $('#btnUpdate').onclick = async () => {
+    const u = deskInfo?.update; if (!u) return;
+    const msg = u.manual
+      ? 'The new version is downloaded and its installer opens. Drag Agent Pool onto Applications to replace this copy; Agent Pool quits, and a proxy started here stops.'
+      : 'The new version is downloaded, then Agent Pool restarts to install it. A proxy started here stops; start it again once the app is back.';
+    if (!(await uiConfirm({ title: `Update to v${u.version}?`, message: msg, code: u.notes || undefined, ok: 'Update' }))) return;
+    renderUpdate((await desk.installUpdate())?.update);
+  };
+}
+
 let rulesData = null;
 async function loadRules() {
   try { rulesData = await api('/api/rules'); } catch (e) { $('#rulesInfo').textContent = e.message; return; }
@@ -1683,7 +1721,8 @@ function loadScript(src) {
 // has no usable account for it. A CLI missing on this machine is installed in the terminal, after asking.
 const CLIS = {
   claude: { label: 'Claude Code', provider: 'anthropic', flag: '',
-    install: c => c.curl ? 'curl -fsSL https://claude.ai/install.sh | bash' : c.npm ? 'npm install -g @anthropic-ai/claude-code' : null },
+    install: c => state.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex'
+      : c.curl ? 'curl -fsSL https://claude.ai/install.sh | bash' : c.npm ? 'npm install -g @anthropic-ai/claude-code' : null },
   codex: { label: 'Codex', provider: 'codex', flag: ' --codex',
     install: c => c.npm ? 'npm install -g @openai/codex' : c.brew ? 'brew install codex' : null },
 };
@@ -1711,8 +1750,9 @@ async function startCli(k) {
   const cmd = c.install(found);
   if (!cmd) return toast(`${c.label} CLI is not installed, and neither ${k === 'claude' ? 'curl nor npm' : 'npm nor Homebrew'} was found to install it.`);
   if (!(await uiConfirm({ title: `Install ${c.label}?`, message: `${c.label} CLI is not installed on this machine. This command runs in the terminal, then ${c.label} starts through Agent Pool:`, code: cmd, ok: 'Install' }))) return;
-  // The installer may put the binary in ~/.local/bin, which this shell has not picked up yet.
-  xt.type(`${cmd} && export PATH="$HOME/.local/bin:$PATH" && hash -r && ${run}\r`);
+  // The installer may put the binary in a folder this shell has not picked up yet.
+  if (state.platform === 'win32') xt.type(`${cmd}; $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "$HOME\\.local\\bin"; ${run}\r`);
+  else xt.type(`${cmd} && export PATH="$HOME/.local/bin:$PATH" && hash -r && ${run}\r`);
 }
 $('#tRunClaude').onclick = () => startCli('claude');
 $('#tRunCodex').onclick = () => startCli('codex');
