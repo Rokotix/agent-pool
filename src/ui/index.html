@@ -290,6 +290,15 @@
   .radd-row { display: flex; gap: 8px; align-items: center; }
   .radd-row input { flex: 1; }
   .radd-row small { color: var(--muted); font-size: 12px; }
+  .rules-intro { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  #rulesText { width: 100%; height: 210px; resize: vertical; font: 12.5px/1.55 var(--mono); padding: 10px 12px; }
+  .rules-targets { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
+  .rtarget { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .rtarget:last-child { border-bottom: 0; }
+  .rtarget input { margin: 0; accent-color: var(--accent); }
+  .rtarget b { font-weight: 600; font-size: 13px; }
+  .rtarget small { display: block; color: var(--muted); font-size: 11.5px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rtarget > div { min-width: 0; }
   .radd-title { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
   .picker { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; }
   .picker-head { display: flex; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--line); }
@@ -526,6 +535,7 @@
   <div class="stabs" id="settingsTabs" role="tablist">
     <button class="on" data-tab="rotation" role="tab">Rotation &amp; quota</button>
     <button data-tab="routes" role="tab">Model routes</button>
+    <button data-tab="rules" role="tab">Global rules</button>
   </div>
   <div class="drawer-body">
     <div class="spanel" data-panel="rotation">
@@ -544,6 +554,16 @@
       <label class="igrp" id="warmGrp"><input id="warm" type="number" min="60" placeholder="600"><span>sec</span></label>
       <label class="igrp" id="warmTimeGrp"><input id="warmTime" placeholder="15:30"><span>HH:MM</span></label>
       <input id="warmTz" placeholder="Timezone"></div></div>
+    </div>
+
+    <div class="spanel" data-panel="rules" hidden>
+      <p class="rules-intro">Instructions every Claude Code and Codex session on this machine follows, in the terminal and in the IDE.
+        They are written into each agent's global instruction file, inside a marked block; the rest of the file is left alone.</p>
+      <textarea id="rulesText" spellcheck="false" placeholder="- Answer in English.
+- Run the tests before you commit.
+- Never push to main without asking."></textarea>
+      <div class="rules-targets" id="rulesTargets"></div>
+      <div class="radd-row"><small id="rulesInfo"></small><span class="spacer"></span><button class="primary" id="rulesSave">Apply rules</button></div>
     </div>
 
     <div class="spanel" data-panel="routes" hidden>
@@ -649,6 +669,7 @@
     <ul>
       <li><b>Rotation &amp; quota</b>: the switch threshold, how new sessions are spread, quota refresh and keep-warm. Press Save.</li>
       <li><b>Model routes</b>: reserve accounts for models matching a pattern (e.g. <code>*opus*</code>). The first matching route wins; changes apply at once.</li>
+      <li><b>Global rules</b>: instructions every Claude Code and Codex session follows (CLI and IDE). They go into a marked block in <code>~/.claude/CLAUDE.md</code> and <code>~/.codex/AGENTS.md</code>; your own text in those files is kept, and a backup is saved before each change. Clear the text and apply to remove them.</li>
     </ul>
 
     <h4>Connect an IDE <span class="ico">&lt;/&gt;</span></h4>
@@ -703,6 +724,7 @@
     <ul>
       <li><b>Rotation &amp; quota</b>: ngưỡng chuyển tài khoản, cách chia phiên mới, tự cập nhật quota và keep-warm. Bấm Save để lưu.</li>
       <li><b>Model routes</b>: dành riêng một nhóm tài khoản cho các model khớp mẫu (vd <code>*opus*</code>). Route đầu tiên khớp được dùng; thay đổi có hiệu lực ngay.</li>
+      <li><b>Global rules</b>: các quy tắc mà mọi phiên Claude Code và Codex (CLI lẫn IDE) phải tuân theo. Chúng được ghi vào một khối có đánh dấu trong <code>~/.claude/CLAUDE.md</code> và <code>~/.codex/AGENTS.md</code>; nội dung riêng của bạn trong các file đó được giữ nguyên và file được sao lưu trước mỗi lần thay đổi. Xoá hết nội dung rồi Apply để gỡ.</li>
     </ul>
 
     <h4>Kết nối IDE <span class="ico">&lt;/&gt;</span></h4>
@@ -1435,9 +1457,42 @@ $('#rtAdd').onclick = async () => {
   else toast('Adding the route failed, see Output');
   renderRoutes();
 };
+let rulesData = null;
+async function loadRules() {
+  try { rulesData = await api('/api/rules'); } catch (e) { $('#rulesInfo').textContent = e.message; return; }
+  $('#rulesText').value = rulesData.text;
+  renderRuleTargets();
+}
+function renderRuleTargets() {
+  const d = rulesData;
+  $('#rulesTargets').innerHTML = d.files.map(f => {
+    const on = d.targets[f.id];
+    const st = !on ? (f.applied ? '<span class="tag warn">will be removed</span>' : '<span class="tag">off</span>')
+      : !d.text && !f.applied ? '<span class="tag">no rules yet</span>'
+      : f.inSync && f.applied ? '<span class="tag ok">applied</span>'
+      : !f.exists ? '<span class="tag">file will be created</span>' : '<span class="tag warn">not applied yet</span>';
+    return `<label class="rtarget"><input type="checkbox" data-rt="${f.id}" ${on ? 'checked' : ''}>
+      <div><b>${esc(f.label)}</b><small title="${esc(f.path)}">${esc(f.display || f.path)}${f.ownContent ? ' · has your own instructions too (kept)' : ''}</small></div>${st}</label>`;
+  }).join('');
+  $('#rulesInfo').textContent = d.readOnly ? 'Demo mode: rules are not written.' : d.updatedAt ? `Last applied ${fmtAgo(Date.parse(d.updatedAt))}` : 'Not applied yet';
+  $('#rulesSave').disabled = d.readOnly;
+}
+$('#rulesTargets').onchange = e => { const c = e.target.closest('[data-rt]'); if (c && rulesData) { rulesData.targets[c.dataset.rt] = c.checked; renderRuleTargets(); } };
+$('#rulesSave').onclick = async () => {
+  const text = $('#rulesText').value, targets = { ...rulesData.targets };
+  const b = $('#rulesSave'); b.disabled = true; b.textContent = 'Applying…';
+  try {
+    rulesData = await api('/api/rules', { text, targets });
+    renderRuleTargets();
+    consoleTab('term'); termCmd('apply global rules'); appendTerm($('#term'), rulesData.log.join('\n') + '\n'); termExit(0); jobState('ok', 'apply global rules');
+    toast(text.trim() ? 'Rules applied. New agent sessions follow them.' : 'Rules removed.');
+  } catch (e) { toast(e.message); }
+  b.textContent = 'Apply rules'; b.disabled = !!rulesData?.readOnly;
+};
 function settingsTab(t) {
   $$('#settingsTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   $$('#settingsModal .spanel').forEach(p => p.hidden = p.dataset.panel !== t);
+  if (t === 'rules') loadRules();
   // Routes save as they are added or removed; Save belongs to the rotation tab only.
   $('#settingsModal .drawer-foot').hidden = t !== 'rotation';
 }

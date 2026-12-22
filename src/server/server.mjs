@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIde } from './ide.mjs';
 import { createTerminal } from './terminal.mjs';
+import { createRules } from './rules.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
@@ -461,6 +462,7 @@ async function findClis() {
   return found;
 }
 
+const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const ide = createIde({ dataDir: DATA_DIR, port: async () => (await readConfig())?.proxy?.port ?? PROXY_PORT });
 
 async function overview() {
@@ -616,6 +618,12 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && p === '/api/proxy/stream') return stream(res, proxy);
 
+    // Global rules: a managed block in ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md.
+    if (req.method === 'GET' && p === '/api/rules') return send(res, 200, await rules.get());
+    if (req.method === 'POST' && p === '/api/rules') {
+      const body = await readBody(req);
+      try { return send(res, 200, await rules.save(body)); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
     if (req.method === 'GET' && p === '/api/clis') return send(res, 200, await findClis());
     if (req.method === 'GET' && p === '/api/term') return send(res, 200, { available: terminal.available, reason: terminal.reason || null });
     if (req.method === 'POST' && p === '/api/term/restart') { terminal.restart(); return send(res, 200, { ok: true }); }

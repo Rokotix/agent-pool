@@ -62,6 +62,20 @@ installs the Claude Code extension when it is missing and sets `claudeCode.envir
 survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
 `data/ide-backups/`; **Disconnect** restores them. Reload the IDE window afterwards.
 
+## Global rules
+
+Settings → Global rules holds instructions that every agent session on this machine follows.
+Agent Pool writes them into a marked block in each agent's global instruction file:
+
+| Agent | File |
+| --- | --- |
+| Claude Code (CLI and IDE extension) | `~/.claude/CLAUDE.md` (or `$CLAUDE_CONFIG_DIR/CLAUDE.md`) |
+| Codex | `~/.codex/AGENTS.md` (or `$CODEX_HOME/AGENTS.md`) |
+
+Text outside the block is never changed. Before each change the file is copied to
+`data/rules-backups/`. Unchecking an agent, or applying empty rules, removes the block.
+New sessions pick the rules up; running sessions keep what they loaded.
+
 ## Notes
 
 - **Import from Claude Code** shares that login's refresh token with any other tool that holds it, and
