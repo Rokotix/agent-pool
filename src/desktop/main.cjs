@@ -4,7 +4,7 @@
 // app's own binary in Node mode (ELECTRON_RUN_AS_NODE), so the desktop build needs no separate Node.
 // Its data lives in the app's user-data folder instead of the repo's data/ folder.
 
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, screen } = require('electron');
 const { fork } = require('node:child_process');
 const { createServer } = require('node:net');
 const { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
@@ -80,7 +80,9 @@ function stopServer() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 480, height: 860, minWidth: 460, minHeight: 760,
+    // One fixed size; shorter only where the screen is, since it cannot be resized to fit.
+    width: 480, height: Math.min(860, screen.getPrimaryDisplay().workAreaSize.height),
+    resizable: false, maximizable: false, fullscreenable: false,
     backgroundColor: '#14161a', title: 'Agent Pool', show: false,
     icon: existsSync(join(ROOT, 'build', 'icon.png')) ? join(ROOT, 'build', 'icon.png') : undefined,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
@@ -109,7 +111,7 @@ function menu() {
       { type: 'separator' }, { role: 'quit' },
     ] }] : [{ label: 'File', submenu: [{ label: 'Check for Updates…', click: () => updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }]),
     { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
     { role: 'windowMenu' },
     { role: 'help', submenu: [{ label: 'Server Log', click: () => shell.openPath(join(logDir, 'server.log')) }, { label: 'Data Folder', click: () => shell.openPath(join(userData, 'data')) }] },
   ]));
