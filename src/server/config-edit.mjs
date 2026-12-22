@@ -1,0 +1,35 @@
+// Edits proxy.clientKeys through the engine's locked, secret-aware config writer, so a running proxy's own
+// writes (token refreshes) are never lost. Run as a child of the UI server with TEAMCLAUDE_CONFIG set; it reads
+// one operation as JSON on stdin (keys stay off the command line) and prints { ok } or { ok: false, error }.
+//   { op: 'add', name, key, weeklyUsd|null }   { op: 'remove', name }
+
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const engineDir = process.argv[2];
+let input = '';
+for await (const chunk of process.stdin) input += chunk;
+
+try {
+  const op = JSON.parse(input);
+  const { atomicConfigUpdate } = await import(pathToFileURL(join(engineDir, 'src', 'config.js')).href);
+  await atomicConfigUpdate(cfg => {
+    cfg.proxy ||= {};
+    const keys = Array.isArray(cfg.proxy.clientKeys) ? cfg.proxy.clientKeys : [];
+    if (op.op === 'add') {
+      if (keys.some(k => k?.name === op.name)) throw new Error(`A device named "${op.name}" already exists.`);
+      const entry = { name: op.name, key: op.key, scope: 'inference', createdAt: new Date().toISOString() };
+      if (op.weeklyUsd != null) entry.weeklyUsd = op.weeklyUsd;
+      cfg.proxy.clientKeys = [...keys, entry];
+    } else if (op.op === 'remove') {
+      if (!keys.some(k => k?.name === op.name)) throw new Error(`No device named "${op.name}".`);
+      cfg.proxy.clientKeys = keys.filter(k => k?.name !== op.name);
+    } else {
+      throw new Error('unknown operation');
+    }
+  });
+  process.stdout.write(JSON.stringify({ ok: true }));
+} catch (e) {
+  process.stdout.write(JSON.stringify({ ok: false, error: e.message }));
+  process.exitCode = 1;
+}

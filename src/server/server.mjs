@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { createIde } from './ide.mjs';
 import { createTerminal } from './terminal.mjs';
 import { createRules } from './rules.mjs';
+import { createRemote } from './remote.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
@@ -318,6 +319,7 @@ function stopProxy() {
 
 function shutdown() {
   terminal?.close();
+  remote?.close();
   if (proxy.child) proxy.child.kill('SIGTERM');
   for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
   setTimeout(() => process.exit(0), 300);
@@ -495,6 +497,16 @@ async function findClis() {
 
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const ide = createIde({ dataDir: DATA_DIR, port: async () => (await readConfig())?.proxy?.port ?? PROXY_PORT });
+// Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
+const remote = createRemote({
+  dataDir: DATA_DIR, engineDir: ENGINE, childEnv, demo: DEMO, readConfig,
+  proxyPort: async () => (await readConfig())?.proxy?.port ?? null,
+  getStatus: async () => {
+    const cfg = await readConfig();
+    const port = cfg?.proxy?.port;
+    return port && await portOpen(port) ? httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null;
+  },
+});
 
 async function overview() {
   const cfg = await readConfig();
@@ -518,6 +530,7 @@ async function overview() {
     accounts: await withLive(await accountsView(), cfg, status),
     current: status?.currentAccount ?? null,
     sessions: status?.sessions ? { active: status.sessions.active ?? null, known: status.sessions.known ?? null } : null,
+    remote: remote.summary(),
   };
 }
 
@@ -667,6 +680,32 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && p === '/api/proxy/stream') return stream(res, proxy);
 
+    // Remote access (Cloudflare Tunnel) and the devices allowed through it.
+    if (req.method === 'GET' && p === '/api/remote') return send(res, 200, await remote.view());
+    if (req.method === 'POST' && (m = p.match(/^\/api\/remote\/(install|login|setup|enable|disable|remove|signout|cancel|device-add|device-remove)$/))) {
+      const body = await readBody(req);
+      const a = m[1];
+      // Long steps (download, browser sign-in, tunnel creation) run in the background; the page polls /api/remote.
+      // An error within the first moment (busy, bad host name) is answered directly.
+      const bg = async fn => {
+        const run = fn();
+        run.catch(() => {});
+        const early = await Promise.race([run.then(() => null, e => e), new Promise(r => setTimeout(() => r(null), 200))]);
+        return early ? send(res, 409, { error: early.message }) : send(res, 202, { ok: true });
+      };
+      try {
+        if (a === 'install') return await bg(remote.install);
+        if (a === 'login') return await bg(remote.login);
+        if (a === 'setup') return await bg(() => remote.setup(body.hostname));
+        if (a === 'remove') return await bg(remote.removeTunnel);
+        if (a === 'cancel') { remote.cancel(); return send(res, 200, { ok: true }); }
+        if (a === 'signout') { await remote.signOut(); return send(res, 200, { ok: true }); }
+        if (a === 'enable' || a === 'disable') { await remote.enable(a === 'enable'); return send(res, 200, { ok: true }); }
+        if (a === 'device-add') return send(res, 200, await remote.addDevice(body));
+        if (a === 'device-remove') { await remote.removeDevice(body.name); return send(res, 200, { ok: true }); }
+      } catch (e) { return send(res, 409, { error: e.message }); }
+    }
+
     // Global rules: a managed block in ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md.
     if (req.method === 'GET' && p === '/api/rules') return send(res, 200, await rules.get());
     if (req.method === 'POST' && p === '/api/rules') {
@@ -714,6 +753,7 @@ try {
   console.error(e.message);
   process.exit(1);
 }
+await remote.init();
 if (await portOpen(UI_PORT)) {
   console.error(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
   process.exit(1);

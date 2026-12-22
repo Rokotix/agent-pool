@@ -623,6 +623,33 @@
   .dlg #dlgOk.danger { background: var(--hover); color: var(--bad); box-shadow: none; }
   .dlg #dlgOk.danger:hover { background: var(--hover2); }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+  /* remote access */
+  .iconbtn.remote-on { color: var(--accent); background: var(--hover); }
+  .iconbtn.remote-wait { color: var(--warn); }
+  .rm-sect { margin-top: 18px; }
+  .rm-sect > h4 { margin: 0 0 6px; }
+  .rm-step { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .rm-step:last-child { border-bottom: 0; }
+  .rm-step b { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .rm-step small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.5; }
+  .rm-step .acts { display: flex; gap: 6px; }
+  .rm-n { width: 24px; height: 24px; display: grid; place-items: center; font: 400 12px var(--mono); color: var(--muted); background: var(--bg); }
+  .rm-n.done { color: var(--on-accent, #000); background: var(--ok); }
+  .rm-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .rm-row input { flex: 1; min-width: 0; }
+  .rm-add input:nth-child(2) { flex: 0 0 170px; }
+  .rm-dev { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .rm-dev b { font-weight: 500; }
+  .rm-dev small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .rm-key { margin-top: 12px; padding: 12px; background: var(--bg); }
+  .rm-key .seg { margin: 10px 0 8px; }
+  .rm-key pre { margin: 0; padding: 10px 12px; background: var(--panel); font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
+  .rm-key small { display: block; color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.5; }
+  .rm-status { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg); font-size: 13px; }
+  .rm-status code { font-family: var(--mono); }
+  .rm-log { margin: 16px 0 12px; }
+  .rm-log summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .rm-log pre { margin: 8px 0 0; max-height: 220px; overflow: auto; padding: 10px 12px; background: var(--bg); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -638,6 +665,9 @@
   </button>
   <button class="iconbtn" id="btnIde" title="Connect an IDE (VS Code, Cursor, ...)" aria-label="Connect an IDE">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>
+  </button>
+  <button class="iconbtn" id="btnRemote" title="Remote access: off" aria-label="Remote access">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
   </button>
   <button class="iconbtn" id="btnProxy" title="Start proxy" aria-label="Start proxy">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>
@@ -848,6 +878,49 @@
     <div id="ideWarn"></div>
     <div id="ideList"><div class="rempty">Looking for IDEs…</div></div>
     <p class="ide-foot" id="ideFoot"></p>
+  </div>
+</div>
+
+<div class="drawer wide" id="remoteModal" role="dialog" aria-modal="true" aria-label="Remote access">
+  <div class="drawer-head">
+    <h3>Remote access</h3>
+    <span class="spacer"></span>
+    <label class="switch" id="rmSwitchWrap" hidden title="Let your devices reach this pool"><input type="checkbox" id="rmSwitch"><span></span></label>
+    <button class="ghost iconbtn" data-close-modal aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body">
+    <p class="ide-intro">Use this pool from your other computers. A Cloudflare Tunnel gives this machine an address on your own domain, with no server and no open port. Each device gets its own key, which you can revoke at any time. This machine has to be on, with the app open, for the devices to work.</p>
+    <div id="rmWarn"></div>
+    <div id="rmStatus"></div>
+
+    <div class="rm-sect" id="rmSetup">
+      <h4 class="shead">Set up</h4>
+      <div class="rm-step" id="rmStep1"></div>
+      <div class="rm-step" id="rmStep2"></div>
+      <div class="rm-step" id="rmStep3">
+        <div class="rm-n">3</div>
+        <div><b>Address</b><small id="rmHostNote">A host name on a domain in your Cloudflare account, for example <code>pool.example.com</code>. Its DNS record is created for you.</small>
+          <div class="rm-row" id="rmHostForm"><input id="rmHost" placeholder="pool.example.com" spellcheck="false" autocomplete="off"><button class="primary" id="rmHostBtn">Create tunnel</button></div>
+        </div>
+        <div class="acts" id="rmStep3Acts"></div>
+      </div>
+    </div>
+
+    <div class="rm-sect" id="rmDevSect">
+      <h4 class="shead">Devices</h4>
+      <div id="rmDevices"></div>
+      <div class="rm-row rm-add">
+        <input id="rmDevName" placeholder="Device name, e.g. Work laptop" maxlength="40" autocomplete="off">
+        <input id="rmDevLimit" placeholder="USD / week (optional)" inputmode="decimal" autocomplete="off">
+        <button class="primary" id="rmDevAdd">Add device</button>
+      </div>
+      <div id="rmNewKey" hidden></div>
+    </div>
+
+    <details class="rm-log"><summary>Log</summary><pre id="rmLog"></pre></details>
+    <p class="ide-foot">For your own devices only. Sharing personal Claude or ChatGPT subscriptions with other people breaks the providers' terms.</p>
   </div>
 </div>
 
@@ -1166,6 +1239,7 @@ async function loadOverview() {
   $('#isoInfo').title = `Config: ${state.configPath}\nProxy port: ${state.port} (the main proxy uses 3456)`;
   $('#isoInfo').textContent = `own config · :${state.port}`;
   $('#demoBadge').hidden = !state.demo;
+  remoteIcon(state.remote);
   renderOverview();
   renderAccounts();
   updateRunButtons();
@@ -1472,6 +1546,7 @@ $$('[data-close-modal]').forEach(b => b.onclick = () => closeSimple('#' + b.clos
 function closeTopModal() {
   if ($('#helpModal').classList.contains('on')) closeSimple('#helpModal');
   else if ($('#ideModal').classList.contains('on')) closeSimple('#ideModal');
+  else if ($('#remoteModal').classList.contains('on')) closeSimple('#remoteModal');
   else if ($('#settingsModal').classList.contains('on')) closeSettings();
   else if ($('#drawer').classList.contains('on')) closeDrawer();
   else if ($('#detailModal').classList.contains('on')) closeDetail();
@@ -1854,6 +1929,148 @@ $('#ideList').onclick = async e => {
   b.textContent = label; b.disabled = false;
   loadIde();
 };
+// ── remote access (Cloudflare Tunnel) ──
+let rm = null, rmTimer = null, rmNew = null, rmTab = 'vscode';
+function remoteIcon(r) {
+  const b = $('#btnRemote'); if (!b) return;
+  const on = !!r?.enabled && !!r?.connected, wait = !!r?.enabled && !r?.connected;
+  b.classList.toggle('remote-on', on); b.classList.toggle('remote-wait', wait);
+  const t = on ? `Remote access: on · ${r.hostname}` : wait ? `Remote access: connecting to Cloudflare…${r.error ? '\n' + r.error : ''}` : 'Remote access: off';
+  b.title = t; b.setAttribute('aria-label', t);
+}
+async function loadRemote() {
+  try { rm = await api('/api/remote'); } catch (e) { $('#rmStatus').innerHTML = `<div class="callout warn">${esc(e.message)}</div>`; return; }
+  remoteIcon(rm); renderRemote();
+  clearTimeout(rmTimer);
+  if ($('#remoteModal').classList.contains('on')) rmTimer = setTimeout(loadRemote, rm.busy || (rm.enabled && !rm.connected) ? 1200 : 4000);
+}
+function rmStep(n, done, title, note, acts = '') {
+  return `<div class="rm-n ${done ? 'done' : ''}">${done ? '✓' : n}</div><div><b>${title}</b><small>${note}</small></div><div class="acts">${acts}</div>`;
+}
+function renderRemote() {
+  const r = rm, busy = !!r.busy || !!r.demo;
+  const warns = [];
+  if (r.demo) warns.push('Demo mode: remote access is disabled.');
+  if (r.error && !r.busy) warns.push(r.error);
+  if (r.enabled && !state?.up) warns.push('The proxy is off: devices get an error until you start it (⏻).');
+  $('#rmWarn').innerHTML = warns.map(w => `<div class="callout warn" style="margin:0 0 10px">${esc(w)}</div>`).join('');
+
+  const ready = r.installed && r.signedIn && r.tunnel && r.hostname;
+  $('#rmSwitchWrap').hidden = !ready;
+  $('#rmSwitch').checked = !!r.enabled; $('#rmSwitch').disabled = busy;
+  const url = r.hostname ? `https://${r.hostname}` : '';
+  $('#rmStatus').innerHTML = ready
+    ? `<div class="rm-status"><span class="statusdot ${r.enabled && r.connected ? 'up' : ''}"></span>
+        <span>${r.enabled ? (r.connected ? 'On' : 'Connecting to Cloudflare…') : 'Off'} · <code>${esc(url)}</code></span>
+        <span class="spacer"></span><button class="ghost" data-copy="${esc(url)}">Copy address</button></div>`
+    : '';
+
+  $('#rmStep1').innerHTML = rmStep(1, r.installed, 'cloudflared',
+    r.installed ? 'Installed.' : 'The Cloudflare Tunnel client. It is downloaded from Cloudflare\'s GitHub releases into this app\'s data folder.',
+    r.installed ? '' : `<button class="primary" data-rm="install" ${busy ? 'disabled' : ''}>${r.busy === 'installing cloudflared' ? 'Downloading…' : 'Install'}</button>`);
+  const signing = r.busy === 'signing in to Cloudflare';
+  $('#rmStep2').innerHTML = rmStep(2, r.signedIn, 'Cloudflare account',
+    r.signedIn ? 'Signed in. Only the domain you chose in the browser can be used.'
+      : signing ? (r.loginUrl ? `Finish in the browser: choose your domain and Authorize. <a href="${esc(r.loginUrl)}" target="_blank" rel="noopener noreferrer">Open the page again</a>` : 'Opening the browser…')
+      : 'Sign in once in the browser and choose the domain to use (it must already be on Cloudflare).',
+    r.signedIn ? (r.tunnel ? '' : `<button class="ghost" data-rm="signout" ${busy ? 'disabled' : ''}>Sign out</button>`)
+      : signing ? '<button data-rm="cancel">Cancel</button>'
+      : `<button class="primary" data-rm="login" ${busy || !r.installed ? 'disabled' : ''}>Sign in</button>`);
+  const s3 = $('#rmStep3');
+  s3.querySelector('.rm-n').className = 'rm-n' + (r.hostname ? ' done' : '');
+  s3.querySelector('.rm-n').textContent = r.hostname ? '✓' : '3';
+  $('#rmHostForm').hidden = !!r.hostname;
+  $('#rmHostBtn').disabled = busy || !r.signedIn; $('#rmHost').disabled = busy || !r.signedIn;
+  $('#rmHostBtn').textContent = r.busy === 'setting up the tunnel' ? 'Creating…' : 'Create tunnel';
+  $('#rmHostNote').innerHTML = r.hostname
+    ? `<code>${esc(r.hostname)}</code> → tunnel <code>${esc(r.tunnel?.name || '')}</code>`
+    : 'A host name on a domain in your Cloudflare account, for example <code>pool.example.com</code>. Its DNS record is created for you.';
+  $('#rmStep3Acts').innerHTML = r.tunnel ? `<button class="danger" data-rm="remove" ${busy ? 'disabled' : ''}>${r.busy === 'removing the tunnel' ? 'Removing…' : 'Remove tunnel'}</button>` : '';
+
+  $('#rmDevAdd').disabled = !!r.demo;
+  $('#rmDevices').innerHTML = r.devices.length ? r.devices.map(d => {
+    const bits = [];
+    bits.push(d.lastUsed ? `used ${fmtAgo(Date.parse(d.lastUsed))}` : 'not used yet');
+    if (d.requests != null) bits.push(`${fmtNum(d.requests)} requests · ${fmtNum(d.tokens)} tokens`);
+    if (d.weeklyUsd != null) bits.push(`limit $${d.weeklyUsd}/week${d.spentUsd != null ? ` · spent $${d.spentUsd}` : ''}`);
+    return `<div class="rm-dev"><div><b>${esc(d.name)}</b><small>${esc(bits.join(' · '))}</small></div>
+      <div><button class="danger" data-rm-revoke="${esc(d.name)}" ${r.demo ? 'disabled' : ''}>Revoke</button></div></div>`;
+  }).join('') : '<div class="rempty">No devices yet. Add one to get its key and settings.</div>';
+  renderNewKey();
+  const log = $('#rmLog'), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.textContent = r.log || '(empty)';
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+function rmSnippets(url, key) {
+  return {
+    vscode: { label: 'VS Code', where: 'Add to the user settings.json of VS Code (or Cursor), then reload the window.',
+      text: `"claudeCode.environmentVariables": [\n  { "name": "ANTHROPIC_BASE_URL", "value": "${url}" },\n  { "name": "ANTHROPIC_API_KEY", "value": "${key}" }\n]` },
+    claude: { label: 'Claude CLI', where: 'Put in ~/.claude/settings.json (merge with what is there). If Claude Code asks whether to use this API key, answer Yes.',
+      text: JSON.stringify({ env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: key } }, null, 2) },
+    codex: { label: 'Codex CLI', where: 'Add to ~/.codex/config.toml (the model_provider line goes at the top).',
+      text: `model_provider = "agentpool"\n\n[model_providers.agentpool]\nname = "Agent Pool"\nbase_url = "${url}/backend-api/codex"\nwire_api = "responses"\nhttp_headers = { "x-api-key" = "${key}" }` },
+  };
+}
+function renderNewKey() {
+  const box = $('#rmNewKey');
+  if (!rmNew) { box.hidden = true; box.innerHTML = ''; return; }
+  const url = rm?.hostname ? `https://${rm.hostname}` : 'https://<your address>';
+  const sn = rmSnippets(url, rmNew.key), cur = sn[rmTab];
+  box.hidden = false;
+  box.innerHTML = `<div class="rm-key">
+    <b>${esc(rmNew.name)}</b> is added. Its key is shown only now: copy the settings before closing this.
+    <div class="seg" role="tablist">${Object.entries(sn).map(([k, v]) => `<button data-rm-tab="${k}" class="${k === rmTab ? 'on' : ''}">${v.label}</button>`).join('')}</div>
+    <pre>${esc(cur.text)}</pre>
+    <small>${esc(cur.where)}</small>
+    <div class="rm-row"><button class="primary" data-copy-snip>Copy</button><button class="ghost" data-copy="${esc(rmNew.key)}">Copy key only</button><span class="spacer"></span><button class="ghost" data-rm-done>Done</button></div>
+  </div>`;
+}
+async function rmAction(a, body = {}) {
+  try {
+    await api(`/api/remote/${a}`, body);
+  } catch (e) { toast(e.message); }
+  loadRemote(); loadOverview();
+}
+$('#remoteModal').addEventListener('click', async e => {
+  const b = e.target.closest('[data-rm]');
+  if (b) {
+    const a = b.dataset.rm;
+    if (a === 'remove' && !(await uiConfirm({ title: 'Remove the tunnel?', message: `Devices stop working until you set up a tunnel again. The DNS record for ${rm.hostname || 'the address'} stays in Cloudflare; delete it there if you no longer need it. Device keys are kept.`, ok: 'Remove', danger: true }))) return;
+    return rmAction(a);
+  }
+  const rv = e.target.closest('[data-rm-revoke]');
+  if (rv) {
+    const name = rv.dataset.rmRevoke;
+    if (!(await uiConfirm({ title: `Revoke ${name}?`, message: 'That device stops working at once. Add it again to give it a new key.', ok: 'Revoke', danger: true }))) return;
+    try { await api('/api/remote/device-remove', { name }); toast(`${name} revoked`); } catch (err) { toast(err.message); }
+    if (rmNew?.name === name) rmNew = null;
+    return loadRemote();
+  }
+  const tab = e.target.closest('[data-rm-tab]');
+  if (tab) { rmTab = tab.dataset.rmTab; return renderNewKey(); }
+  if (e.target.closest('[data-copy-snip]')) return copy(rmSnippets(rm?.hostname ? `https://${rm.hostname}` : 'https://<your address>', rmNew.key)[rmTab].text);
+  if (e.target.closest('[data-rm-done]')) { rmNew = null; return renderNewKey(); }
+  const c = e.target.closest('[data-copy]');
+  if (c) return copy(c.dataset.copy);
+});
+$('#rmHostBtn').onclick = () => rmAction('setup', { hostname: $('#rmHost').value });
+$('#rmHost').addEventListener('keydown', e => { if (e.key === 'Enter') $('#rmHostBtn').click(); });
+$('#rmSwitch').onchange = e => rmAction(e.target.checked ? 'enable' : 'disable');
+$('#rmDevAdd').onclick = async () => {
+  const name = $('#rmDevName').value.trim(), weeklyUsd = $('#rmDevLimit').value.trim();
+  if (!name) { toast('Enter a device name'); return $('#rmDevName').focus(); }
+  $('#rmDevAdd').disabled = true;
+  try {
+    rmNew = await api('/api/remote/device-add', { name, weeklyUsd });
+    rmTab = 'vscode';
+    $('#rmDevName').value = ''; $('#rmDevLimit').value = '';
+  } catch (e) { toast(e.message); }
+  $('#rmDevAdd').disabled = false;
+  loadRemote();
+};
+$('#rmDevName').addEventListener('keydown', e => { if (e.key === 'Enter') $('#rmDevAdd').click(); });
+$('#btnRemote').onclick = () => { openModal($('#remoteModal')); loadRemote(); };
+
 $('#btnIde').onclick = () => { $('#ideList').innerHTML = '<div class="rempty">Looking for IDEs…</div>'; openModal($('#ideModal')); loadIde(); };
 function helpLang(l) {
   $$('#helpLang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));

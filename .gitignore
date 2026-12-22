@@ -6,3 +6,4 @@ node_modules/
 dist/
 # The site is its own repository (Rokotix/agent-pool-site)
 site/
+.DS_Store
