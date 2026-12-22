@@ -31,7 +31,6 @@ import { safeLine } from './safe-text.js';
 import { oauthAccount as holdsResets } from './reset-actions.js';
 import { upstreamErrorType } from './error-type.js';
 import { forwardRefusal, guardedLookup, FORBIDDEN_FORWARD } from './forward-target.js';
-import { renderDashboardHtml, dashboardCsp } from './dashboard.js';
 import { createUsageRecorder, resolveUsageDimensions, usageDimensionHeaderNames } from './client-usage.js';
 import { responsesEventUsage, isResponsesBody, normalizeResponsesUsage } from './responses-usage.js';
 import { classificationPath } from './classification-path.js';
@@ -915,24 +914,8 @@ export function createProxyServer(accountManager, config, hooks = {}, sx = null,
       const legacyUrl = legacyControlUrl(req.url);
       if (legacyUrl) req.url = legacyUrl;
 
-      // Dashboard page — served BEFORE the auth gate on purpose. The page is a
-      // static asset containing no data: everything it shows comes from
-      // /teamclaude/status, which stays behind the gate and is fetched by the
-      // page's own script with the key. A browser address bar cannot send
-      // x-api-key, so gating the asset would just 401 every remote browser
-      // without protecting anything.
-      if (req.method === 'GET' && req.url === '/teamclaude/dashboard') {
-        // The page keeps the proxy key in localStorage; the policy is what
-        // stops any script but its own from ever running next to it.
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'Content-Security-Policy': dashboardCsp(),
-          'X-Content-Type-Options': 'nosniff',
-        });
-        res.end(renderDashboardHtml());
-        return;
-      }
+      // Agent Pool: the browser dashboard (/teamclaude/dashboard) is turned off; the Agent Pool app
+      // shows the same information. The path now falls through to the auth gate and the 404 below.
 
       // Auth check — skip for localhost connections. `config.proxy` is read per
       // request (not captured at creation) so a reload that edits clientKeys

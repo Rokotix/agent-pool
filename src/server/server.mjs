@@ -205,7 +205,7 @@ const REFUSED = {
   server: 'Use the power button in the header.',
   run: 'Needs a real terminal. Copy the command from the terminal menu in the header.',
   attach: 'Needs a real terminal.',
-  dashboard: 'Use the Dashboard link in the header.',
+  dashboard: 'The browser dashboard is turned off; this app shows the same information.',
   update: 'Updating the global install would affect the main proxy on this machine (:3456).',
   callback: 'Syncing tokens between installs could clash with the running proxy.',
   statusline: 'Only used inside Claude Code.',
