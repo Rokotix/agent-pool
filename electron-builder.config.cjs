@@ -20,11 +20,10 @@ module.exports = {
     '!**/*.md',
     'engine/LICENSE',
   ],
-  // The server and the engine run from plain files (the engine is spawned by path, node-pty loads a
-  // native module), so the app is not packed into an asar archive.
+  // The server and the engine run from plain files (the engine is spawned by path), so the app is not
+  // packed into an asar archive.
   asar: false,
-  // node-pty ships N-API prebuilds for macOS and Windows, which work under Electron as they are. Linux
-  // has none: build on Linux, where `npm ci` compiles it.
+  // No native modules to rebuild for Electron.
   npmRebuild: false,
   publish: [{ provider: 'generic', url: updateUrl }],
   mac: {

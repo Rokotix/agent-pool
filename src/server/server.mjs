@@ -19,8 +19,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIde } from './ide.mjs';
-import { createTerminal } from './terminal.mjs';
-import { createRules } from './rules.mjs';
+import { createActivity, demoActivity } from './activity.mjs';
+import { createRules, rulesFile } from './rules.mjs';
 import { createRemote } from './remote.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -177,6 +177,7 @@ function childEnv() {
   }
   env.TEAMCLAUDE_CONFIG = CONFIG_PATH;
   env.TEAMROUTER_CONFIG = CONFIG_PATH;
+  env.AGENT_POOL_RULES = rulesFile(DATA_DIR);
   env.TEAMCLAUDE_DISABLE_AUTOUPDATE = '1';
   env.TEAMROUTER_DISABLE_AUTOUPDATE = '1';
   env.NO_COLOR = '1';
@@ -204,7 +205,7 @@ const ALLOWED = new Set([
 ]);
 const REFUSED = {
   server: 'Use the power button in the header.',
-  run: 'Needs a real terminal. Copy the command from the terminal menu in the header.',
+  run: 'Needs a real terminal. Copy the command from Settings → Connect.',
   attach: 'Needs a real terminal.',
   dashboard: 'The browser dashboard is turned off; this app shows the same information.',
   update: 'Updating the global install would affect the main proxy on this machine (:3456).',
@@ -318,7 +319,6 @@ function stopProxy() {
 }
 
 function shutdown() {
-  terminal?.close();
   remote?.close();
   if (proxy.child) proxy.child.kill('SIGTERM');
   for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
@@ -469,33 +469,6 @@ function runLine() {
   return Object.entries(vars).map(([k, v]) => `${k}=${v === '1' ? v : q(v)} `).join('') + `${node} ${q(ENTRY)} run`;
 }
 
-// Which CLIs the user's login shell can find (the terminal tab runs that shell, so its PATH is the one that counts).
-async function findClis() {
-  const names = ['claude', 'codex', 'npm', 'brew', 'curl'];
-  if (WIN) {
-    const found = {};
-    for (const n of names) {
-      found[n] = await new Promise(res => {
-        const c = spawn('where.exe', [n], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-        let o = ''; c.stdout.on('data', d => { o += d; });
-        c.on('close', code => res(code === 0 ? o.split(/\r?\n/)[0].trim() || null : null)); c.on('error', () => res(null));
-      });
-    }
-    return found;
-  }
-  const shell = process.env.SHELL || '/bin/zsh';
-  const script = names.map(n => `printf '%s=%s\\n' ${n} "$(command -v ${n} 2>/dev/null)"`).join('; ');
-  const out = await new Promise(res => {
-    const c = spawn(shell, ['-lc', script], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env } });
-    let o = ''; const t = setTimeout(() => c.kill('SIGKILL'), 8000);
-    c.stdout.on('data', d => { o += d; });
-    c.on('close', () => { clearTimeout(t); res(o); }); c.on('error', () => { clearTimeout(t); res(''); });
-  });
-  const found = Object.fromEntries(names.map(n => [n, null]));
-  for (const line of out.split('\n')) { const i = line.indexOf('='); if (i > 0 && line.slice(0, i) in found) found[line.slice(0, i)] = line.slice(i + 1).trim() || null; }
-  return found;
-}
-
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const ide = createIde({ dataDir: DATA_DIR, port: async () => (await readConfig())?.proxy?.port ?? PROXY_PORT });
 // Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
@@ -508,6 +481,17 @@ const remote = createRemote({
     return port && await portOpen(port) ? httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null;
   },
 });
+
+const activity = createActivity();
+// Sampled here too, so the chart has no holes while no window is open.
+setInterval(async () => {
+  if (DEMO) return;
+  try {
+    const cfg = await readConfig();
+    const port = cfg?.proxy?.port;
+    activity.record(port && await portOpen(port) ? await httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null);
+  } catch { /* the next sample tries again */ }
+}, 15_000).unref();
 
 async function overview() {
   const cfg = await readConfig();
@@ -532,6 +516,7 @@ async function overview() {
     current: status?.currentAccount ?? null,
     sessions: status?.sessions ? { active: status.sessions.active ?? null, known: status.sessions.known ?? null } : null,
     remote: remote.summary(),
+    activity: DEMO ? demoActivity() : activity.view(),
   };
 }
 
@@ -547,10 +532,11 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-function readBody(req) {
+function readBody(req, max = 64 * 1024) {
   return new Promise((res, rej) => {
     let b = '';
-    req.on('data', d => { b += d; if (b.length > 64 * 1024) { rej(new Error('body too large')); req.destroy(); } });
+    req.setEncoding('utf8');   // a character may be split between two chunks
+    req.on('data', d => { b += d; if (b.length > max) { rej(new Error('body too large')); req.destroy(); } });
     req.on('end', () => { try { res(b ? JSON.parse(b) : {}); } catch (e) { rej(e); } });
   });
 }
@@ -596,17 +582,6 @@ const server = createServer(async (req, res) => {
         'cache-control': 'no-cache',
       });
       return res.end(svg);
-    }
-    // xterm.js for the terminal tab, served from node_modules (no CDN).
-    const VENDOR = {
-      '/vendor/xterm.js': ['@xterm/xterm/lib/xterm.js', 'text/javascript'],
-      '/vendor/xterm.css': ['@xterm/xterm/css/xterm.css', 'text/css'],
-      '/vendor/addon-fit.js': ['@xterm/addon-fit/lib/addon-fit.js', 'text/javascript'],
-      '/vendor/addon-web-links.js': ['@xterm/addon-web-links/lib/addon-web-links.js', 'text/javascript'],
-    };
-    if (req.method === 'GET' && VENDOR[p]) {
-      const body = await readFile(join(ROOT, 'node_modules', VENDOR[p][0])).catch(() => null);
-      return body ? send(res, 200, body, VENDOR[p][1] + '; charset=utf-8') : send(res, 404, { error: 'run npm install' });
     }
     // Fonts of the Rokotix design system, from node_modules so the app works offline.
     const FONTS = {
@@ -714,15 +689,12 @@ const server = createServer(async (req, res) => {
       } catch (e) { return send(res, 409, { error: e.message }); }
     }
 
-    // Global rules: a managed block in ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md.
+    // Global rules: the proxy adds them to every request (engine/src/pool-rules.js).
     if (req.method === 'GET' && p === '/api/rules') return send(res, 200, await rules.get());
     if (req.method === 'POST' && p === '/api/rules') {
-      const body = await readBody(req);
+      const body = await readBody(req, 1024 * 1024);   // rules.mjs has the real limit
       try { return send(res, 200, await rules.save(body)); } catch (e) { return send(res, 400, { error: e.message }); }
     }
-    if (req.method === 'GET' && p === '/api/clis') return send(res, 200, await findClis());
-    if (req.method === 'GET' && p === '/api/term') return send(res, 200, { available: terminal.available, reason: terminal.reason || null });
-    if (req.method === 'POST' && p === '/api/term/restart') { terminal.restart(); return send(res, 200, { ok: true }); }
 
     // IDE: point the Claude Code extension of VS Code / Cursor / ... at this pool (writes the IDE's settings.json).
     if (req.method === 'GET' && p === '/api/ide') return send(res, 200, { demo: DEMO, ...(await ide.list()) });
@@ -738,22 +710,6 @@ const server = createServer(async (req, res) => {
     return send(res, 500, { error: e.message });
   }
 });
-
-// The terminal WebSocket: same host check and token as the API, plus an Origin check,
-// since a WebSocket handshake is not bound by the browser's same-origin rules.
-const okHosts = [`127.0.0.1:${UI_PORT}`, `localhost:${UI_PORT}`];
-const terminal = await createTerminal({
-  root: ROOT,
-  allowRequest(req) {
-    const host = String(req.headers.host || '');
-    if (!okHosts.includes(host)) return false;
-    const origin = String(req.headers.origin || '');
-    if (!okHosts.some(h => origin === `http://${h}`)) return false;
-    const url = new URL(req.url, `http://${host}`);
-    return url.pathname === '/api/term/ws' && tokenOk(req, url);
-  },
-});
-server.on('upgrade', (req, socket, head) => terminal.handleUpgrade(req, socket, head));
 
 try {
   await ensureConfig();

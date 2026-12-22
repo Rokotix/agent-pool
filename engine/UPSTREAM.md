@@ -3,3 +3,4 @@ Only the runtime files are kept: src/, claude-code/ (plugin), package.json, LICE
 
 Local changes:
 - `src/server.js`: the browser dashboard route (`GET /teamclaude/dashboard`) is removed; the Agent Pool app shows the same information.
+- `src/pool-rules.js` (new) and its call in `forwardRequest` in `src/server.js`: adds the user's global rules to every model request.

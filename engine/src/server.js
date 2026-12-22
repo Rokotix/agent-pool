@@ -43,6 +43,7 @@ import { ConfigOpError, setThreshold, thresholdRatio } from './config-ops.js';
 import { envVar, legacyControlUrl } from './brand.js';
 import { recordRequest } from './usage/record.js';
 import { handleUsageRoute } from './usage/routes.js';
+import { applyRules, mayHoldOldThinking } from './pool-rules.js';
 import { limitCost } from './anthropic-pricing.js';
 import { clientLimitStatus, limitRefusal, weeklyLimitFor, WeeklyLimiter } from './usage/limits.js';
 /** @typedef {import('./types.js').CodedError} CodedError */
@@ -5412,6 +5413,13 @@ export async function forwardRequest(req, res, body, accountManager, upstream, r
   // request (bindingBody). Anthropic's own API only: another backend need not
   // know the setting, and one that strips the advisor is not sent it either.
   if (!localEndpoint) sendBody = bindThinking(sendBody, headers, ctx, account, upstreamFor(account, upstream));
+  // Agent Pool: the user's global rules, for every agent (pool-rules.js). Editing them changes the
+  // system prompt under a running conversation, so its earlier thinking blocks may no longer match.
+  sendBody = applyRules(sendBody, req.url, headers);
+  if (!localEndpoint && pointsAtAnthropic(upstreamFor(account, upstream)) && mayHoldOldThinking(sendBody, req.url)) {
+    const bound = bindingBody(sendBody);
+    if (bound !== sendBody) { sendBody = bound; addBeta(headers, THINKING_BINDING_BETA); }
+  }
   // The beta that enables a tool the account strips (`tools.advisor` →
   // `advisor-tool-…`) goes with it: the account never runs that tool, and a
   // backend that lacks the tool can refuse its beta as well.

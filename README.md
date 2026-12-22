@@ -4,7 +4,7 @@
 
 Agent Pool runs several Claude and Codex accounts behind one local proxy. When an account runs low on
 quota, new requests move to the next one, so Claude Code and Codex keep working. Everything is managed
-from a web UI: accounts, rotation and quota settings, model routes, a built-in terminal and one-click
+from a web UI: accounts, rotation and quota settings, model routes and one-click
 IDE setup.
 
 The proxy itself is [teamclaude](https://github.com/KarpelesLab/teamclaude) (MIT), vendored in `engine/`.
@@ -14,7 +14,7 @@ The proxy itself is [teamclaude](https://github.com/KarpelesLab/teamclaude) (MIT
 Requires Node 20 or newer.
 
 ```bash
-npm install          # once: terminal (node-pty, ws, xterm.js) and desktop tooling
+npm install          # once: fonts and desktop tooling
 npm start            # http://127.0.0.1:4747/
 npm run demo         # 20 fake accounts and simulated quota, no proxy needed (data in data-demo/)
 ```
@@ -26,7 +26,7 @@ file is created.
 
 | Path | What it is |
 |---|---|
-| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), terminal (`terminal.mjs`), global rules (`rules.mjs`) |
+| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`) |
 | `src/ui/` | The single-page UI (`index.html`) |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/logo.svg`) |
@@ -54,7 +54,7 @@ started from it.
 npm run desktop       # run the desktop shell from source
 npm run dist:mac      # dist/: .dmg and .zip for Apple silicon and Intel
 npm run dist:win      # dist/: NSIS installer (.exe) for x64 (Windows on ARM runs it too)
-npm run dist:linux    # dist/: AppImage and .deb for x64. Build on Linux (node-pty is compiled there)
+npm run dist:linux    # dist/: AppImage and .deb for x64. Build on Linux
 ```
 
 The **Release** GitHub workflow (`.github/workflows/release.yml`) builds all three on their own runners
@@ -94,8 +94,7 @@ From there, nothing else needs doing:
 
 - **The app** checks `https://github.com/Rokotix/agent-pool/releases/latest/download/latest*.yml` at
   launch and every 6 hours. When there is a newer version an **Update to vX.Y.Z** button appears in the
-  header (Help shows the version and a **Check for updates** button; the app menu has **Check for
-  Updates…**).
+  header (the app menu has **Check for Updates…**).
   - **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and
     restarts.
   - **macOS**: Update downloads the new `.zip`, checks its sha512, quits, swaps the app bundle in place
@@ -125,16 +124,9 @@ Agent Pool can run next to a separately installed teamclaude without touching it
 Commands that would write outside this folder are refused in the UI: `run`, `attach`, `update`,
 `callback`, `service install/uninstall`, `alias --install` and `codex-config --install`.
 
-## Terminal
-
-The **Terminal** tab is a real login shell (`$SHELL -l`, home directory) over a PTY and a WebSocket.
-It listens on 127.0.0.1 only and needs the per-launch UI token; Host and Origin are checked. The
-**Claude** and **Codex** buttons start those CLIs through Agent Pool, and offer to install a CLI that is
-missing. The shell survives a page reload and closes with the server.
-
 ## IDE setup
 
-The `</>` button finds VS Code, Cursor, Windsurf, VSCodium and other VS Code based IDEs. **Connect**
+Settings → Connect finds VS Code, Cursor, Windsurf, VSCodium and other VS Code based IDEs. **Connect**
 installs the Claude Code extension when it is missing and sets `claudeCode.environmentVariables` to
 `ANTHROPIC_BASE_URL=http://localhost:3466` in the IDE's `settings.json`, edited in place so comments
 survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
@@ -142,17 +134,13 @@ survive. The previous proxy variables are saved in `data/ide-state.json` and a c
 
 ## Global rules
 
-Settings → Global rules holds instructions that every agent session on this machine follows.
-Agent Pool writes them into a marked block in each agent's global instruction file:
+Settings → Rotation → Rules holds instructions for every agent that goes through the pool: Claude Code, Codex, IDE
+extensions and your remote devices alike. The proxy adds them to each model request, so a change applies
+from the next request on, including in running sessions. Nothing is written to the agents' own files, and
+agents that do not use the pool are not affected. The text is kept in `data/rules.json`.
 
-| Agent | File |
-| --- | --- |
-| Claude Code (CLI and IDE extension) | `~/.claude/CLAUDE.md` (or `$CLAUDE_CONFIG_DIR/CLAUDE.md`) |
-| Codex | `~/.codex/AGENTS.md` (or `$CODEX_HOME/AGENTS.md`) |
-
-Text outside the block is never changed. Before each change the file is copied to
-`data/rules-backups/`. Unchecking an agent, or applying empty rules, removes the block.
-New sessions pick the rules up; running sessions keep what they loaded.
+Versions up to 0.1.3 wrote the rules into a marked block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`.
+Applying rules removes that block; the file is copied to `data/rules-backups/` first.
 
 ## Notes
 

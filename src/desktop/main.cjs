@@ -80,7 +80,7 @@ function stopServer() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1080, minHeight: 680,
+    width: 480, height: 860, minWidth: 460, minHeight: 760,
     backgroundColor: '#14161a', title: 'Agent Pool', show: false,
     icon: existsSync(join(ROOT, 'build', 'icon.png')) ? join(ROOT, 'build', 'icon.png') : undefined,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
