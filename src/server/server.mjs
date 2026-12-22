@@ -594,6 +594,21 @@ const server = createServer(async (req, res) => {
       const body = await readFile(join(ROOT, 'node_modules', VENDOR[p][0])).catch(() => null);
       return body ? send(res, 200, body, VENDOR[p][1] + '; charset=utf-8') : send(res, 404, { error: 'run npm install' });
     }
+    // Fonts of the Rokotix design system, from node_modules so the app works offline.
+    const FONTS = {
+      '/fonts/questrial-400.woff2': '@fontsource/questrial/files/questrial-latin-400-normal.woff2',
+      '/fonts/plex-sans-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2',
+      '/fonts/plex-sans-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2',
+      '/fonts/plex-sans-ext-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-400-normal.woff2',
+      '/fonts/plex-sans-ext-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-500-normal.woff2',
+      '/fonts/plex-mono-400.woff2': '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2',
+    };
+    if (req.method === 'GET' && FONTS[p]) {
+      const body = await readFile(join(ROOT, 'node_modules', FONTS[p])).catch(() => null);
+      if (!body) return send(res, 404, { error: 'run npm install' });
+      res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'max-age=86400', 'x-content-type-options': 'nosniff' });
+      return res.end(body);
+    }
     if (req.method === 'GET' && p === '/logo.svg') {
       const svg = await readFile(join(ROOT, 'assets', 'logo.svg')).catch(() => null);
       if (!svg) return send(res, 404, { error: 'no logo' });

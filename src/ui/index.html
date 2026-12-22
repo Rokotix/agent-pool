@@ -5,18 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Pool</title>
 <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Questrial&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/vendor/xterm.css">
 <style>
+  /* Rokotix design system, dark background, Lime accent (ops-vault/design-system). Fonts are served
+     locally by the server, so the app needs no network for them. */
+  @font-face { font-family: "Questrial"; font-weight: 400; font-display: swap; src: url(/fonts/questrial-400.woff2) format("woff2"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url(/fonts/plex-sans-400.woff2) format("woff2"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap; src: url(/fonts/plex-sans-500.woff2) format("woff2"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url(/fonts/plex-sans-ext-400.woff2) format("woff2"); unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0; }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap; src: url(/fonts/plex-sans-ext-500.woff2) format("woff2"); unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0; }
+  @font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url(/fonts/plex-mono-400.woff2) format("woff2"); }
   :root {
-    --bg: #f5f6f8; --panel: #fff; --ink: #1c2230; --muted: #6b7386; --line: #e4e7ec; --hover: #f0f2f5;
-    --accent: #c4643a; --ok: #1f8a4c; --warn: #b7791f; --bad: #c0392b;
-    --mono: ui-monospace, SFMono-Regular, Menlo, monospace; --r: 8px; --head: 52px; --foot: 12px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #131519; --panel: #1b1e24; --ink: #e6e8ee; --muted: #8b93a6; --line: #2a2f38; --hover: #232730; }
+    color-scheme: dark;
+    /* Ink, Surface, Paper, Mist, Line, Line strong, Stone */
+    --bg: #0A0A0A; --panel: #121211; --ink: #FAFAF9; --muted: #A8A8A4; --line: #262624; --rule: #34342F; --stone: #8F8A7F;
+    /* Paper at 8 / 14 / 18 %: secondary buttons at rest, hover, pressed */
+    --hover: rgba(250, 250, 249, .08); --hover2: rgba(250, 250, 249, .14); --press: rgba(250, 250, 249, .18);
+    --accent: #C8F169; --on-accent: #0A0A0A;
+    --ok: #9DB88A; --warn: #F2C14E; --bad: #FF7A70;
+    --title: "Questrial", system-ui, sans-serif; --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+    --r: 0; --head: 52px; --foot: 12px; --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -403,6 +411,218 @@
   .dlg #dlgOk.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
   .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }
   .toast.show { opacity: 1; }
+
+  /* ═══ Rokotix design system ═══════════════════════════════════════════════════════════════
+     Square corners. Buttons, cards, inputs have no border: they stand apart by fill and space.
+     Lines (1 px) only divide. One accent, Lime; text on Lime is Ink. Labels in Plex Mono caps. */
+  body { font: 14px/1.5 var(--sans); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  ::selection { background: var(--accent); color: var(--on-accent); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+  a { color: var(--accent); }
+  code { background: var(--hover); border-radius: 0; color: var(--ink); }
+  .copybox, .dlg-code { background: var(--bg); border: 0; border-radius: 0; }
+  .card, .tile, .sect, .acct, .callout, .kind, .radd, .rules-targets, .picker, .stats div { border-radius: 0; }
+
+  /* header: 52 px bar, logo left, actions right */
+  header { height: var(--head); padding: 0 16px 0 20px; gap: 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header h1 { font: 400 18px/1 var(--title); letter-spacing: -.01em; gap: 10px; margin-right: 6px; }
+  .logo { width: 22px; height: 22px; background: var(--accent); }
+  .statusdot, .statusdot.up { box-shadow: none; width: 8px; height: 8px; }
+  .statusdot.up { background: var(--ok); }
+  .info { font: 400 12px/1.4 var(--mono); letter-spacing: .02em; border-bottom-color: var(--rule); }
+  .demo-badge { font: 400 11px/1.4 var(--mono); letter-spacing: .08em; border: 0; border-radius: 0; padding: 2px 8px; color: var(--on-accent); background: var(--warn); }
+
+  /* buttons: Plex Sans 500, caps, 12 px; primary Lime, secondary Paper 8 % */
+  button { font: 500 12px/1 var(--sans); text-transform: uppercase; letter-spacing: .06em; border: 0; border-radius: 0;
+           padding: 0 14px; height: 32px; background: var(--hover); color: var(--ink); transition: background .2s ease, color .2s ease, transform .2s ease; }
+  button:hover { background: var(--hover2); }
+  button:active { background: var(--press); }
+  button.primary { background: var(--accent); color: var(--on-accent); }
+  button.primary:hover:not(:disabled) { background: var(--accent); transform: translateY(-1px); }
+  button.primary:active { transform: none; opacity: .85; }
+  button.ghost { background: transparent; color: var(--muted); }
+  button.ghost:hover { background: var(--hover); color: var(--ink); }
+  button.danger { background: var(--panel); color: var(--bad); }
+  button.danger:hover { background: var(--hover); }
+  button:disabled { opacity: .4; }
+  .iconbtn { width: 32px; height: 32px; border-radius: 0; background: transparent; color: var(--muted); text-transform: none; }
+  .iconbtn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .iconbtn svg { width: 18px; height: 18px; stroke-width: 1.5; }
+  .iconbtn.power-on { color: var(--accent); background: var(--hover); border: 0; }
+  .update-pill { height: 32px; border: 0; border-radius: 0; background: var(--accent); color: var(--on-accent); padding: 0 14px; font-size: 12px; }
+  .update-pill:hover:not(:disabled) { background: var(--accent); transform: translateY(-1px); }
+  .update-pill.err { background: var(--panel); color: var(--warn); }
+
+  /* inputs: Surface fill, no border, Paper outline while typing */
+  input, select, textarea { font: 400 13px/1.4 var(--sans); border: 0; border-radius: 0; background: var(--panel); color: var(--ink); height: 36px; padding: 0 12px; }
+  textarea { height: auto; padding: 10px 12px; }
+  select { padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8A8A4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+  input::placeholder, textarea::placeholder { color: var(--stone); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--ink); outline-offset: 0; }
+  /* inside a Surface box, fields sit on Ink */
+  .drawer input, .drawer select, .drawer textarea, .sect input, .sect select { background: var(--bg); }
+  .igrp { border: 0; border-radius: 0; background: var(--bg); height: 36px; }
+  .igrp:focus-within { outline: 2px solid var(--ink); outline-offset: 0; }
+  .igrp input { height: 34px; }
+  .igrp span { border-left: 1px solid var(--line); font: 400 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--accent); height: auto; }
+
+  /* labels: Plex Mono caps, Mist */
+  .pane-head h2, .sect h4, .shead, .radd-title, .help h4, .menu .mhead { font: 400 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .pane-head h2 span { color: var(--ink); }
+  .sect h4 small { font-family: var(--sans); text-transform: none; letter-spacing: 0; }
+
+  /* columns */
+  .pane-head { background: var(--bg); }
+  .list, .detail { border-right: 1px solid var(--line); }
+  .tiles { gap: 1px; background: var(--line); margin: 0 18px 16px; }
+  .tile { background: var(--panel); border: 0; padding: 14px 16px; }
+  .tile b { font: 400 22px/1.2 var(--mono); letter-spacing: -.01em; }
+  .tile b.sm { font: 400 14px/1.3 var(--sans); padding: 5px 0 3px; }
+  .tile > span { font: 400 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .tile b span { color: var(--muted); font-size: 14px; }
+  .sect { background: var(--panel); border: 0; padding: 16px 18px; margin-bottom: 16px; }
+  .sect.danger-zone { box-shadow: inset 2px 0 var(--bad); }
+  .soon, .srow, .crow, .field, .sfield, .route, .iderow, .rtarget { border-bottom-color: var(--line); }
+  .soon .rk, .soon .when { font: 400 11px var(--mono); letter-spacing: .04em; }
+  .soon:hover .nm { color: var(--accent); }
+
+  /* account cards: Surface, no border; the selected one carries a Lime edge */
+  .acct { background: var(--panel); border: 0; margin: 0 12px 8px; width: calc(100% - 24px); padding: 12px 14px; text-transform: none; letter-spacing: 0;
+          font: 400 13px/1.45 var(--sans); height: auto; transition: background .2s ease; }
+  .acct:hover { background: color-mix(in srgb, var(--ink) 4%, var(--panel)); border: 0; }
+  .acct.sel { box-shadow: inset 2px 0 var(--accent); border: 0; }
+  .acct-top .nm { font-weight: 500; }
+  .acct .meta { font-size: 12px; }
+  .qrow { font: 400 11px var(--mono); letter-spacing: .04em; }
+  .qrow .pct { font-family: var(--mono); }
+  .bar { height: 4px; border-radius: 0; background: var(--hover); }
+  .bar i { border-radius: 0; background: var(--accent); }
+  .bar i.warn { background: var(--warn); } .bar i.bad { background: var(--bad); }
+  .qbig .bar { height: 6px; border-radius: 0; }
+  .qbig .lbl span:last-child { font-family: var(--mono); font-size: 12px; }
+  .stats { gap: 1px; background: var(--line); }
+  .stats div { background: var(--bg); border-radius: 0; padding: 10px 12px; }
+  .stats b { font: 400 18px/1.3 var(--mono); }
+  .stats span { font: 400 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+  .tag { border-radius: 0; font: 400 11px/1.6 var(--mono); letter-spacing: .04em; padding: 0 6px; background: var(--hover); }
+  .tag.ptag { color: var(--accent); }
+  .mchip { border-radius: 0; font: 400 10.5px/1.6 var(--mono); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .who-chip { border-radius: 0; border: 0; background: var(--hover); font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .who-chip:hover { box-shadow: inset 0 -2px var(--accent); border: 0; }
+  .sdot.active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); background: var(--accent); }
+  .empty, .placeholder { color: var(--muted); }
+
+  /* switch: square track; on = Lime with an Ink knob */
+  .switch { width: 34px; height: 18px; }
+  .switch span { border-radius: 0; background: var(--rule); transition: background .2s ease; }
+  .switch span::after { border-radius: 0; background: var(--ink); width: 14px; height: 14px; transition: transform .2s var(--ease); }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { background: var(--on-accent); transform: translateX(16px); }
+
+  /* tabs: 14 px, 24 px apart, active one underlined 2 px Lime */
+  .stabs { gap: 24px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  .stabs button { height: 40px; padding: 0; margin: 0; background: transparent; color: var(--muted); font: 400 14px/1 var(--sans);
+                  text-transform: none; letter-spacing: 0; border-bottom: 2px solid transparent; }
+  .stabs button:hover { background: transparent; color: var(--ink); }
+  .stabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .seg { border: 0; border-radius: 0; padding: 0; gap: 20px; background: transparent; }
+  .seg button { height: 32px; padding: 0; background: transparent; color: var(--muted); font: 400 13px/1 var(--sans); text-transform: none; letter-spacing: 0;
+                border-bottom: 2px solid transparent; }
+  .seg button:hover { background: transparent; color: var(--ink); }
+  .seg button.on { background: transparent; color: var(--ink); box-shadow: none; font-weight: 400; border-bottom-color: var(--accent); }
+  .langseg { gap: 12px; }
+  .langseg button { font: 400 12px var(--mono); letter-spacing: .08em; height: 28px; }
+
+  /* console (right column) */
+  .console { background: var(--bg); border-left: 1px solid var(--line); --t-ink: #FAFAF9; --t-muted: #A8A8A4; --t-line: #262624; --t-hover: #121211; }
+  .ctabs { background: var(--bg); gap: 6px; padding: 0 8px 0 16px; }
+  .ctabs .seg { gap: 18px; margin-right: 6px; }
+  .ctabs .seg button { padding: 0; }
+  .ctabs .seg .live.up { background: var(--ok); box-shadow: none; }
+  .ctabs .iconbtn { width: 30px; height: 30px; }
+  .ctabs .runbtn { height: 28px; padding: 0 10px; font-size: 11px; border: 0; }
+  .ctabs .runbtn:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); border: 0; }
+  .ctabs .vsep { background: var(--line); }
+  .jobbar { font: 400 11.5px var(--mono); border-bottom-color: var(--line); }
+  .badge { border-radius: 0; border: 0; font: 400 10.5px/1.7 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 0 7px; background: var(--hover); }
+  .badge.run { color: var(--accent); } .badge.ok { color: var(--ok); } .badge.fail { color: var(--bad); }
+  pre.term { font: 12px/1.65 var(--mono); }
+  pre.term:empty::before { font-family: var(--sans); }
+  pre.term a, pre.mini a { color: var(--accent); }
+  pre.term .tc { color: var(--accent); font-weight: 400; border-top: 1px solid var(--line); }
+  pre.term .tx { border-radius: 0; font-family: var(--mono); }
+  pre.term .tx.ok { color: var(--ok); background: var(--hover); }
+  pre.term .tx.fail { color: var(--bad); background: var(--hover); }
+  .stdin { border: 0; border-radius: 0; background: var(--panel); margin: 0 12px var(--foot); }
+  .stdin:focus-within { outline: 2px solid var(--ink); outline-offset: 0; border: 0; }
+  .stdin .pr { color: var(--accent); font-weight: 400; }
+  .stdin input { background: transparent; height: 32px; font: 12px var(--mono); outline: none; }
+  .stdin input:focus { outline: none; }
+  .stdin button { background: var(--accent); color: var(--on-accent); height: 28px; }
+  pre.mini { background: var(--bg); color: var(--ink); border-radius: 0; }
+
+  /* floating layers: Surface, no border, the one shadow of the system */
+  .menu { background: var(--panel); border: 0; border-radius: 0; box-shadow: 0 24px 48px rgba(0, 0, 0, .6); padding: 6px 0; }
+  .menu button { height: auto; min-height: 40px; padding: 8px 14px; text-transform: none; letter-spacing: 0; font: 400 13px/1.4 var(--sans); background: transparent; }
+  .menu button:hover { background: var(--hover); }
+  .menu button b { font-weight: 500; }
+  .menu hr, .menu .mfoot { border-color: var(--line); }
+  .backdrop, .dlg-backdrop { background: rgba(10, 10, 10, .72); transition: opacity .2s var(--ease); }
+  .drawer { background: var(--panel); border: 0; border-radius: 0; box-shadow: 0 24px 48px rgba(0, 0, 0, .6);
+            transform: translate(-50%, calc(-50% + 12px)); transition: transform .2s var(--ease), opacity .2s var(--ease); }
+  .drawer.on { transform: translate(-50%, -50%); }
+  .drawer-head { padding: 18px 20px; border-bottom: 1px solid var(--line); }
+  .drawer-head h3 { font: 400 20px/1.3 var(--title); letter-spacing: -.01em; }
+  .drawer-body { padding: 18px 20px; }
+  .drawer-foot { padding: 14px 20px; border-top: 1px solid var(--line); }
+  .dhead2 h3 { font: 400 20px/1.3 var(--title); }
+  .dhead2 .sub { font: 400 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+  .dhead2 .tag { font-size: 11px; }
+  .sfield b, .crow .t, .iderow b, .rtarget b { font-weight: 500; }
+  .crow .val { font: 400 12px var(--mono); }
+  .rtarget small, .route code { font-family: var(--mono); }
+  .rules-targets, .picker { border: 0; background: var(--bg); }
+  .rtarget, .picker-head { border-color: var(--line); }
+  .radd { border: 0; background: var(--bg); padding: 14px; }
+  .pick { border-radius: 0; text-transform: none; }
+  .pick:hover { background: var(--hover); }
+  .route .more { color: var(--accent); }
+  .chip { border-radius: 0; text-transform: none; letter-spacing: 0; font: 400 12px var(--sans); }
+  .chip.on { background: var(--accent); color: var(--on-accent); border: 0; }
+  .callout { border: 0; background: var(--bg); }
+  .callout.warn { box-shadow: inset 2px 0 var(--warn); border: 0; }
+  .kind { border: 0; background: var(--bg); padding: 14px; border-radius: 0; }
+  .kind:hover { background: var(--hover); box-shadow: inset 2px 0 var(--accent); border: 0; }
+  .kind b { font-weight: 500; }
+  .steps span { border-radius: 0; height: 2px; }
+  .spin { border-color: var(--rule); border-top-color: var(--accent); }
+  .linkbox a { border-radius: 0; background: var(--accent); color: var(--on-accent); font: 500 12px/1 var(--sans); text-transform: uppercase; letter-spacing: .06em; padding: 12px 20px; }
+  .iderow .av { border-radius: 50%; background: var(--hover); color: var(--accent); font-family: var(--mono); font-weight: 400; }
+  .help { font-size: 14px; line-height: 1.6; }
+  .help .ico, .help kbd { border-radius: 0; border: 0; background: var(--hover); font-family: var(--mono); }
+  .help-version { border-top-color: var(--line); font-family: var(--mono); font-size: 11.5px; }
+  .dlg-ico { color: var(--bad); background: var(--hover); }
+  .dlg #dlgOk.danger { background: var(--panel); color: var(--bad); box-shadow: inset 0 0 0 1px var(--rule); }
+  .dlg-msg { font-size: 14px; }
+  /* toast: bottom right */
+  .toast { left: auto; right: 20px; bottom: 20px; transform: translateY(8px); background: var(--panel); color: var(--ink); border-radius: 0;
+           box-shadow: 0 24px 48px rgba(0, 0, 0, .6), inset 2px 0 var(--accent); padding: 12px 16px; font-size: 13px; transition: opacity .2s ease, transform .2s var(--ease); }
+  .toast.show { transform: none; }
+  /* Lime only where the eye should go: average quota and the open account. Per-account bars stay
+     Stone until they need attention (warning, error colours). */
+  .qrow .bar i:not(.warn):not(.bad), .soon .bar i:not(.warn):not(.bad) { background: var(--stone); }
+  /* fields inside an Ink box sit on Surface again */
+  .radd input, .radd select, .picker input, .rules-targets input:not([type]) { background: var(--panel); }
+  /* the console tab row has to fit a 1/3 column */
+  .ctabs { gap: 2px; padding: 0 6px 0 14px; }
+  .ctabs .seg { gap: 14px; margin-right: 8px; }
+  .ctabs .runbtn { padding: 0 8px; margin-left: 4px; }
+  .ctabs .iconbtn { width: 28px; height: 28px; }
+  .tile > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .dlg #dlgOk.danger { background: var(--hover); color: var(--bad); box-shadow: none; }
+  .dlg #dlgOk.danger:hover { background: var(--hover2); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
@@ -652,8 +872,8 @@
 
     <h4>Accounts (left)</h4>
     <ul>
-      <li>The dot shows the state: green ready, orange paused or no token, red error, grey disabled.</li>
-      <li><b>5h</b> and <b>Week</b> are the quota used in the current window. Bars turn orange at 75% and red at the switch threshold.</li>
+      <li>The dot shows the state: green ready, yellow paused or no token, red error, grey disabled.</li>
+      <li><b>5h</b> and <b>Week</b> are the quota used in the current window. Bars turn yellow at 75% and red at the switch threshold.</li>
       <li><b>P0, P1…</b> is the priority: lower numbers are used first. Model chips show what the account served recently.</li>
       <li>Click an account for details: enable or disable, cordon, priority, sign in again, rename, remove.</li>
     </ul>
@@ -706,8 +926,8 @@
 
     <h4>Tài khoản (cột trái)</h4>
     <ul>
-      <li>Chấm màu là trạng thái: xanh sẵn sàng, cam tạm nghỉ hoặc chưa có token, đỏ lỗi, xám đã tắt.</li>
-      <li><b>5h</b> và <b>Week</b> là quota đã dùng trong cửa sổ hiện tại. Thanh chuyển cam ở 75% và đỏ khi chạm ngưỡng chuyển.</li>
+      <li>Chấm màu là trạng thái: xanh sẵn sàng, vàng tạm nghỉ hoặc chưa có token, đỏ lỗi, xám đã tắt.</li>
+      <li><b>5h</b> và <b>Week</b> là quota đã dùng trong cửa sổ hiện tại. Thanh chuyển vàng ở 75% và đỏ khi chạm ngưỡng chuyển.</li>
       <li><b>P0, P1…</b> là độ ưu tiên: số nhỏ được dùng trước. Các chip model cho biết tài khoản vừa phục vụ model nào.</li>
       <li>Bấm vào một tài khoản để xem chi tiết: bật/tắt, cordon, ưu tiên, đăng nhập lại, đổi tên, xoá.</li>
     </ul>
@@ -785,7 +1005,7 @@ const $$ = s => document.querySelectorAll(s);
 const H = { 'content-type': 'application/json', 'x-ui-token': TOKEN };
 let state = null, currentJob = null, jobES = null, menuFor = null;
 
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 5000); }
 // In-page replacement for confirm() / prompt(). Resolves with true/false, or the entered text / null.
 let dlgOpen = null;
 function dialog({ title, message = '', code = '', ok = 'OK', cancel = 'Cancel', danger = false, input = null }) {
@@ -1674,13 +1894,17 @@ const xt = {
     if (!info.available) return this.msg(info.reason);
     try { await Promise.all(['/vendor/xterm.js', '/vendor/addon-fit.js', '/vendor/addon-web-links.js'].map(loadScript)); }
     catch { return this.msg('Could not load xterm.js. Run "npm install" in the agent-pool folder.'); }
+    // xterm measures the font once, so it must be loaded before the terminal is made.
+    await document.fonts.load('12px "IBM Plex Mono"').catch(() => {});
     $('#xmsg').remove();
     this.term = new Terminal({
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5, lineHeight: 1.2,
+      fontFamily: '"IBM Plex Mono", Menlo, ui-monospace, monospace', fontSize: 12.5, lineHeight: 1.25,
       cursorBlink: true, allowProposedApi: true, scrollback: 5000,
-      theme: { background: '#0f1115', foreground: '#d5d8de', cursor: '#e7a27f', selectionBackground: '#3a3f4b',
-        black: '#1b1e24', brightBlack: '#5c6370', red: '#e5675a', green: '#3fb96f', yellow: '#e5b45a', blue: '#61afef',
-        magenta: '#c678dd', cyan: '#56b6c2', white: '#d5d8de', brightWhite: '#ffffff' },
+      // Rokotix palette: Ink, Paper, Lime cursor; ANSI colours from the status and Earth colours.
+      theme: { background: '#0A0A0A', foreground: '#FAFAF9', cursor: '#C8F169', cursorAccent: '#0A0A0A', selectionBackground: '#34342F',
+        black: '#121211', brightBlack: '#8F8A7F', red: '#FF7A70', brightRed: '#FF7A70', green: '#9DB88A', brightGreen: '#C8F169',
+        yellow: '#F2C14E', brightYellow: '#D4B26A', blue: '#8FA3B0', brightBlue: '#8FA3B0', magenta: '#C98F8A', brightMagenta: '#C98F8A',
+        cyan: '#6FA39A', brightCyan: '#6FA39A', white: '#C7C0B0', brightWhite: '#FAFAF9' },
     });
     this.fitter = new FitAddon.FitAddon();
     this.term.loadAddon(this.fitter);
