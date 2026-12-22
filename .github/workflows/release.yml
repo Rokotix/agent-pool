@@ -5,21 +5,33 @@ name: Desktop build
 
 on:
   workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Which builds: any of mac, win, linux'
+        default: 'mac,win,linux'
   push:
     tags: ['v*']
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          TARGETS: ${{ inputs.targets || 'mac,win,linux' }}
+        run: |
+          node -e '
+            const all = { mac: "macos-latest", win: "windows-latest", linux: "ubuntu-latest" };
+            const want = process.env.TARGETS.split(/[ ,]+/).filter(t => all[t]);
+            console.log("matrix=" + JSON.stringify({ include: want.map(t => ({ target: t, os: all[t] })) }));
+          ' >> "$GITHUB_OUTPUT"
   build:
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: mac
-          - os: windows-latest
-            target: win
-          - os: ubuntu-latest
-            target: linux
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       AP_UPDATE_URL: ${{ vars.AP_UPDATE_URL }}
