@@ -63,8 +63,19 @@ and publishes them; see below.
 
 The builds are not code-signed:
 
-- **macOS** signs ad hoc only. The first launch of a downloaded copy is blocked by Gatekeeper: right-click
-  the app → Open, or System Settings → Privacy & Security → Open Anyway.
+- **macOS** signs ad hoc only, without a Developer ID or notarization. A `.dmg` downloaded in a browser is
+  marked as coming from the internet, and Gatekeeper blocks the app's first launch ("Apple could not
+  verify…"): click Done, then System Settings → Privacy & Security → **Open Anyway**. The dmg window
+  shows these steps. It is needed once: updates are downloaded by the app itself and open without it.
+  To skip it entirely, install from Terminal instead; a copy fetched with `curl` carries no such mark:
+
+  ```bash
+  curl -fsSL https://github.com/Rokotix/agent-pool/releases/latest/download/install.sh | sh
+  ```
+
+  The script (`scripts/install.sh`, attached to every release) picks the Apple silicon or Intel build,
+  checks its sha512, puts Agent Pool in `/Applications` (or `~/Applications`) and opens it. Run it again
+  to update by hand.
 - **Windows** SmartScreen shows "Windows protected your PC": More info → Run anyway.
 
 ## Releasing and updates
@@ -88,7 +99,10 @@ From there, nothing else needs doing:
   Updates…**).
   - **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and
     restarts.
-  - **macOS**: an unsigned app cannot replace itself, so Update downloads the new `.dmg` to Downloads,
+  - **macOS**: Update downloads the new `.zip`, checks its sha512, quits, swaps the app bundle in place
+    and opens it again (Squirrel.Mac, electron-updater's way, needs a signed app). If the app is not
+    running from a folder it can write to (straight from the dmg or from Downloads), it falls back to
+    the old way: it downloads the new `.dmg` to Downloads,
     checks its sha512, opens it and quits; drag Agent Pool onto Applications and choose Replace.
 - **The site** (`site/`) reads the latest release from the GitHub API when the page opens, so its
   Download section always offers the newest files without a redeploy.

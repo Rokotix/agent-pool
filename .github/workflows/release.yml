@@ -112,6 +112,13 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      # The macOS install script goes with every release, so its "latest" link always matches.
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+          sparse-checkout: scripts/install.sh
+          sparse-checkout-cone-mode: false
+      - run: cp repo/scripts/install.sh files/install.sh
       - name: Publish the release
         run: |
           ls -la files

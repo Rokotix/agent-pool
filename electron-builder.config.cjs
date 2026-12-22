@@ -35,7 +35,17 @@ module.exports = {
     identity: '-',
     hardenedRuntime: false,
   },
-  dmg: { title: 'Agent Pool ${version}' },
+  // The window shows where to drag the app and how to get past the "could not verify" prompt once.
+  dmg: {
+    title: 'Agent Pool ${version}',
+    background: 'build/background.png',
+    window: { width: 540, height: 400 },
+    iconSize: 96,
+    contents: [
+      { x: 140, y: 180, type: 'file' },
+      { x: 400, y: 180, type: 'link', path: '/Applications' },
+    ],
+  },
   win: { target: [{ target: 'nsis', arch: ['x64'] }], icon: 'build/icon.png' },
   nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
   linux: {

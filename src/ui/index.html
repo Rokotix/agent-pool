@@ -1485,7 +1485,7 @@ if (desk) {
   $('#btnUpdate').onclick = async () => {
     const u = deskInfo?.update; if (!u) return;
     const msg = u.manual
-      ? 'The new version is downloaded and its installer opens. Drag Agent Pool onto Applications to replace this copy; Agent Pool quits, and a proxy started here stops.'
+      ? 'Agent Pool is not running from Applications, so it cannot replace itself. The new version is downloaded and its installer opens: drag Agent Pool onto Applications. Agent Pool quits, and a proxy started here stops.'
       : 'The new version is downloaded, then Agent Pool restarts to install it. A proxy started here stops; start it again once the app is back.';
     if (!(await uiConfirm({ title: `Update to v${u.version}?`, message: msg, code: u.notes || undefined, ok: 'Update' }))) return;
     renderUpdate((await desk.installUpdate())?.update);
