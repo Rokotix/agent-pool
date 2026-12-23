@@ -70,6 +70,20 @@ Windows, these tests are skipped and say why.
 GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
 on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
 
+`npm test` passes on Linux and macOS. On Windows it does not, and this is known and measured: on main, 98 tests
+failed and 79 passed. The cause is the test harness, not the app. One confirmed root cause is
+`test/support/remote-world.mjs`, which writes its stand-in for cloudflared as a file named `cloudflared` with a
+`#!<node>` first line and mode 755. Windows cannot run that, so every remote test waits out its 15-second timeout.
+Other files fail for their own reasons, as early as `test/api-bad-address.test.mjs`.
+
+What does run on Windows is `node scripts/try-windows-editor.mjs`: it drives the launcher, a stand-in extension,
+a stand-in Claude Code and a stand-in Telegram through the whole way in a throwaway folder. It needs
+`npm run build:windows` first, and GitHub Actions runs both on every pull request and before every release.
+
+`npm run build:windows` compiles `src/windows/claude-in-editor.cs` and `win32-calls.cs` with the C# compiler that
+is part of Windows, and copies the Node it runs on, into `build/windows/` (git-ignored). When working from source
+on Windows, run it once by hand; `npm run dist:win` runs it itself.
+
 ## Desktop app
 
 The desktop app is the same UI in its own window. It starts the server itself, on its own Electron
