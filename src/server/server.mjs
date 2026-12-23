@@ -327,10 +327,10 @@ async function startProxy() {
 }
 
 function stopProxy() {
-  if (!proxy.child) return 'The proxy is not running.';
-  proxy.child.kill('SIGTERM');
   const c = proxy.child;
-  setTimeout(() => { if (proxy.child === c) c.kill('SIGKILL'); }, 8000);
+  if (!c || c.killed) return c ? 'The proxy is already stopping.' : 'The proxy is not running.';      // a second signal ends it at once
+  c.kill('SIGTERM');
+  setTimeout(() => { if (proxy.child === c) c.kill('SIGKILL'); }, 15_000);      // it waits up to 10 s for a sign-in under way
   return null;
 }
 
@@ -340,7 +340,7 @@ function shutdown() {
   telegram?.close();
   runner.close();
   hook?.close();
-  if (proxy.child) proxy.child.kill('SIGTERM');
+  if (proxy.child && !proxy.child.killed) proxy.child.kill('SIGTERM');
   for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
   setTimeout(() => process.exit(0), 300);
 }

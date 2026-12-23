@@ -1333,6 +1333,8 @@ async function serverCommand() {
   async function shutdown() {
     if (shuttingDown) process.exit(0); // second ctrl-c: stop waiting, just go
     shuttingDown = true;
+    // Agent Pool: when the app quits, nobody reads this output any more, and a failed write must not end the wait below.
+    for (const out of [process.stdout, process.stderr]) out.on('error', () => {});
     try { tui?.stop(); } catch { /* terminal already restored */ }
     stopTitle();
     if (!tui) console.log('\n[TeamClaude] Shutting down...');
@@ -1373,9 +1375,12 @@ async function serverCommand() {
     // Don't linger waiting on keep-alive / streaming connections: actively
     // destroy them so server.close() can complete promptly, and hard-exit after a
     // short grace period in case anything still hangs.
-    setTimeout(() => process.exit(0), 2000).unref?.();
     server.closeAllConnections?.();
-    server.close(() => process.exit(0));
+    server.close();
+    // Agent Pool: a renewal under way has used up the old token; its answer has to reach the config first.
+    const renewals = Promise.allSettled(accountManager.accounts.map((a) => a._refreshPromise));
+    await Promise.race([renewals, new Promise(resolve => setTimeout(resolve, 10_000))]);
+    process.exit(0);
   }
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

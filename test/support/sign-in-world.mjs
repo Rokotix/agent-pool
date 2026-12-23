@@ -112,7 +112,7 @@ export async function signInWorld(t, { left = 60_000 } = {}) {
     return { child, ask: () => ask(port), reload };
   };
   return {
-    dir, service, config, run, proxy, sleep, until,
+    dir, env, preload: PRELOAD, service, config, run, proxy, sleep, until,
     fillDisk: () => writeFileSync(noRoom, ''), makeRoom: () => rmSync(noRoom),
     signInAgain: () => {
       service.issue('again');

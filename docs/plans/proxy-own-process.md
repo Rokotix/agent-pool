@@ -174,8 +174,8 @@ killed.
 
 | # | Task | Level | Files | After |
 |---|---|---|---|---|
-| 1 | **First step, helps at once:** the proxy starts with the app unless stopped, and quitting waits up to 10 s for open answers and renewals. Sessions keep their account | AGP | `proxy-process`, `app-settings`, `pool-config`, `shutdown`, `config-edit` (`.mjs`), `main.cjs`, `engine/src/index.js` (case 5) | split |
-| 2 | Done: the renewal lock, cases 1 to 4 and 6 | AGP | `engine/src/refresh-lock.js`, `credential-sync.js`, `UPSTREAM.md` | - |
+| 1 | **First step, helps at once:** the proxy starts with the app unless stopped, and quitting waits up to 10 s for open answers (for renewals it does already, case 5). Sessions keep their account | AGP | `proxy-process`, `app-settings`, `pool-config`, `shutdown`, `config-edit` (`.mjs`), `main.cjs` | split |
+| 2 | Done: the renewal lock and the wait for it, cases 1 to 6 | AGP | `engine/src/refresh-lock.js`, `credential-sync.js`, `index.js`, `UPSTREAM.md` | - |
 | 3 | The own process and its channel | AGP | `src/proxy/*`, `engine/src/pool-host.js`, `index.js` | 2 |
 | 4 | The app finds, starts, watches and stops it | AGP | `proxy-control`, `proxy-process`, `overview`, `awake` (`.mjs`) | 1, 3 |
 | 5 | Quit choice, menu, texts, "finishing" on the page | AGS | `main.cjs`, `src/ui/` | 4 |

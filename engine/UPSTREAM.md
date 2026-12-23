@@ -7,3 +7,4 @@ Local changes:
 - `src/stop-guard.js` (new), its call in `forwardRequest` in `src/server.js`, `stopped` in `getStatus` in `src/account-manager.js`, and `stopWhenOut` in `src/index.js`: stops serving when the accounts the user chose are out of quota.
 - `src/pool-rules.js` (new) and its call in `forwardRequest` in `src/server.js`: adds the user's global rules to every model request.
 - `src/refresh-lock.js` (new) and its call in `coordinateRefresh` in `src/credential-sync.js`: one renewal of a sign-in at a time among the processes that share the config, saved before the lock goes, and none while a new token could not be saved.
+- `shutdown` in `src/index.js`: a stopped server waits up to 10 s for the renewals under way, whose new tokens would be lost, also when nobody reads its output any more.
