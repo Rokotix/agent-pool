@@ -30,7 +30,7 @@ jobs:
           - { os: ubuntu-latest, node: '22.15.0' }
           - { os: macos-15-intel, node: 22 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20      # Linux runners take about 9
     steps:
       - uses: actions/checkout@v7
         with:
