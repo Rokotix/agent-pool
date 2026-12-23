@@ -15,50 +15,20 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXTENSION_ID, IDES, extensionVersion, findCli, installExtension, runningApps, userDir } from './editors.mjs';
 import { KEY, atomicWrite, backup, describe, readSettings, writeTarget } from './editor-settings.mjs';
+import { wrapFailure, wrapOne } from './editor-wrapper.mjs';
 import { parseValue, scan, setMember } from './jsonc.mjs';
 
 export { EXTENSION_ID };
-const WRAPPER = 'claudeCode.claudeProcessWrapper';
 // Variables that decide where Claude Code sends its traffic. Connect replaces them, disconnect restores them.
 const MANAGED = new Set(['ANTHROPIC_BASE_URL', 'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy',
   'NO_PROXY', 'no_proxy', 'NODE_EXTRA_CA_CERTS']);
 export const SUPPORTED = IDES.map(i => i.name);
 
-/** Why the wrapper of one editor could not be changed, without the paths and file contents system errors carry. */
-function wrapFailure(ide, e) {
-  if (e.plain) return e.message;
-  const why = e.code ? `could not be changed (${e.code}).` : 'is not valid, so it was not changed.';
-  return `${ide.name}: settings.json ${why}`;
-}
-
-/** One editor's part of wrap. True when a wrapper of the user's own is where ours should be. */
-async function wrapOne({ ide, dataDir, port, program, ours }) {
-  let cur;
-  try { cur = await readSettings(ide); } catch { return false; }
-  if (!cur.text.trim()) return false;
-  const m = scan(cur.text).members.find(x => x.key === WRAPPER);
-  const now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
-  const want = program && describe(cur.entries, port).state === 'connected' ? program : null;
-  if (now && now !== ours) return !!want;
-  if ((now || null) === want) return false;
-  const text = setMember(cur.text, want, WRAPPER);
-  parseValue(text);
-  await writeTarget(ide);                     // refused before a copy is made
-  await backup(dataDir, ide, cur.text);
-  await atomicWrite(ide, text);
-  return false;
-}
-
 export function createIde({ dataDir, port: getPort }) {
   const stateFile = join(dataDir, 'ide-state.json');
-  // What was there before connecting. Null when the file is there but cannot be understood.
-  const readRecord = async () => {
-    try {
-      const s = JSON.parse(await readFile(stateFile, 'utf8'));
-      return s && typeof s === 'object' ? s : null;
-    } catch (e) { return e.code === 'ENOENT' ? {} : null; }
+  const loadState = async () => {
+    try { return JSON.parse(await readFile(stateFile, 'utf8')) || {}; } catch { return {}; }
   };
-  const loadState = async () => await readRecord() ?? {};
   // It can hold proxy passwords: closed to others before anything is written into it.
   const saveState = async s => {
     await chmod(stateFile, 0o600).catch(e => { if (e.code !== 'ENOENT') throw e; });
@@ -142,12 +112,12 @@ export function createIde({ dataDir, port: getPort }) {
   async function disconnect(id) {
     const ide = byId(id);
     const cur = await readSettings(ide);
-    const record = await readRecord();
-    const state = record ?? {};
+    const state = await loadState();
     const snap = state[ide.id];
-    // With a damaged record, an editor that points at this pool is still taken off it; nothing else is touched.
-    const lost = !record && describe(cur.entries, await getPort()).state === 'connected';
-    if (!snap && !lost) return { ok: true, log: [`${ide.name} was not connected by Agent Pool: nothing was changed.`] };
+    // Without a record, an editor that points at this pool is still taken off it; any other is left as it is.
+    if (!snap && describe(cur.entries, await getPort()).state !== 'connected') {
+      return { ok: true, log: [`${ide.name} was not connected by Agent Pool: nothing was changed.`] };
+    }
     await writeTarget(ide);
     const ours = e => (snap ? MANAGED.has(e.name) : e.name === 'ANTHROPIC_BASE_URL');
     const keep = (cur.entries || []).filter(e => !ours(e));
@@ -169,16 +139,15 @@ export function createIde({ dataDir, port: getPort }) {
   /**
    * Has the extension of the connected IDEs start Claude Code through `program` (null: as before). One that the
    * user set themselves is left alone. Returns the names of the IDEs where that is so. An editor that cannot be
-   * changed does not stop the others: it is named in the error thrown after them.
+   * changed stops neither the others nor the caller: it is named in the server's log.
    */
   async function wrap(program, ours) {
-    const port = await getPort(), taken = [], failed = [];
+    const port = await getPort(), taken = [];
     for (const ide of IDES) {
       try {
         if (await wrapOne({ ide, dataDir, port, program, ours })) taken.push(ide.name);
-      } catch (e) { failed.push(wrapFailure(ide, e)); }
+      } catch (e) { console.error(wrapFailure(ide, e)); }
     }
-    if (failed.length) throw new Error(failed.join(' '));
     return taken;
   }
 

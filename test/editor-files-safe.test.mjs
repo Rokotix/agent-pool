@@ -15,6 +15,12 @@ const withVariables = list => JSON.stringify({ [ENV_KEY]: list });
 const mode = path => statSync(path).mode & 0o777;
 const wrapperOf = path => JSON.parse(readFileSync(path, 'utf8'))[WRAPPER];
 
+// What wrap writes to the server's log.
+function logOf(t) {
+  const said = t.mock.method(console, 'error', () => {});
+  return () => said.mock.calls.map(c => c.arguments.join(' '));
+}
+
 function linked(world) {
   const real = join(world.home, 'dotfiles', 'settings.json');
   mkdirSync(dirname(real));
@@ -63,13 +69,15 @@ test('a read-only file is refused and nothing changes', { skip: rootOrWindows },
   assert.deepEqual([world.read(), mode(world.file), world.state(), world.backups()], ['{}', 0o444, null, []]);
 });
 
-test('a file made read-only while connected is not disconnected or wrapped', { skip: rootOrWindows }, async () => {
+test('a file made read-only while connected is not disconnected or wrapped', { skip: rootOrWindows }, async t => {
+  const log = logOf(t);
   const world = editor('{}');
   await world.ide.connect('vscode');
   const connected = world.read(), record = world.state();
   chmodSync(world.file, 0o444);
   await assert.rejects(world.ide.disconnect('vscode'), READ_ONLY);
-  await assert.rejects(world.ide.wrap('/p', '/p'), READ_ONLY);
+  assert.deepEqual(await world.ide.wrap('/p', '/p'), []);
+  assert.deepEqual(log(), [READ_ONLY.message]);
   assert.deepEqual([world.read(), world.state(), world.backups().length], [connected, record, 1]);
 });
 
@@ -102,32 +110,44 @@ test('and it creates no file or folder', async () => {
   assert.deepEqual([existsSync(world.file), existsSync(dirname(world.fileOf('cursor'))), world.state()], [false, false, null]);
 });
 
-test('with a damaged record only an editor that points at this pool is taken off it', async () => {
-  const other = withVariables([PROXY]);
-  const away = editor(other);
-  writeFileSync(away.stateFile, '{ damaged');
-  await away.ide.disconnect('vscode');
-  assert.equal(away.read(), other);
-  const here = editor(withVariables([entry('NO_PROXY', 'example.com'), POOL]));
-  writeFileSync(here.stateFile, 'null');
-  await here.ide.disconnect('vscode');
-  assert.deepEqual(variables(here.read()), [entry('NO_PROXY', 'example.com')]);
+test('without a record, or with a damaged one, only an editor that points at this pool is taken off it', async () => {
+  for (const record of [null, '{ damaged', 'null', '{"cursor":{}}']) {
+    const other = withVariables([PROXY]);
+    const away = editor(other);
+    if (record) writeFileSync(away.stateFile, record);
+    await away.ide.disconnect('vscode');
+    assert.deepEqual([away.read(), away.backups()], [other, []], record);
+    const here = editor(withVariables([entry('NO_PROXY', 'example.com'), POOL]));
+    if (record) writeFileSync(here.stateFile, record);
+    await here.ide.disconnect('vscode');
+    assert.deepEqual(variables(here.read()), [entry('NO_PROXY', 'example.com')], record);
+  }
 });
 
-test('a broken file does not stop the wrapper for the editors after it, and is reported', async () => {
+test('a broken file does not stop the wrapper for the editors after it, and is logged', async t => {
+  const log = logOf(t);
   const broken = `{ "${ENV_KEY}": ${JSON.stringify([POOL])}, "a": { b } }`;
   const world = editor(broken);
   const after = second(world, withVariables([POOL]));
-  await assert.rejects(world.ide.wrap('/p', '/p'), { message: 'VS Code: settings.json is not valid, so it was not changed.' });
+  assert.deepEqual(await world.ide.wrap('/p', '/p'), []);
+  assert.deepEqual(log(), ['VS Code: settings.json is not valid, so it was not changed.']);
   assert.equal(world.read(), broken);
   assert.equal(wrapperOf(after), '/p');
 });
 
-test('a system error of one editor is reported without its path', { skip: rootOrWindows }, async t => {
-  const world = editor(withVariables([POOL]));
-  const after = second(world, withVariables([POOL]));
-  chmodSync(dirname(world.file), 0o555);
-  t.after(() => chmodSync(dirname(world.file), 0o755));
-  await assert.rejects(world.ide.wrap('/p', '/p'), { message: 'VS Code: settings.json could not be changed (EACCES).' });
-  assert.equal(wrapperOf(after), '/p');
+test('a read-only or unwritable editor is logged without its path, and the next one gets the wrapper', { skip: rootOrWindows }, async t => {
+  const log = logOf(t);
+  for (const [lock, why] of [
+    [world => chmodSync(world.file, 0o444), READ_ONLY.message],
+    [world => chmodSync(dirname(world.file), 0o555), 'VS Code: settings.json could not be changed (EACCES).'],
+  ]) {
+    const world = editor(withVariables([POOL]));
+    const after = second(world, withVariables([POOL]));
+    const before = log().length;
+    lock(world);
+    t.after(() => chmodSync(dirname(world.file), 0o755));
+    assert.deepEqual(await world.ide.wrap('/p', '/p'), []);
+    assert.deepEqual(log().slice(before), [why]);
+    assert.equal(wrapperOf(after), '/p');
+  }
 });
