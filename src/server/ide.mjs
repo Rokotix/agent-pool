@@ -83,6 +83,8 @@ export function createIde({ dataDir, port: getPort }) {
     const ide = byId(id), port = await getPort();
     if (!port) throw new Error('No proxy port in the config.');
     const log = [];
+    const early = await readSettings(ide);              // settings that are refused: nothing is done at all
+    if (early.problem) throw new Error(early.problem);
     await ensureExtension(ide, log);
 
     const cur = await readSettings(ide);

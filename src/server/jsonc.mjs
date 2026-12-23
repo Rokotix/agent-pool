@@ -136,7 +136,10 @@ export function setMember(t, entries, key) {
   }
   const indent = members.length ? indentOf(t, members[members.length - 1].keyStart) : '    ';
   const member = `${JSON.stringify(key)}: ${format(indent)}`;
-  if (!members.length) return t.slice(0, open + 1) + `${eol}${indent}${member}${eol}` + t.slice(close);
+  if (!members.length) {    // comments between the braces stay, and ours starts a new line so that none swallows it
+    const inside = t.slice(open + 1, close).trimEnd();
+    return t.slice(0, open + 1) + inside + `${eol}${indent}${member}${eol}` + t.slice(close);
+  }
   const last = members[members.length - 1];
   const after = skip(t, last.valueEnd);
   const hasComma = t[after] === ',';

@@ -2,6 +2,10 @@
 // order of the user's variables, a setting that is not a list, and the line endings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { findCli, IDES } from '../src/server/editors.mjs';
+import { parseValue } from '../src/server/jsonc.mjs';
 import { editor, entry, ENV_KEY, POOL, variables } from './support/editor-home.mjs';
 
 const WRAPPER = 'claudeCode.claudeProcessWrapper';
@@ -88,3 +92,33 @@ test('taking the variables out of a CRLF file leaves it as it was', async () => 
     assert.equal(read(), text);
   }
 });
+
+const BARE = {
+  'a line comment': '{ // note\n}\n',
+  'a block comment': '{ /* note */ }\n',
+  'comments on lines of their own': '{\n  // one\n  /* two */\n}\n',
+  'nothing, with CRLF': '{\r\n}\r\n',
+  'a comment, with CRLF': '{\r\n  // note\r\n}\r\n',
+};
+for (const [shape, text] of Object.entries(BARE)) {
+  test(`an object with no members but ${shape} keeps what stands between its braces`, async () => {
+    const { ide, id, read } = editor(text);
+    await ide.connect(id);
+    const after = read(), inside = text.slice(1, text.lastIndexOf('}')).trimEnd();
+    assert(after.startsWith(`{${inside}`), JSON.stringify(after));
+    assert.deepEqual(parseValue(after)[ENV_KEY], [POOL]);
+    if (text.includes('\r\n')) assert.equal(after.replaceAll('\r\n', '').match(/[\r\n]/), null, JSON.stringify(after));
+  });
+}
+
+// Kiro, as it is not installed where this was written: the program on the PATH is then the made-up one.
+for (const [shape, value] of [['not a list', '5'], ['not readable', '[ "open']]) {
+  test(`a connect refused because the setting is ${shape} has not installed the extension`, async () => {
+    const { ide, id, bin, home } = editor(around(value), { id: 'kiro', extension: false });
+    const ran = join(home, 'installed');
+    writeFileSync(join(bin, 'kiro'), `#!/bin/sh\necho "$@" > "${ran}"\n`, { mode: 0o755 });
+    assert.equal(findCli(IDES.find(i => i.id === id)).cli, join(bin, 'kiro'), 'never run a real editor');
+    await assert.rejects(ide.connect(id));
+    assert.equal(existsSync(ran), false);
+  });
+}
