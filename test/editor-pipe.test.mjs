@@ -84,14 +84,19 @@ test('a nonce longer than the hundred characters that are answered still gets a 
   assert.notEqual(got[0].proof, proofOf(key, nonce), 'the whole of it is not what was answered');
 });
 
-test('each start of the app has a name and a key of its own, so an old one is worth nothing', async t => {
+test('each start of the app has a key of its own, so an old one is worth nothing', async t => {
   const dir = throwawayFolder();
   const first = await door(t, dir);
   first.routes.close();
   const second = await door(t, dir);
   assert.notEqual(second.key, first.key, 'a new key');
-  assert.notEqual(second.path, first.path, 'a new name');
   assert.notEqual(proofOf(second.key, 'n'), proofOf(first.key, 'n'), 'the old key proves nothing now');
+  // Where the app listens is another matter, and the two platforms differ there on purpose. A socket file is
+  // made afresh under a name of our own, at a fixed place beside the file (editor-door.mjs: route.sock), and
+  // nobody else can take that name while the app is off. A pipe name is free for anybody to claim, so Windows
+  // picks a new one every start and the file says which it is: an old name is then worth nothing either.
+  if (process.platform === 'win32') assert.notEqual(second.path, first.path, 'a new pipe name on Windows');
+  else assert.equal(second.path, join(dir, 'route.sock'), 'the same socket beside the file elsewhere');
 });
 
 test('only this user may read what the file says', { skip: process.platform === 'win32' && 'no file modes there' },
