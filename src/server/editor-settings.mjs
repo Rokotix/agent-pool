@@ -86,7 +86,18 @@ export async function backup(dataDir, ide, text) {
   // A copy can hold proxy passwords. Older ones are closed too; one that cannot be changed stops nothing.
   const older = (await readdir(dir)).filter(n => n.endsWith('.settings.json'));
   await Promise.allSettled(older.map(n => chmod(join(dir, n), 0o600)));
-  const f = join(dir, `${ide.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.settings.json`);
-  await writeFile(f, text, { mode: 0o600 });
-  return f;
+  return writeNew(join(dir, `${ide.id}-${new Date().toISOString().replace(/[:.]/g, '-')}`), text);
+}
+
+// Never over an earlier copy: two can be made in one millisecond. "_" sorts after ".", so the names stay in order.
+async function writeNew(stem, text) {
+  for (let n = 0; ; n++) {
+    const file = `${stem}${n ? `_${String(n).padStart(3, '0')}` : ''}.settings.json`;
+    try {
+      await writeFile(file, text, { mode: 0o600, flag: 'wx' });
+      return file;
+    } catch (e) {
+      if (e.code !== 'EEXIST' || n === 999) throw e;
+    }
+  }
 }

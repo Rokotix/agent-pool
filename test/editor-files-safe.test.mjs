@@ -159,3 +159,14 @@ test('a variables setting that is not a list is refused without the folder of th
   await assert.rejects(world.ide.connect('vscode'), { message });
   await assert.rejects(world.ide.disconnect('vscode'), { message });
 });
+
+test('copies made in the same millisecond are all kept, in order', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1) });
+  const world = editor('{}'), seen = [];
+  for (let i = 0; i < 3; i++) {
+    seen.push(world.read());
+    await world.ide.connect('vscode');
+    writeFileSync(world.file, `{ "n": ${i} }`);
+  }
+  assert.deepEqual(world.backups().map(path => readFileSync(path, 'utf8')), seen);
+});
