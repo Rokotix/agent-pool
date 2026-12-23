@@ -12,6 +12,7 @@
 //
 // This file makes the parts, joins them and starts them. What each part does is in its own module.
 
+import { once } from 'node:events';
 import { createAccountOrder } from './account-order.mjs';
 import { createAccountViews } from './account-views.mjs';
 import { createActivity } from './activity.mjs';
@@ -89,27 +90,21 @@ const server = createHttpServer([
   ...connectRoutes({ rules, ide, hook }),
 ]);
 
-function failStart(message) {
-  console.error(message);
-  process.exit(1);
-}
 async function readFiles() {
-  try {
-    await ensureConfig();
-    await settings.load();
-  } catch (e) { failStart(e.message); }
+  await ensureConfig();
+  await settings.load();
 }
 async function checkPort() {
-  if (await portOpen(UI_PORT)) failStart(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
+  if (await portOpen(UI_PORT)) throw new Error(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
 }
-function listen() {
-  server.listen(UI_PORT, '127.0.0.1', () => {
-    console.log(`Agent Pool UI:  http://127.0.0.1:${UI_PORT}/${DEMO ? '   (DEMO, simulated data)' : ''}`);
-    console.log(`Config:         ${CONFIG_PATH}`);
-    console.log(`Proxy port:     see the config (default ${PROXY_PORT}); never 3456.`);
-    console.log('Ctrl+C to quit (a proxy started from the UI stops too).');
-    tellApp({ type: 'ready', url: `http://127.0.0.1:${UI_PORT}/` });
-  });
+async function listen() {
+  server.listen(UI_PORT, '127.0.0.1');
+  await once(server, 'listening');        // throws when it cannot
+  console.log(`Agent Pool UI:  http://127.0.0.1:${UI_PORT}/${DEMO ? '   (DEMO, simulated data)' : ''}`);
+  console.log(`Config:         ${CONFIG_PATH}`);
+  console.log(`Proxy port:     see the config (default ${PROXY_PORT}); never 3456.`);
+  console.log('Ctrl+C to quit (a proxy started from the UI stops too).');
+  tellApp({ type: 'ready', url: `http://127.0.0.1:${UI_PORT}/` });
 }
 const syncHook = () => hook.sync().catch(e => console.error(`Telegram prompts: ${e.message}`));
-await startUp([readFiles, remote.init, telegram.init, syncHook, checkPort, listen]);
+await startUp([readFiles, checkPort, remote.init, telegram.init, syncHook, listen]);

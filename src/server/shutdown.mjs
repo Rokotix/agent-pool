@@ -1,4 +1,5 @@
-// Starts the server step by step, and ends it when it is asked to: by a signal, or by the desktop app that started it.
+// Starts the server step by step, and ends it when a step fails or when it is asked to: by a signal, or by the desktop
+// app that started it.
 // Once the end has begun nothing is started any more: whatever starts a process asks isEnding() first.
 
 const LAST_MS = 300;        // for what was just asked to stop
@@ -9,13 +10,33 @@ let ending = false;
 export const isEnding = () => ending;
 
 let start = Promise.resolve();
+let stopAll = () => {};
 
-/** Runs the steps of the start one after another. None begins once the end has. */
+async function end(code) {
+  if (ending) return;       // asked twice: a signal, and the app that goes away
+  ending = true;
+  setTimeout(() => process.exit(code), MAX_MS);
+  try {
+    stopAll();
+    // The step of the start that is under way may be writing a file.
+    await Promise.all([start, new Promise(r => { setTimeout(r, LAST_MS); })]);
+  } catch (e) {
+    console.error(`Closing: ${e.message}`);
+  }
+  process.exit(code);
+}
+
+/** Runs the steps of the start one after another. None begins once the end has. One that throws ends the app. */
 export function startUp(steps) {
   const run = async () => {
-    for (const step of steps) {
-      if (ending) return;
-      await step();
+    try {
+      for (const step of steps) {
+        if (ending) return;
+        await step();
+      }
+    } catch (e) {
+      console.error(e.message);
+      end(1);               // not awaited: it waits for this start
     }
   };
   start = run();
@@ -24,19 +45,8 @@ export function startUp(steps) {
 
 /** @param close stops everything that runs */
 export function onShutdown(close) {
-  async function shutdown() {
-    if (ending) return;       // asked twice: a signal, and the app that goes away
-    ending = true;
-    setTimeout(() => process.exit(0), MAX_MS);
-    try {
-      close();
-      // The step of the start that is under way may be writing a file.
-      await Promise.all([start, new Promise(r => { setTimeout(r, LAST_MS); })]);
-    } catch (e) {
-      console.error(`Closing: ${e.message}`);
-    }
-    process.exit(0);
-  }
+  stopAll = close;
+  const shutdown = () => end(0);
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   // Started by the desktop app: it asks over IPC (signals do not reach a child on Windows), and if the app

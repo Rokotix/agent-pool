@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isolatedEnv, ROOT } from './support/app-server.mjs';
@@ -21,17 +23,17 @@ const alive = pid => {
   try { return process.kill(pid, 0); } catch { return false; }
 };
 
-/** The app with remote access turned on. `engine` is a folder in place of the real engine. */
-async function startApp({ engine } = {}) {
+/** The app with remote access turned on. `engine` is a folder in place of the real engine, `busy` a port for the page. */
+async function startApp({ engine, busy, more } = {}) {
   const dir = throwawayFolder(), data = join(dir, 'data'), remote = join(data, 'remote'), log = join(dir, 'events');
-  const ui = await freePort(), port = await freePort();
+  const ui = busy ?? await freePort(), port = await freePort();
   mkdirSync(remote, { recursive: true });
   writeFileSync(join(data, 'agent-pool.json'), JSON.stringify({ proxy: { port, apiKey: 'made-up' }, accounts: [] }));
   installFake(remote);
   writeSetUp(remote, { enabled: true });
   const env = {
     ...isolatedEnv(dir), EVENTS_LOG: log, AP_DATA_DIR: data, UI_PORT: String(ui), TC_PORT: String(port),
-    AP_TELEGRAM_API: 'http://127.0.0.1:9', ...(engine && { AP_ENGINE_DIR: engine(dir) }),
+    AP_TELEGRAM_API: 'http://127.0.0.1:9', ...(engine && { AP_ENGINE_DIR: engine(dir) }), ...more,
   };
   const child = track(spawn(process.execPath, ['--import', WATCH, join(ROOT, 'src', 'server', 'server.mjs')],
     { env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }));
@@ -64,6 +66,24 @@ for (const [way, stop] of Object.entries(WAYS)) {
     await until('the tunnel is gone', () => !app.tunnels().some(alive));
   });
 }
+
+test('a start on a port that is taken ends before it starts a tunnel', async () => {
+  const other = createServer().listen(0, '127.0.0.1');
+  await once(other, 'listening');
+  const { port } = other.address(), app = await startApp({ busy: port });
+  assert.deepEqual(await app.ended, { code: 1, signal: null });
+  other.close();
+  assert.equal(app.said(), `UI_PORT ${port} is busy; run with UI_PORT=<another port>.\n`);
+  assert.deepEqual(app.tunnels(), []);
+});
+
+test('a start that fails once the tunnel runs ends the tunnel too', async () => {
+  const app = await startApp({ more: { TAKE_PORT: '1' } });
+  assert.deepEqual(await app.ended, { code: 1, signal: null });
+  assert.match(app.said(), /^listen EADDRINUSE.*\n$/);
+  assert.equal(app.tunnels().length, 1);
+  await until('the tunnel is gone', () => !app.tunnels().some(alive));
+});
 
 /** Posts to the API as the page does. */
 async function poster(app) {
