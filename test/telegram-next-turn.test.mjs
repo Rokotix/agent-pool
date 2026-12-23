@@ -22,11 +22,14 @@ for (const [kind, text] of [['words', 'plain LONG'], ['a command', '/review LONG
     const { tg, editor, mute, ask } = await setUp();
     await editor();
     await mute();
-    tg.say('SLOW one');
+    // The first turn has to still be running when the second message gets into the editor, or nothing is sent
+    // "while it works" and the app rightly says "Working on it." instead. LONG gives that turn five seconds
+    // (fake-claude.mjs), where SLOW gave one: a loaded machine lost that second and the case failed there.
+    tg.say('LONG one');
     await tg.wait(/Working on it/);
     tg.say(text);
     await tg.wait(/Sent\. The agent is at work/);
-    await tg.wait(/ANSWER to SLOW one/);
+    await tg.wait(/ANSWER to LONG one/);
     await sleep(3000);         // the end of the first turn was looked at
     assert.equal(tg.sent.filter(m => m.text.includes(`ANSWER to ${text}`)).length, 0);
     ask('a question').catch(() => {});       // still open when the test ends
@@ -47,11 +50,14 @@ for (const [age, hides] of [['neither the beginning nor the end', ['begun', 'end
     writeFileSync(file, own.replace(start, `${start} for (const k of ${JSON.stringify(hides)}) delete o[k];`));
     await editor();
     await mute();
-    tg.say('SLOW one');
+    // The first turn has to still be running when the second message gets into the editor, or nothing is sent
+    // "while it works" and the app rightly says "Working on it." instead. LONG gives that turn five seconds
+    // (fake-claude.mjs), where SLOW gave one: a loaded machine lost that second and the case failed there.
+    tg.say('LONG one');
     await tg.wait(/Working on it/);
     tg.say('/review SLOW');
     await tg.wait(/Sent\. The agent is at work/);
-    await sleep(5000);         // both turns are over
+    await sleep(8000);         // both turns are over: five seconds of the first and one of the second
     talk.user('typed later', 'claude-vscode');
     talk.answer('for the computer', 'claude-vscode');
     await sleep(4000);
