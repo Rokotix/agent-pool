@@ -85,6 +85,9 @@ The **Release** workflow then builds macOS, Windows and Linux on GitHub's runner
 release `v0.1.1` with every file attached. It uploads to a draft and publishes only when all files
 are there. A push that does not change the version to a new one builds nothing.
 
+Each build is started once before anything is published (`scripts/smoke.mjs --packaged`: the server, the
+proxy and a config edit, in the packaged runtime). Without the flag it checks the source tree.
+
 From there, nothing else needs doing:
 
 - **The app** checks `https://github.com/Rokotix/agent-pool/releases/latest/download/latest*.yml` at

@@ -17,7 +17,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createIde } from './ide.mjs';
 import { createActivity, demoActivity } from './activity.mjs';
 import { createRules, rulesFile } from './rules.mjs';
@@ -35,6 +35,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
 const ENGINE = process.env.AP_ENGINE_DIR || join(ROOT, 'engine');   // vendored teamclaude runtime
 const ENTRY = join(ENGINE, 'src', 'index.js');
+// As a file:// URL: Windows refuses to import a plain path (C:\...).
+const engineModule = file => import(pathToFileURL(join(ENGINE, 'src', file)).href);
 // DEMO=1: a separate data dir with fake accounts and simulated live data, for trying the UI.
 const DEMO = process.env.DEMO === '1';
 // AP_DATA_DIR: where config, state and backups live (the desktop app points it at the OS app-data folder).
@@ -66,7 +68,7 @@ async function ensureConfig() {
     }
     return;
   }
-  const { createDefaultConfig } = await import(join(ENGINE, 'src', 'config.js'));
+  const { createDefaultConfig } = await engineModule('config.js');
   const cfg = createDefaultConfig();
   cfg.proxy.port = PROXY_PORT;
   cfg.autoUpdate = false;
@@ -356,7 +358,7 @@ function maskUrl(u) {
   return u.replace(/\/\/([^:@/]+):([^@/]+)@/, '//$1:***@');
 }
 
-const { providerOf } = await import(join(ENGINE, 'src', 'provider.js'));
+const { providerOf } = await engineModule('provider.js');
 
 async function accountsView() {
   const cfg = await readConfig();
@@ -394,8 +396,8 @@ function httpGetJson(port, path, apiKey) {
   });
 }
 
-const { servingRows, recentModelLabels } = await import(join(ENGINE, 'src', 'dashboard.js'));
-const AM = await import(join(ENGINE, 'src', 'account-manager.js')).catch(() => ({}));
+const { servingRows, recentModelLabels } = await engineModule('dashboard.js');
+const AM = await engineModule('account-manager.js').catch(() => ({}));
 
 function settingsView(cfg) {
   let distribute = 'off', expiry = false;
