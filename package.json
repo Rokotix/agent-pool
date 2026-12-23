@@ -10,6 +10,7 @@
     "start": "node src/server/server.mjs",
     "demo": "node -e \"process.env.DEMO='1';import('./src/server/server.mjs')\"",
     "desktop": "electron .",
+    "test": "node --test test/*.test.mjs",
     "dist:mac": "electron-builder --config electron-builder.config.cjs --mac --publish never",
     "dist:win": "electron-builder --config electron-builder.config.cjs --win --publish never",
     "dist:linux": "electron-builder --config electron-builder.config.cjs --linux --publish never"
