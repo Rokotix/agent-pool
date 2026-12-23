@@ -73,6 +73,7 @@ export function usageOf(a) {
 /** Why an account cannot be put to use now, or null. The engine takes a like name for one it has not loaded. */
 export function notUsable(s, a) {
   if (!s.up) return 'the proxy is off.';
+  if (a.mirrored) return 'it is not signed in. Sign in to it in the app.';
   if (!s.accounts.some(x => x.live)) return 'the proxy does not answer right now.';
   return a.live ? null : 'the running proxy has not loaded this account. Sign in to it again in the app.';
 }

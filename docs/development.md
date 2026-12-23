@@ -214,7 +214,8 @@ Two options let Telegram act on this computer. They are off by default and can o
   window shows, each in one message that is edited. Reading always works; a change needs the second option and goes
   through `src/server/pool-actions.mjs`, as the window's endpoints do. Buttons (`pool:…`) carry the value to set and
   a hash of the account's id. A tap has no time in it, so it is answered first: when Telegram refuses that as too
-  old, nothing is done. Adding and signing in, keys, remote access and what Telegram may do stay in the app.
+  old, or cannot be reached, nothing is done. What is stored but not taken over by the running proxy is reported as
+  that. Adding and signing in, keys, remote access and what Telegram may do stay in the app.
 - **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
   message and does not change the pick. Messages older than five minutes are not run.
 

@@ -49,7 +49,10 @@ Work waits in one line of its own, so that a slow start of the proxy does not ho
 | Two order changes interleave | The list is read inside the same queue as the window's |
 | The user is cut off by stopping the proxy | Asked again, with active sessions and what sleep means |
 | A forged button value | Only the values offered are taken; `checkArgs` still runs |
-| Secrets in an error | Errors are shortened, without paths, addresses and URLs |
+| Secrets in an error | One line, without addresses; one with a file or a system code becomes a fixed sentence |
+| Telegram fails halfway, so what was done looks not done | Retried, else a new message; the progress line may fail |
+| The engine takes a like name for an account it has not loaded | Refused unless the running proxy lists the account |
+| Stored, but the running proxy did not reload | Read from its answer, and said |
 
 ## Test cases
 
@@ -65,6 +68,8 @@ Work waits in one line of its own, so that a slow start of the proxy does not ho
 10. 30 accounts with very long names and odd characters: limits of text, buttons and button data.
 11. Nothing secret in anything sent. One message, edited. A deleted message is replaced by a new one.
 12. The window's endpoints answer as before.
+13. Telegram answers 429, 5xx or nothing: to a tap, to the progress line, to the result. A tap that waited a minute.
+14. An account the proxy has not loaded; a proxy that refuses to reload; a save that fails.
 
 ## Work
 

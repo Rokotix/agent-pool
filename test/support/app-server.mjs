@@ -25,27 +25,27 @@ export function isolatedEnv(dir) {
 async function client(url) {
   const page = await until('the page', () => fetch(url).then(r => r.text()).catch(() => null), 30_000);
   const token = page.match(/const TOKEN = '([^']+)'/)[1];
-  return async (path, body) => {
+  return (path, body) => {
     const headers = { 'x-ui-token': token, 'content-type': 'application/json' };
-    const response = await fetch(url + path, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
-    return response.json();
+    return fetch(url + path, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
   };
 }
 
-/** `config` is agent-pool.json without the proxy's port, which is picked here. */
-export async function startApp({ data, env, config, telegram }) {
+/** `config` is agent-pool.json without the proxy's port, which is picked here. `log` is a file for what the app says. */
+export async function startApp({ data, env, config, telegram, log = 'inherit' }) {
   const ui = await freePort(), port = await freePort();
   mkdirSync(data, { recursive: true });
   writeFileSync(join(data, 'agent-pool.json'), JSON.stringify({ ...config, proxy: { ...config.proxy, port }, autoUpdate: false }));
   const child = track(spawn(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], {
     env: { ...env, AP_DATA_DIR: data, UI_PORT: String(ui), TC_PORT: String(port), AP_TELEGRAM_API: telegram, AP_ALERT_MS: '700' },
-    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    stdio: ['ignore', 'ignore', log, 'ipc'],
   }));
-  const api = await client(`http://127.0.0.1:${ui}`);
+  const request = await client(`http://127.0.0.1:${ui}`);
+  const api = async (path, body) => (await request(path, body)).json();
   const startProxy = async () => {
     await until('proxy', async () => (await api('/api/proxy/start', {})).ok, 30_000);
     await until('up', async () => (await api('/api/overview')).up, 30_000);
   };
   const close = () => stop(child, c => c.send({ type: 'shutdown' }));
-  return { api, startProxy, proxyUrl: `http://127.0.0.1:${port}`, close };
+  return { api, request, startProxy, port, proxyUrl: `http://127.0.0.1:${port}`, close };
 }
