@@ -15,6 +15,7 @@ import { readFile, writeFile, mkdir, rename, readdir, stat, copyFile } from 'nod
 import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join, delimiter } from 'node:path';
+import { backupSettings } from './editor-backup.mjs';
 
 export const EXTENSION_ID = 'anthropic.claude-code';
 const KEY = 'claudeCode.environmentVariables';
@@ -274,14 +275,7 @@ export function createIde({ dataDir, port: getPort }) {
     });
   }
 
-  async function backup(ide, text) {
-    if (!text) return null;
-    const dir = join(dataDir, 'ide-backups');
-    await mkdir(dir, { recursive: true });
-    const f = join(dir, `${ide.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.settings.json`);
-    await writeFile(f, text);
-    return f;
-  }
+  const backup = (ide, text) => backupSettings(join(dataDir, 'ide-backups'), ide.id, text);
 
   async function connect(id) {
     const ide = byId(id), port = await getPort();

@@ -112,3 +112,14 @@ test('an unknown editor, or no port, is refused before anything is touched', asy
   await assert.rejects(portless.ide.connect('vscode'), { message: 'No proxy port in the config.' });
   assert.deepEqual([read(), portless.read(), portless.state()], ['{}', '{}', null]);
 });
+
+test('copies made in the same millisecond are all kept, in order', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1) });
+  const { ide, id, read, file, backups } = editor('{}'), seen = [];
+  for (let i = 0; i < 3; i++) {
+    seen.push(read());
+    await ide.connect(id);
+    writeFileSync(file, `{ "n": ${i} }`);
+  }
+  assert.deepEqual(backups().map(path => readFileSync(path, 'utf8')), seen);
+});
