@@ -6,7 +6,11 @@ import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, fromApp, SESSION, sleep, stopAll, until } from './support/telegram-rig.mjs';
 
-const skip = process.platform === 'win32' && 'chats in an editor cannot be written to on Windows';
+// A run in the background starts Claude Code itself (findClaude in src/server/runner.mjs looks for claude.exe).
+// The stand-in here is a .mjs, which Windows cannot run under that name, so these cases wait for a Windows
+// stand-in of its own. See docs/development.md.
+const noBackgroundRun = process.platform === 'win32'
+  && 'a run in the background needs a Windows stand-in for Claude Code';
 after(stopAll);
 async function setUp() {
   const tg = await fakeTelegram();
@@ -14,7 +18,7 @@ async function setUp() {
 }
 
 for (const [kind, text] of [['words', 'plain LONG'], ['a command', '/review LONG'], ['a path', '/Users/me/x.txt LONG']]) {
-  test(`${kind} sent while it works: the next turn asks and answers in Telegram`, { skip }, async () => {
+  test(`${kind} sent while it works: the next turn asks and answers in Telegram`, async () => {
     const { tg, editor, mute, ask } = await setUp();
     await editor();
     await mute();
@@ -36,7 +40,7 @@ for (const [kind, text] of [['words', 'plain LONG'], ['a command', '/review LONG
 
 // A tab keeps the program it was opened with. `hides` is what an older one did not say.
 for (const [age, hides] of [['neither the beginning nor the end', ['begun', 'ended', 'turns']], ['only the end', ['begun', 'turns']]]) {
-  test(`a tab whose program reports ${age} of turns: a command does not hold the wait`, { skip }, async () => {
+  test(`a tab whose program reports ${age} of turns: a command does not hold the wait`, async () => {
     const { tg, at, talk, editor, mute, ask } = await setUp(), file = at('data/route-wrapper.mjs');
     const own = readFileSync(file, 'utf8'), start = 'const tell = o => {';
     assert.ok(own.includes(start));
@@ -75,7 +79,7 @@ test('each command that waits has a turn of its own, after the words sent before
   assert.ok(!waits());
 });
 
-test('what was not sent is told again until Telegram took it', { skip }, async () => {
+test('what was not sent is told again until Telegram took it', { skip: noBackgroundRun }, async () => {
   const { tg, at, runs, restart } = await setUp(), file = at('data/telegram-unsent.json');
   tg.say('HANG one');
   await until('it runs', () => runs().length);
