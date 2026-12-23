@@ -5,7 +5,7 @@ it, see the [README](../README.md).
 
 ## Run from source
 
-Requires Node 20 or newer.
+Requires Node 22.15 or newer.
 
 ```bash
 npm install          # once: fonts and desktop tooling
@@ -29,6 +29,23 @@ file is created.
 | `assets/` | Logo |
 | `docs/` | This page and the README screenshot |
 | `data/` | Config, state and backups. Holds account tokens: git-ignored |
+
+## Tests
+
+```bash
+npm test                          # test/: the Telegram side, about a minute
+node scripts/smoke.mjs            # the app starts; --packaged after a build
+```
+
+The tests start the app from the source tree in throwaway folders, with a home of their own and free ports, so
+they can run next to a running Agent Pool. Telegram and the Messages API are fakes in `test/support/`.
+
+The `test/agent-*.test.mjs` files drive the real Claude Code program against the fake API. It is taken from
+`PATH`, or from `CL=/path/to/claude`. Those that open a terminal need `python3` as well. Without them, and on
+Windows, these tests are skipped and say why.
+
+GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
+on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
 
 ## Desktop app
 
@@ -133,7 +150,8 @@ survive. The previous proxy variables are saved in `data/ide-state.json` and a c
 ## Automatic order
 
 Accounts → **Auto order** sorts the accounts every minute so that quota about to expire unused goes first
-(scoring in `src/server/auto-order.mjs`). It works by writing each account's `priority`. The priorities
+(`src/server/auto-order.mjs`): a window that resets within 30 minutes with at least 3 % left up to the stop
+rule, the earliest reset first, then by how far the weekly quota is behind its pace. It works by writing each account's `priority`. The priorities
 from before are kept in `data/app-settings.json` and put back when it is turned off.
 
 ## Stop when out of quota
@@ -164,6 +182,9 @@ tool calls are put into words (`src/server/words.mjs`).
 - **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
   sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
+- **Quota on request** (`src/server/telegram-quota.mjs`): `/quota`, `/claude` and `/codex` word what the app's
+  own page shows (`overview()`), so nothing is asked of Anthropic or OpenAI. A long list is one message in pages,
+  and Refresh changes it in place.
 
 Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
 

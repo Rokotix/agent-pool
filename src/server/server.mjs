@@ -432,10 +432,10 @@ function quotaView(q) {
   const ms = v => (v == null ? null : Number(v) < 1e12 ? Number(v) * 1000 : Number(v));
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const out = {
-    h5: num(q.unified5h), h5Reset: ms(q.unified5hReset),
-    d7: num(q.unified7d), d7Reset: ms(q.unified7dReset),
-    sonnet: num(q.unified7dSonnet), sonnetReset: ms(q.unified7dSonnetReset),
-    fable: num(q.unified7dFable), fableReset: ms(q.unified7dFableReset),
+    h5: num(q.unified5h), h5Reset: ms(q.unified5hReset), h5At: ms(q.unified5hSeenAt),
+    d7: num(q.unified7d), d7Reset: ms(q.unified7dReset), d7At: ms(q.unified7dSeenAt),
+    sonnet: num(q.unified7dSonnet), sonnetReset: ms(q.unified7dSonnetReset), sonnetAt: ms(q.unified7dSonnetSeenAt),
+    fable: num(q.unified7dFable), fableReset: ms(q.unified7dFableReset), fableAt: ms(q.unified7dFableSeenAt),
     seenAt: ms(q.unified7dSeenAt ?? q.unified5hSeenAt ?? q.unifiedStatusSeenAt),
   };
   return Object.values(out).some(v => v != null) ? out : null;
@@ -539,7 +539,7 @@ const demoChats = () => [
   { id: 'demo-c', agent: 'Codex', where: 'IDE', project: 'shop-api', title: '', active: false, lastSeen: Date.now() - 1500_000 },
 ];
 const telegram = createTelegram({
-  dataDir: DATA_DIR, demo: DEMO,
+  dataDir: DATA_DIR, demo: DEMO, overview,
   getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
   conversation: async id => tap.conversation(id) ?? chats.conversation(id),
   getChat: id => (DEMO ? demoChats() : tap.list()).find(c => c.id === id) ?? chats.get(id),
