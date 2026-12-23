@@ -152,7 +152,9 @@ running turns (one message per turn, edited) and quota alerts.
   the answers from the responses passing through it. The last five of each chat are kept, in memory only.
   No steps, no control.
 - **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code, and polled,
-  so no port is opened. The token and the options are in `data/telegram.json`.
+  so no port is opened. The token and the options are in `data/telegram.json`. `/on` and `/off` are the
+  app's **Send answers to Telegram** switch; `/chats` lists the chats, and tapping one shows its last turns
+  and what the agent is doing. A new link sends the answers of all chats.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
 
 Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.

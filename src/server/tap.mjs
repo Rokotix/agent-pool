@@ -77,6 +77,7 @@ export function createTap({ wanted, onAnswer }) {
   return {
     open,
     list: () => [...chats.values()].filter(c => Date.now() - c.lastSeen < KNOWN_MS).map(view).reverse(),
-    history: (id, n) => chats.get(id)?.answers.slice(-n) ?? null,
+    // What the user wrote on the device is not kept.
+    conversation: id => { const c = chats.get(id); return c ? { turns: c.answers.map(a => ({ answer: a.text, at: a.at })), steps: [] } : null; },
   };
 }

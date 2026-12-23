@@ -439,12 +439,14 @@
   .acct.sel { box-shadow: inset 2px 0 var(--accent); border: 0; }
   .acct-top .nm { font-weight: 500; }
   .acct .meta { font-size: 12px; }
-  /* account row: name and tags on the left, the two quota bars on the right */
-  #acctList .acct { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; row-gap: 3px; column-gap: 24px; align-items: center; margin: 0 18px 6px; width: calc(100% - 36px); }
+  /* account row: name and tags on one line, the two quota bars across the whole card below */
+  #acctList .acct { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(62%); row-gap: 5px; column-gap: 24px; align-items: center; margin: 0 18px 6px; width: calc(100% - 36px); }
   #acctList .acct-top { grid-area: 1 / 1; margin: 0; }
-  #acctList .meta { grid-area: 2 / 1 / 4 / 2; margin: 0; white-space: normal; min-width: 0; }
+  #acctList .meta { grid-area: 1 / 2; margin: 0; white-space: normal; min-width: 0; text-align: right; }
+  #acctList .meta > :last-child { margin-right: 0; }
   #acctList .meta > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
-  #acctList .qrow { grid-column: 2; margin: 0; }
+  #acctList .qrow { grid-column: 1 / -1; margin: 0; }
+  #acctList .acct-top + .qrow { margin-top: 4px; }
   .qrow { font: 400 11px var(--mono); letter-spacing: .04em; }
   .qrow .pct { font-family: var(--mono); }
   .bar { height: 4px; border-radius: 0; background: var(--hover); }
@@ -1153,7 +1155,7 @@ function renderAccounts() {
         <div class="acct-top"><span class="sdot ${h.cls}${a.live?.active ? ' active' : ''}" title="${h.text}"></span><span class="nm" title="${esc(a.name)}">${esc(a.name)}</span></div>
         <div class="qrow"><span>5h</span>${bar(q.h5)}<span class="pct">${q.h5 == null ? '—' : pct(q.h5) + '%'}</span>${resetCell(q.h5Reset)}</div>
         <div class="qrow"><span>Week</span>${bar(q.d7)}<span class="pct">${q.d7 == null ? '—' : pct(q.d7) + '%'}</span>${resetCell(q.d7Reset)}</div>
-        <div class="meta">${tags || '&nbsp;'}</div>
+        <div class="meta">${tags}</div>
       </button>`;
     }).join('') : `<div class="empty">No accounts yet.<br><br><button class="primary" onclick="openDrawer()">Add account</button></div>`;
   }
@@ -2079,7 +2081,7 @@ function renderTelegram() {
   if (!t.bot && !t.demo) {
     $('#tgBox').innerHTML = `${err}<ol class="tgsteps"><li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> and send <b>/newbot</b>.</li><li>Copy the token it gives you and paste it here.</li></ol>
       <div class="tgrow"><input id="tgToken" type="password" placeholder="123456789:AAE…" autocomplete="off" aria-label="Bot token"><button class="primary" data-tg="connect">Connect</button></div>
-      <p class="shint" style="margin-top:12px">Answers from the chats you choose are sent to your own bot. They leave this computer and pass through Telegram's servers, code included.</p>`;
+      <p class="shint" style="margin-top:12px">Once linked, the answers of all chats in the pool are sent to your own bot; you can choose which, or turn it off. They leave this computer and pass through Telegram's servers, code included.</p>`;
     return;
   }
   if (!show) {
@@ -2089,13 +2091,14 @@ function renderTelegram() {
     return;
   }
   const row = c => `<div class="tgchat"><div><b title="${esc(c.label)}">${esc(c.label)}</b><small>${esc([c.agent, c.where, c.active ? 'active' : fmtAgo(c.lastSeen)].filter(Boolean).join(' · '))}</small></div>
-    <label class="switch"><input type="checkbox" data-tgf="${esc(c.id)}" aria-label="Follow ${esc(c.label)}" ${c.followed ? 'checked' : ''} ${t.all || t.demo ? 'disabled' : ''}><span></span></label></div>`;
+    <label class="switch"><input type="checkbox" data-tgf="${esc(c.id)}" aria-label="Follow ${esc(c.label)}" ${c.followed ? 'checked' : ''} ${t.demo ? 'disabled' : ''}><span></span></label></div>`;
   const opt = (k, name, hint) => `<div class="tgchat"><div><b>${name}</b><small>${hint}</small></div><label class="switch"><input type="checkbox" data-tgo="${k}" aria-label="${name}" ${t[k] ? 'checked' : ''} ${t.demo ? 'disabled' : ''}><span></span></label></div>`;
   $('#tgBox').innerHTML = `${err}<div class="rm-status"><span class="statusdot ${t.linked ? 'up' : ''}"></span><span>${t.linked ? `@${esc(t.bot)} → ${esc(t.chatName)}` : 'Not linked (demo)'}</span><span class="spacer"></span><button class="ghost" data-tg="test" ${t.demo ? 'disabled' : ''}>Send test</button><button class="danger" data-tg="disconnect" ${t.demo ? 'disabled' : ''}>Disconnect</button></div>
+    <div class="tgchat" style="margin-top:12px"><div><b>Send answers to Telegram</b><small>${!t.send ? 'Off. Nothing is sent' : t.all ? 'Every finished answer is sent to your bot' : 'Answers of the chats chosen below are sent'}</small></div><label class="switch"><input type="checkbox" data-tgsend aria-label="Send answers to Telegram" ${t.send ? 'checked' : ''} ${t.demo ? 'disabled' : ''}><span></span></label></div>
     <h4 class="shead">Chats in the pool</h4>
-    <div class="tgchat"><div><b>All chats</b><small>New ones too</small></div><label class="switch"><input type="checkbox" data-tgall aria-label="Follow all chats" ${t.all ? 'checked' : ''} ${t.demo ? 'disabled' : ''}><span></span></label></div>
+    <div class="tgchat"><div><b>All chats</b><small>New ones too</small></div><label class="switch"><input type="checkbox" data-tgall aria-label="Follow all chats" ${t.send && t.all ? 'checked' : ''} ${t.demo ? 'disabled' : ''}><span></span></label></div>
     ${t.chats.map(row).join('') || `<div class="rempty">${state?.up ? 'No chats yet. A chat shows up after its first message through the pool.' : 'The proxy is off.'}</div>`}
-    <p class="shint" style="margin-top:12px">You get the final answer of each turn. In Telegram, /chats changes this list and /last shows earlier answers. Chats on your other devices show up after their first message through remote access.</p>
+    <p class="shint" style="margin-top:12px">You get the final answer of each turn. In Telegram, /on and /off are the switch above, and /chats opens a chat. Chats on your other devices show up after their first message through remote access.</p>
     <h4 class="shead">Also send</h4>
     ${opt('steps', 'Steps', 'One message per turn, updated as the agent works')}
     ${opt('alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
@@ -2129,7 +2132,8 @@ $('#tgBox').addEventListener('change', async e => {
     if (e.target.checked && TG_ASK[k] && !(await uiConfirm(TG_ASK[k]))) { tgKey = ''; return renderTelegram(); }
     return tgDo('options', { [k]: e.target.checked });
   }
-  if (e.target.matches('[data-tgall]')) tgDo('follow', { all: e.target.checked });
+  if (e.target.matches('[data-tgsend]')) tgDo('follow', { send: e.target.checked });
+  else if (e.target.matches('[data-tgall]')) tgDo('follow', { all: e.target.checked });
   else if (e.target.dataset.tgf) tgDo('follow', { id: e.target.dataset.tgf, on: e.target.checked });
 });
 $('#tgBox').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'tgToken') $('[data-tg=connect]').click(); });

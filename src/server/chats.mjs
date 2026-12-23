@@ -87,6 +87,27 @@ export function readLine(kind, line) {
   return null;
 }
 
+/** What the user wrote, without what the CLIs put around it; null for any other line. */
+export function readUser(kind, line) {
+  if (kind === 'claude' ? !/"type":"user"/.test(line) : !/"role":"user"/.test(line)) return null;
+  let o; try { o = JSON.parse(line); } catch { return null; }
+  const at = Date.parse(o.timestamp) || 0;
+  let parts;
+  if (kind === 'claude') {
+    if (o.type !== 'user' || o.isSidechain || o.isMeta || o.isCompactSummary || (o.origin?.kind && o.origin.kind !== 'human')) return null;
+    const c = o.message?.content;
+    parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.map(b => b?.type === 'text' ? b.text : b?.type === 'image' ? '[image]' : '') : [];
+  } else {
+    const p = o.payload || {};
+    if (p.type !== 'message' || p.role !== 'user' || !Array.isArray(p.content)) return null;
+    parts = p.content.map(c => c?.type === 'input_image' ? '[image]' : c?.text || '').filter(t => !/^\s*(<(environment_context|user_instructions|permissions|turn_aborted)|# AGENTS\.md)/.test(t));
+  }
+  const text = parts.join('\n').replace(/<(ide_[a-z_]+|system-reminder|command-[a-z]+|local-command-[a-z]+|task-notification)>[\s\S]*?<\/\1>/g, '')
+    .replace(/<\/?pasted_content[^>]*>/g, '').trim();
+  if (/^\[Request interrupted by user[^\]]*\]$/.test(text)) return { stopped: true, at };
+  return text ? { text, at } : null;
+}
+
 export function createChats({ getSessions, onAnswer, onStep, onResult }) {
   // session id -> chat. Kept a day after the proxy last knew it, with how far it was read: a chat that
   // comes back (an hour idle, a proxy restart) must not have its old answers reported again.
@@ -170,13 +191,28 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
     source: id => { const c = known.get(id); return c?.file ? { file: c.file, cwd: c.cwd, kind: c.kind, where: c.where } : null; },
     /** A chat that just began: its transcript is looked for at once. */
     expect: id => { missed.delete(id); },
-    /** The last `n` answers, oldest first; null when the chat is not known. */
-    async history(id, n) {
+    /**
+     * The conversation, oldest first: { turns: [{ user?, answer?, stopped?, at }], steps } where `steps` is what the
+     * agent did since its last answer. Null when the chat is not known.
+     */
+    async conversation(id) {
       const c = known.get(id); if (!c?.file) return null;
       const { size } = await stat(c.file), from = Math.max(0, size - CHUNK);
       const lines = (await readPart(c.file, from, size)).toString('utf8').split('\n');
       if (from) lines.shift();
-      return lines.map(l => l && readLine(c.kind, l)?.answer).filter(Boolean).slice(-n);
+      const turns = []; let steps = [];
+      for (const l of lines) {
+        if (!l) continue;
+        const u = readUser(c.kind, l), r = u ? null : readLine(c.kind, l);
+        if (u?.stopped) { if (turns.length) turns.at(-1).stopped = true; steps = []; }
+        else if (u) { turns.push({ user: u.text, at: u.at }); steps = []; }
+        else if (r?.answer) {
+          const t = turns.at(-1);
+          if (t && !t.answer) t.answer = r.answer.text; else turns.push({ answer: r.answer.text, at: r.answer.at });
+          steps = [];
+        } else for (const s of r?.steps || []) steps.push(s.tool ? stepText(s.tool, s.input) : s.text);
+      }
+      return { turns, steps: steps.slice(-5) };
     },
     /** Looks once; calls that overlap share one look. */
     scan: () => running ??= scan().finally(() => { running = null; }),

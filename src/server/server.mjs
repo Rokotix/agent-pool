@@ -535,7 +535,7 @@ const demoChats = () => [
 const telegram = createTelegram({
   dataDir: DATA_DIR, demo: DEMO,
   getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
-  history: async (id, n) => tap.history(id, n) ?? chats.history(id, n),
+  conversation: async id => tap.conversation(id) ?? chats.conversation(id),
   sendToAgent, cancelRun: id => !!id && runner.cancel(id),
 });
 setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, 3000).unref();
@@ -580,7 +580,7 @@ async function sendToAgent(chat, text) {
       chats.scan().catch(() => {});
     },
   });
-  if (mine) telegram.notice(chat, '▶️ Working on it.', chat.id);
+  if (mine) { await telegram.addCopy(chat.id); telegram.notice(chat, '▶️ Working on it.', chat.id); }   // muted or not, its answer is awaited
 }
 
 /** What Claude Code is about to ask its user. Null: let it ask on the computer only. */
@@ -592,7 +592,8 @@ async function onAsk(j, signal) {
     if (!known) { await chats.scan(); known = chats.list().some(c => c.id === id); }
     if (!known || !telegram.follows(id)) return null;       // not in the pool, or not followed
   }
-  const chat = chats.list().find(c => c.id === id) || { id, agent: 'Claude', project: basename(String(j.cwd || '')), title: '' };
+  const found = chats.list().find(c => c.id === id) || { id, agent: 'Claude', title: '' };
+  const chat = { ...found, project: found.project || basename(String(j.cwd || '')) };   // a new chat has no name yet
   return telegram.ask(chat, { tool: String(j.tool_name || ''), input: j.tool_input, signal });
 }
 
@@ -918,7 +919,7 @@ const server = createServer(async (req, res) => {
       try {
         if (m[1] === 'connect') await telegram.connect(body.token);
         else if (m[1] === 'disconnect') { await telegram.disconnect(); runner.close(); await syncHook(); }
-        else if (m[1] === 'follow') await telegram.setFollow({ id: body.id, on: body.on, all: body.all });
+        else if (m[1] === 'follow') await telegram.setFollow({ id: body.id, on: body.on, all: body.all, send: body.send });
         else if (m[1] === 'options') {
           if (!telegram.linked) throw new Error('Link Telegram first.');
           await telegram.setOptions(body);

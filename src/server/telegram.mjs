@@ -16,8 +16,10 @@ import { createPrompts } from './approvals.mjs';
 const API = process.env.AP_TELEGRAM_API || 'https://api.telegram.org';
 const PART = 3500, MAX_PARTS = 6, MAX_QUEUE = 100, MAX_FOLLOWED = 200, MAX_COPIES = 200, MAX_MESSAGES = 1000;
 const STALE_S = 300;                      // a command older than this was sent while the app was off
+const PAGE = 3;                           // turns shown of a chat at a time
 const STEP_LINES = 12, STEP_EVERY = 5000;
-const HELP = '/chats: choose chats\n/last: read earlier answers\n/steps: show or hide what agents are doing\n/stop: follow none';
+const COMMANDS = [['on', 'Send answers here'], ['off', 'Stop sending answers'], ['chats', 'Open a chat, choose which to follow'], ['steps', 'Show or hide what agents are doing']];
+const HELP = COMMANDS.map(([c, t]) => `/${c}: ${t}`).join('\n');
 const keyOf = id => createHash('sha256').update(id).digest('hex').slice(0, 12);   // buttons carry 64 bytes at most
 const wait = (ms, signal) => new Promise(r => {
   const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
@@ -50,11 +52,12 @@ export function split(text, max = PART) {
   return parts;
 }
 
-export function createTelegram({ dataDir, demo = false, getChats, history, sendToAgent, cancelRun }) {
+export function createTelegram({ dataDir, demo = false, getChats, conversation, sendToAgent, cancelRun }) {
   const FILE = join(dataDir, 'telegram.json');
-  // follow: session id -> when it was turned on. all: follow every chat.
+  // send: whether answers are sent at all. all: from every chat but the muted; otherwise from those in
+  // follow, session id -> when it was turned on.
   // copies: chats started from Telegram. offset: the next update to take from Telegram.
-  const EMPTY = { token: null, bot: null, chatId: null, chatName: null, all: false, follow: {}, steps: false, alerts: true, prompts: false, control: false, copies: [], offset: null };
+  const EMPTY = { token: null, bot: null, chatId: null, chatName: null, send: true, all: true, follow: {}, mute: [], steps: false, alerts: true, prompts: false, control: false, copies: [], offset: null };
   let cfg = { ...EMPTY }, code = null, error = null, abort = null, sending = false;
   let activeSince = Date.now();         // answers from before the app started or the bot was linked are not sent
   const queue = [];
@@ -140,7 +143,8 @@ export function createTelegram({ dataDir, demo = false, getChats, history, sendT
   const plainLabel = c => label(c).replace(/[*`\n]/g, '');
   const where = c => c.where === 'App' && cfg.copies.includes(c.id) ? 'from Telegram' : c.where;
   const heading = c => `**${plainLabel(c)}**\n${[c.agent, where(c)].filter(Boolean).join(' · ')}`;
-  const followedSince = id => cfg.all ? activeSince : Object.hasOwn(cfg.follow, id) ? Math.max(cfg.follow[id], activeSince) : null;
+  const followedSince = id => !cfg.send ? null
+    : cfg.all ? (cfg.mute.includes(id) ? null : activeSince) : Object.hasOwn(cfg.follow, id) ? Math.max(cfg.follow[id], activeSince) : null;
 
   // A copy of a chat begins with all of the original's lines, times included: each is reported once.
   const told = new Set();
@@ -190,52 +194,76 @@ export function createTelegram({ dataDir, demo = false, getChats, history, sendT
   setInterval(flushSteps, 1500).unref();
 
   // ── the bot's side ──
+  const followed = id => followedSince(id) != null;
+  const sendingText = () => !cfg.send ? '🔕 Answers are not sent here. /on to send them.'
+    : cfg.all ? `🔔 Answers of all chats are sent here${cfg.mute.length ? ', but not of the muted' : ''}.` : '🔔 Answers of the chosen chats are sent here.';
   function chatsMessage() {
     const chats = getChats().slice(0, 30);
     return {
-      text: chats.length ? 'Chats running in the pool. Tap one to get its answers here.' : 'No chats are running in the pool right now.',
+      text: `${sendingText()}\n\n${chats.length ? 'Tap a chat to open it.' : 'No chats are running in the pool right now.'}`,
       reply_markup: { inline_keyboard: [
-        [{ text: `${cfg.all ? '✅' : '▫️'} All chats`, callback_data: 'all' }],
-        ...(cfg.all ? [] : chats.map(c => [{ text: `${Object.hasOwn(cfg.follow, c.id) ? '✅' : '▫️'} ${label(c)} (${[c.agent, where(c)].filter(Boolean).join(', ')})`.slice(0, 120), callback_data: `f:${keyOf(c.id)}` }])),
+        [{ text: cfg.send ? '🔔 Sending: on' : '🔕 Sending: off', callback_data: 'send' }, { text: `${cfg.send && cfg.all ? '✅' : '▫️'} All chats`, callback_data: 'all' }],
+        ...chats.map(c => [{ text: `${followed(c.id) ? '🔔' : '🔕'} ${label(c)} (${[c.agent, where(c)].filter(Boolean).join(', ')})`.slice(0, 120), callback_data: `o:${keyOf(c.id)}` }]),
       ] },
     };
   }
-  function lastMessage() {
-    const chats = getChats().slice(0, 30);
-    return {
-      text: chats.length ? 'Tap a chat to read its last answers.' : 'No chats are running in the pool right now.',
-      reply_markup: { inline_keyboard: chats.map(c => [{ text: `${label(c)} (${[c.agent, where(c)].filter(Boolean).join(', ')})`.slice(0, 120), callback_data: `h:${keyOf(c.id)}` }]) },
-    };
+  const followButton = c => ({ text: followed(c.id) ? '🔔 Answers are sent (tap to mute)' : '🔕 Send new answers of this chat', callback_data: `f:${keyOf(c.id)}` });
+  const olderButton = (c, skip, turns) => turns > skip + PAGE ? [{ text: '⬆️ Earlier', callback_data: `e:${keyOf(c.id)}:${skip + PAGE}` }] : [];
+  const cut = (t, n) => t.length > n ? t.slice(0, n).trimEnd() + ' …' : t;
+  const clock = at => new Date(at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  /** Shows a chat as it stands: its last turns, the newest answer in full, and what the agent is doing. */
+  async function openChat(c, skip = 0) {
+    const talk = await conversation(c.id) || { turns: [], steps: [] };
+    const end = talk.turns.length - skip, page = talk.turns.slice(Math.max(0, end - PAGE), Math.max(0, end));
+    push(`${heading(c)}${skip ? ' · earlier' : ''}`, {}, c.id);
+    page.forEach((t, i) => {
+      const newest = !skip && i === page.length - 1;
+      if (t.user) push(`👤 **You** · ${clock(t.at)}\n${cut(t.user, 1000)}`, {}, c.id);
+      if (!t.answer) return;
+      const parts = split(newest ? t.answer : cut(t.answer, 1500)), shown = parts.slice(0, MAX_PARTS);
+      if (parts.length > MAX_PARTS) shown[MAX_PARTS - 1] += '\n\n… Too long for Telegram. The rest is in the chat itself.';
+      shown.forEach((p, k) => push(k ? p : `🤖 **${c.agent}**\n${p}`, {}, c.id));
+    });
+    // Without an answer to the last message the agent is still at it.
+    const working = !skip && c.active && page.length && !page.at(-1).answer && !page.at(-1).stopped;
+    const status = !page.length ? 'Nothing has been said here yet.' : skip ? 'Earlier messages of this chat.'
+      : working ? `⏳ Working…${talk.steps.length ? '\n' + talk.steps.map(x => '• ' + x.replace(/[*`]/g, '').slice(0, 160)).join('\n') : ''}` : page.at(-1).stopped ? '⏹ The last turn was stopped.' : 'This is the latest.';
+    const older = olderButton(c, skip, talk.turns.length);
+    push(status, { reply_markup: { inline_keyboard: [[followButton(c)], ...(older.length ? [older] : [])] } }, c.id);
   }
-  async function onButton(data) {
-    const [kind, key] = data.split(':');
-    if (kind === 'p' || kind === 'q') return prompts.press(data);
-    if (kind === 'x') return cfg.control && await cancelRun(cfg.copies.find(id => keyOf(id) === key)) ? 'Stopping…' : 'It is not running any more.';
-    if (data === 'all') { await setFollow({ all: !cfg.all }); return ''; }
+  /** @returns {{ notice?: string, list?: boolean, markup?: object }} what to change on the message with the button */
+  async function onButton(data, markup) {
+    const [kind, key, arg] = data.split(':');
+    if (kind === 'p' || kind === 'q') return { notice: prompts.press(data) };
+    if (kind === 'x') return { notice: cfg.control && await cancelRun(cfg.copies.find(id => keyOf(id) === key)) ? 'Stopping…' : 'It is not running any more.' };
+    if (kind === 'send') { await setFollow({ send: !cfg.send }); return { list: true }; }
+    if (kind === 'all') { await setFollow({ all: !(cfg.send && cfg.all) }); return { list: true }; }
     const c = getChats().find(x => keyOf(x.id) === key);
-    if (!c) return 'This chat is no longer in the pool.';
-    if (kind === 'f') { await setFollow({ id: c.id, on: !Object.hasOwn(cfg.follow, c.id) }); return ''; }
-    if (kind === 'h') {
-      const list = await history(c.id, 3) || [];
-      for (const a of list) show(c, `${new Date(a.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}\n\n${a.text}`);
-      return list.length ? '' : 'No answers yet.';
+    if (!c) return { notice: 'This chat is no longer in the pool.' };
+    if (kind === 'o') { await openChat(c); return {}; }
+    if (kind === 'e') { await openChat(c, Number(arg) || 0); return {}; }
+    if (kind === 'f') {
+      const on = !followed(c.id);
+      await setFollow({ id: c.id, on });
+      const rows = (markup?.inline_keyboard || []).map(r => r.map(b => b.callback_data === data ? followButton(c) : b));
+      return { notice: on ? 'New answers of this chat are sent here.' : 'Muted.', markup: { inline_keyboard: rows } };
     }
-    return '';
+    return {};
   }
   async function onText(m) {
     const text = (m.text || '').trim(), to = m.reply_to_message?.message_id;
-    if (/^\/chats\b/.test(text)) return void await call('sendMessage', { chat_id: cfg.chatId, ...chatsMessage() });
-    if (/^\/last\b/.test(text)) return void await call('sendMessage', { chat_id: cfg.chatId, ...lastMessage() });
+    if (/^\/on\b/.test(text)) { await setFollow({ send: true }); return push(`${sendingText()}\n\n/chats: open or mute a chat\n/off: stop sending`); }
+    if (/^\/(off|stop)\b/.test(text)) { await setFollow({ send: false }); return push(sendingText()); }
+    if (/^\/(chats|last)\b/.test(text)) return void await call('sendMessage', { chat_id: cfg.chatId, ...chatsMessage() });
     if (/^\/steps\b/.test(text)) { await setOptions({ steps: !cfg.steps }); return push(cfg.steps ? 'Steps are shown while agents work. /steps to hide them.' : 'Steps are hidden.'); }
-    if (/^\/stop\b/.test(text)) { await setFollow({ none: true }); return push('No chat is followed now. /chats to choose again.'); }
-    if (/^\/(start|help)\b/.test(text)) return push(HELP);
+    if (/^\/(start|help)\b/.test(text)) return push(`${sendingText()}\n\n${HELP}`);
     if (!to) return push(`${cfg.control ? 'To write to an agent, reply to one of its messages.' : 'Sending messages to agents is off. Turn it on in Agent Pool: Settings → Telegram.'}\n\n${HELP}`);
     if (!text) return push('Only text can be sent to an agent.');
     if (m.date && Date.now() / 1000 - m.date > STALE_S) return push('That message was sent a while ago, when Agent Pool was off, so it was not passed on. Send it again if you still want it.');
     if (prompts.reply(to, text)) return;
     if (!cfg.control) return push('Sending messages to agents is off. Turn it on in Agent Pool: Settings → Telegram.');
     const id = messages.get(to), chat = getChats().find(c => c.id === id);
-    if (!chat) return push('I no longer know which chat that message belongs to. Use /last and reply to an answer from there.');
+    if (!chat) return push('I no longer know which chat that message belongs to. Open it with /chats and reply to a message from there.');
     try { await sendToAgent(chat, text); } catch (e) { push(`⚠️ **${plainLabel(chat)}**\nNot sent: ${e.message}`, {}, chat.id); }
   }
   async function onUpdate(u) {
@@ -244,14 +272,16 @@ export function createTelegram({ dataDir, demo = false, getChats, history, sendT
       if (!code || m?.chat?.type !== 'private' || m.text !== `/start ${code}`) return;
       code = null; activeSince = Date.now();
       await save({ chatId: m.chat.id, chatName: m.from?.username ? '@' + m.from.username : m.from?.first_name || 'Telegram' });
-      push('Linked to Agent Pool. Answers from the chats you follow arrive here.\n\n' + HELP);
+      call('setMyCommands', { commands: COMMANDS.map(([command, description]) => ({ command, description })) }).catch(() => {});
+      push(`Linked to Agent Pool.\n\n${sendingText()}\n\n${HELP}`);
       return;
     }
     if (q) {
       if (q.message?.chat?.id !== cfg.chatId) return;
-      const notice = await onButton(String(q.data || '')).catch(e => e.message);
+      const { notice, list, markup } = await onButton(String(q.data || ''), q.message.reply_markup).catch(e => ({ notice: e.message }));
       await call('answerCallbackQuery', { callback_query_id: q.id, ...(notice ? { text: notice.slice(0, 190) } : {}) }).catch(() => {});
-      if (q.data === 'all' || q.data?.startsWith('f:')) await call('editMessageText', { chat_id: cfg.chatId, message_id: q.message.message_id, ...chatsMessage() }).catch(() => {});
+      if (markup) await call('editMessageReplyMarkup', { chat_id: cfg.chatId, message_id: q.message.message_id, reply_markup: markup }).catch(() => {});
+      if (list) await call('editMessageText', { chat_id: cfg.chatId, message_id: q.message.message_id, ...chatsMessage() }).catch(() => {});
       return;
     }
     if (m?.chat?.id !== cfg.chatId) return;
@@ -286,13 +316,27 @@ export function createTelegram({ dataDir, demo = false, getChats, history, sendT
     poll(abort.signal);
   }
 
-  async function setFollow({ id, on, all, none }) {
-    if (none) return save({ all: false, follow: {} });
-    if (all != null) { if (all) activeSince = Date.now(); return save({ all: !!all }); }
+  /**
+   * send: everything on or off. all: every chat, or only chosen ones. id, on: one chat. Turning sending on
+   * with nothing chosen means all chats, and unchoosing the last one turns it off, so "on" always sends.
+   */
+  async function setFollow({ id, on, all, send }) {
+    const wasOn = cfg.send;
+    if (typeof send === 'boolean') {
+      if (send && !wasOn) activeSince = Date.now();
+      return save({ send, ...(send && !cfg.all && !Object.keys(cfg.follow).length ? { all: true, mute: [] } : {}) });
+    }
+    if (typeof all === 'boolean') {
+      if (all) { if (!wasOn || !cfg.all) activeSince = Date.now(); return save({ send: true, all: true, mute: [] }); }
+      return save({ all: false, send: wasOn && !!Object.keys(cfg.follow).length });
+    }
     if (typeof id !== 'string' || !id) throw new Error('No chat given.');
-    const follow = { ...cfg.follow };
+    if (wasOn && cfg.all) return save({ mute: on ? cfg.mute.filter(x => x !== id) : [...cfg.mute.filter(x => x !== id), id].slice(-MAX_FOLLOWED) });
+    // Sending was off: this chat alone, not whatever was chosen before.
+    const follow = wasOn ? { ...cfg.follow } : {};
     if (on) follow[id] = Date.now(); else delete follow[id];
-    await save({ follow: Object.fromEntries(Object.entries(follow).sort((a, b) => b[1] - a[1]).slice(0, MAX_FOLLOWED)) });
+    const kept = Object.entries(follow).sort((a, b) => b[1] - a[1]).slice(0, MAX_FOLLOWED);
+    await save({ send: kept.length > 0, all: false, follow: Object.fromEntries(kept) });
   }
 
   /** From the app: any of them. From Telegram only `steps`. */
@@ -323,8 +367,13 @@ export function createTelegram({ dataDir, demo = false, getChats, history, sendT
     answer, setFollow,
     async init() {
       if (demo) return;
-      try { cfg = { ...EMPTY, ...JSON.parse(await readFile(FILE, 'utf8')) }; } catch { return; }
+      try {
+        const saved = JSON.parse(await readFile(FILE, 'utf8'));
+        // Before 0.2.4 there was no `send`, and nothing was followed until chosen: leave it so.
+        cfg = { ...EMPTY, ...saved, send: saved.send ?? !!(saved.all || Object.keys(saved.follow || {}).length) };
+      } catch { return; }
       if (cfg.token) start();
+      if (cfg.chatId) call('setMyCommands', { commands: COMMANDS.map(([command, description]) => ({ command, description })) }).catch(() => {});
     },
     async connect(token) {
       if (demo) throw new Error('Demo mode: Telegram is disabled.');
@@ -351,9 +400,9 @@ export function createTelegram({ dataDir, demo = false, getChats, history, sendT
     },
     view() {
       return {
-        demo, bot: cfg.bot, linked: !!cfg.chatId, chatName: cfg.chatName, error, all: cfg.all, steps: cfg.steps, alerts: cfg.alerts, prompts: cfg.prompts, control: cfg.control,
+        demo, bot: cfg.bot, linked: !!cfg.chatId, chatName: cfg.chatName, error, send: cfg.send, all: cfg.all, steps: cfg.steps, alerts: cfg.alerts, prompts: cfg.prompts, control: cfg.control,
         link: cfg.token && !cfg.chatId && code ? `https://t.me/${cfg.bot}?start=${code}` : null,
-        chats: getChats().map(c => ({ ...c, where: where(c), label: label(c), followed: cfg.all || Object.hasOwn(cfg.follow, c.id) })),
+        chats: getChats().map(c => ({ ...c, where: where(c), label: label(c), followed: followed(c.id) })),
       };
     },
     close() { abort?.abort(); },
