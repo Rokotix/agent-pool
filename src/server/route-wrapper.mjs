@@ -16,19 +16,24 @@ const NL = 10;
 // With --fork-session the id is a new one, known when Claude Code says it.
 let session = args.includes('--fork-session') ? null : flag('--resume') || flag('--session-id');
 let child = null, link = null, busy = false, started = false, atLineStart = true, go = null;
-const waiting = [], ours = new Map();      // request id -> what to do with its answer, which is not for the editor
+const waiting = [], dropped = new Set();   // sends the app gave up
+const ours = new Map();                    // request id -> what to do with its answer, which is not for the editor
 let models = null, model = null, mode = flag('--permission-mode');
 
 const tell = o => { if (link) link.write(JSON.stringify(o) + '\n'); };
 /** Our lines go in between the editor's, never inside one, and not before its first. */
-function flush() { while (child && started && atLineStart && waiting.length) waiting.shift()(); }
-const inject = o => { if (child.stdin.writable) child.stdin.write(JSON.stringify(o) + '\n'); };
+function flush() { while (child && started && (atLineStart || closed()) && waiting.length) waiting.shift()(); }
+const closed = () => !child.stdin.writable, CLOSED = 'the chat was just closed in the editor. Send this again.';
+/** @param then (error): once Claude Code's input has it, or never will */
+const inject = (o, then) => closed() ? then?.(true) : child.stdin.write(JSON.stringify(o) + '\n', then);
 
 function command(m) {
   if (m.go) return go?.();
+  if (m.drop) dropped.add(m.drop);
   if (m.send) waiting.push(() => {
-    tell({ ack: m.send, busy });
-    inject({ type: 'user', uuid: randomUUID(), session_id: '', parent_tool_use_id: null, message: { role: 'user', content: m.content } });
+    if (dropped.delete(m.send)) return;
+    const was = busy, done = e => tell(e ? { ack: m.send, error: CLOSED } : { ack: m.send, busy: was });
+    inject({ type: 'user', uuid: randomUUID(), session_id: '', parent_tool_use_id: null, message: { role: 'user', content: m.content } }, done);
   });
   if (m.interrupt) waiting.push(() => {
     const id = randomUUID(); ours.set(id, () => {});
@@ -69,7 +74,9 @@ function heard(line) {
   // Most lines are pieces of an answer being written: known by their beginning. The others are read whole.
   if (line.subarray(0, 40).includes('"type":"stream_event"')) { busy = true; return true; }
   let m; try { m = JSON.parse(line); } catch { return true; }
-  if (m.type === 'result' || m.type === 'assistant' || (m.type === 'user' && m.isReplay)) tell({ moved: 1 });
+  if (m.type === 'result' || m.type === 'assistant' || (m.type === 'user' && m.isReplay)) {
+    tell({ moved: 1, ended: m.type === 'result' });
+  }
   if (m.type === 'result') busy = false;
   else if (m.type === 'assistant') busy = true;
   else if (m.type === 'system' && m.permissionMode && m.subtype !== 'init') mode = m.permissionMode;
@@ -87,6 +94,14 @@ function heard(line) {
   return true;
 }
 
+const full = new Set();
+/** Stops reading `from` until `to` has room again: asked once, however many lines come before that. */
+function hold(from, to) {
+  if (full.has(to)) return;
+  full.add(to);
+  from.pause();
+  to.once('drain', () => { full.delete(to); from.resume(); });
+}
 function start() {
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'inherit'], env, windowsHide: true });
@@ -95,13 +110,17 @@ function start() {
   process.stdin.on('data', d => {
     if (!d.length) return;
     started = true; atLineStart = d[d.length - 1] === NL;
-    if (!child.stdin.write(d)) { process.stdin.pause(); child.stdin.once('drain', () => process.stdin.resume()); }
+    if (!child.stdin.write(d)) hold(process.stdin, child.stdin);
     flush();
   });
-  process.stdin.on('end', () => child.stdin.end());
-  process.stdin.on('error', () => child.stdin.end());
+  const end = () => {
+    child.stdin.end();
+    flush();                  // what still waits is answered: it is not taken any more
+  };
+  process.stdin.on('end', end);
+  process.stdin.on('error', end);
   let rest = [];
-  const out = b => { if (!process.stdout.write(b)) { child.stdout.pause(); process.stdout.once('drain', () => child.stdout.resume()); } };
+  const out = b => { if (!process.stdout.write(b)) hold(child.stdout, process.stdout); };
   child.stdout.on('data', d => {
     for (let i; (i = d.indexOf(NL)) >= 0; d = d.subarray(i + 1)) {
       const line = Buffer.concat([...rest, d.subarray(0, i + 1)]); rest = [];

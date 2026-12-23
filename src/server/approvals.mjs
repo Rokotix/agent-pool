@@ -136,7 +136,7 @@ export function createPrompts(ui) {
   }
   function answered(p, value) {
     p.answers[p.questions[p.q].question] = value;
-    if (++p.q < p.questions.length) return askQuestion(p, `Answered: ${value}`);
+    if (++p.q < p.questions.length) return void askQuestion(p, `Answered: ${value}`).catch(() => finish(p, null, 'Answer on the computer.'));
     finish(p, { behavior: 'allow', updatedInput: { ...p.input, answers: p.answers } }, `Answered: ${value}`);
   }
 
@@ -159,8 +159,8 @@ export function createPrompts(ui) {
             if (plan.length > SHOWN) before = `**${label}**\n\n${plan}`;
             text = `**${label}**\n${plan.length > SHOWN ? 'Do you accept the plan above?' : `Do you accept this plan?\n\n${plan}`}\n\n${ends}`;
           } else {
-            const uses = risks(p.input.command);
-            text = `**${label}**\nAsks to: ${inWords(tool, p.input)}${uses.length ? `\nIt uses ${uses.join(', ')}.` : ''}\n\n${ends}`;
+            const uses = risks(p.input.command), unknown = p.input.command ? '\nTap Details to see the exact command.' : '';
+            text = `**${label}**\nAsks to: ${inWords(tool, p.input)}${uses.length ? `\nIt uses ${uses.join(', ')}.` : unknown}\n\n${ends}`;
           }
           const buttons = [[{ text: 'Accept', callback_data: `p:${p.id}:a` }, { text: 'Refuse', callback_data: `p:${p.id}:d` }],
             ...(tool === 'ExitPlanMode' ? [] : [[{ text: 'Details', callback_data: `p:${p.id}:v` }]])];
@@ -263,7 +263,7 @@ export async function hookServer({ port, secret, onAsk, onOpen }) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(out ? JSON.stringify(out) : '');
     });
-  });
+  }).on('error', () => {});      // a connection that could not be taken
   const listen = p => new Promise((ok, fail) => { server.once('error', fail); server.listen(p, '127.0.0.1', () => { server.off('error', fail); ok(); }); });
   await listen(port || 0).catch(e => { if (!port || e.code !== 'EADDRINUSE') throw e; return listen(0); });
   return { port: server.address().port, close() { server.close(); server.closeAllConnections(); } };

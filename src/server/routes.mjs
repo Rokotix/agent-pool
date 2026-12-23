@@ -28,12 +28,19 @@ ELECTRON_RUN_AS_NODE=1 exec ${q(process.execPath)} ${q(js)} ${q(sock)} "$@"
   return sh;
 }
 
-/** @param before (session) => Promise: resolves when the chat may be opened in the editor */
-export function createRoutes({ sock, before, moved }) {
+/**
+ * @param before (session) => Promise: resolves when the chat may be opened in the editor
+ * @param moved  (): something was said in an open chat
+ * @param ended  (session): a turn was over
+ * @param closed (session): it is not open there any more
+ */
+export function createRoutes({ sock, before, moved, ended, closed }) {
   const links = new Set();     // { session, write, acks }
   let server = null, n = 0, models = null;     // models: as Claude Code last listed them
   const keep = (l, m) => { if (Array.isArray(m.models)) models = l.models = m.models; if (m.model) l.model = m.model; };
   const find = id => [...links].reverse().find(l => l.session === id);
+
+  const gone = id => { if (id && !find(id)) closed?.(id); };
 
   function take(s) {
     const l = { session: null, acks: new Map(), write: o => s.write(JSON.stringify(o) + '\n') };
@@ -47,14 +54,17 @@ export function createRoutes({ sock, before, moved }) {
           l.session = m.session || null; links.add(l); keep(l, m);
           if (m.starting) Promise.resolve(l.session && before(l.session)).catch(() => {}).then(() => l.write({ go: 1 }));
         } else if (m.models) keep(l, m);
-        else if (m.moved) moved?.();
+        else if (m.moved) {
+          moved?.();
+          if (m.ended && l.session) ended?.(l.session);
+        }
         else if (m.session) l.session = m.session;
         else if (m.ack) { if (m.model) l.model = m.model; l.acks.get(m.ack)?.(m); l.acks.delete(m.ack); }
         else if (m.model) l.model = m.model;
       }
     });
     s.on('error', () => {});
-    s.on('close', () => { links.delete(l); for (const f of l.acks.values()) f(null); });
+    s.on('close', () => { links.delete(l); for (const f of l.acks.values()) f(null); gone(l.session); });
   }
 
   return {
@@ -74,10 +84,18 @@ export function createRoutes({ sock, before, moved }) {
       const l = find(id), k = ++n;
       const content = [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), ...(text ? [{ type: 'text', text }] : [])];
       return new Promise((ok, no) => {
-        const fail = () => { clearTimeout(t); l?.acks.delete(k); no(new Error('the editor did not take it. Reload its window and send this again.')); };
-        const t = setTimeout(fail, 70_000);      // it may wait for a run in the background to end
+        const fail = m => {
+          clearTimeout(t);
+          l?.acks.delete(k);
+          no(new Error(m?.error || 'the editor did not take it. Reload its window and send this again.'));
+        };
+        // It may wait for a run in the background to end. Given up, it must not arrive after all.
+        const t = setTimeout(() => {
+          l?.write({ drop: k });
+          fail();
+        }, 70_000);
         if (!l) return fail();
-        l.acks.set(k, m => { clearTimeout(t); if (m) ok({ busy: !!m.busy }); else fail(); });
+        l.acks.set(k, m => { clearTimeout(t); if (m && !m.error) ok({ busy: !!m.busy }); else fail(m); });
         l.write({ send: k, content });
       });
     },

@@ -39,11 +39,11 @@ test('/stop stops also when the chat cannot be read', async () => {
 test('an agent that has ended is not called at work', async () => {
   await openChat();
   agent.open = false;
-  tg.fromHere(CHAT.id, 'Do it');
+  tg.sending(CHAT.id, { text: 'Do it' });
   tg.runEnded(CHAT.id, Date.now());
   await say('/stop', /Nothing is running/);
   await tg.setFollow({ id: CHAT.id, on: false });
-  tg.said(CHAT, { text: 'typed on the computer', at: Date.now() });
+  tg.said(CHAT, { text: 'typed on the computer', parts: ['typed on the computer'], at: Date.now() });
   tg.answer(CHAT, { text: 'Done', at: Date.now() });
   await say('/stop', /Nothing is running/);
   assert.doesNotMatch((await clear()).text, /at work/);
@@ -52,7 +52,7 @@ test('an agent that has ended is not called at work', async () => {
 test('what waited for a stopped agent is dropped, and that is said', async () => {
   await openChat();
   agent.waiting = ['one', 'two'];
-  tg.fromHere(CHAT.id, 'Do it');
+  tg.sending(CHAT.id, { text: 'Do it' });
   await say('/stop', /Stopping… 2 messages that were waiting were not sent\./);
   agent.waiting = ['one'];
   await say('/stop', /Stopping… 1 message that was waiting was not sent\./);
@@ -73,17 +73,17 @@ test('a turn from before the end of a run is not called unanswered', async () =>
 
 test('an answer from before the last message does not end the work on it', async () => {
   await openChat();
-  tg.fromHere(CHAT.id, 'More');
+  tg.sending(CHAT.id, { text: 'More' });
   tg.answer(CHAT, { text: 'Done with the first', at: Date.now() - 5000 });
   await say('/stop', /Stopping/);
 });
 
 test('a message that did not get there leaves the agent as it was', async () => {
   await openChat();
-  tg.fromHere(CHAT.id, 'Do it')();
+  tg.sending(CHAT.id, { text: 'Do it' })();
   await say('/stop', /Nothing seems to be running/);
-  tg.fromHere(CHAT.id, 'Do it');
+  tg.sending(CHAT.id, { text: 'Do it' });
   await sleep(5);
-  tg.fromHere(CHAT.id, 'More')();
+  tg.sending(CHAT.id, { text: 'More' })();
   await say('/stop', /Stopping/);
 });
