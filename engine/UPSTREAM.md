@@ -13,3 +13,4 @@ Local changes:
 - `src/renewal-failure.js` (new), used in `src/account-manager.js` and `src/oauth.js`: why a renewal failed in plain words, never the body of the answer.
 - `notRenewed` in `getStatus` in `src/account-manager.js`: why an account with an expired token could not renew it, for the app's page.
 - `src/server.js`: `pathRefusal` lets only request targets that are paths be forwarded, checked before an account is chosen.
+- `src/server.js` (`relayHead` and its two calls, the refusal in `relayUpgrade`) and `serveLocalAIPassthrough` in `src/local-ai.js`: an answer whose status or headers cannot be passed on gives 502.

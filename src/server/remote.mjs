@@ -23,7 +23,7 @@ import { createConnection } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanHeaders, headOf, isPath, refusedPath } from './gateway-headers.mjs';
+import { cleanHeaders, deny, fail, headOf, isPath, passHead, refusedPath, UNREACHABLE } from './gateway-headers.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const WIN = process.platform === 'win32';
@@ -201,13 +201,13 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     const device = (await readConfig().catch(() => null))?.proxy?.clientKeys?.find?.(k => k?.key === key)?.name;
     return device ? tap.open({ method: req.method, url: req.url, headers: req.headers, device }) : null;
   }
-  const UNREACHABLE = 'Agent Pool: the proxy on the host machine cannot be reached.';
+  // A device gets a fixed sentence; what happened, with internal addresses, is for the log on this computer.
+  function failed(e, answer) {
+    log(`[agent-pool] a request to the proxy failed: ${e.message}`);
+    answer();
+  }
   async function ensureGateway() {
     if (s.gateway) return;
-    const deny = (res, code, message) => {
-      res.writeHead(code, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ type: 'error', error: { type: code === 401 ? 'authentication_error' : 'api_error', message } }));
-    };
     const serve = async (req, res) => {
       if (!req.headers['x-api-key']) return deny(res, 401, 'Agent Pool: this device has no key (x-api-key).');
       if (!isPath(req.url)) return deny(res, 400, 'Agent Pool: the address must be a path that starts with "/".');
@@ -216,17 +216,17 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
       if (!port || !(await portOpen(port))) return deny(res, 503, 'Agent Pool: the proxy on the host machine is off.');
       const watch = tap ? await watcher(req) : null;
       const up = httpRequest({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: cleanHeaders(req.headers, port) }, r => {
-        const { trailer, ...headers } = r.headers;
-        try { res.writeHead(r.statusCode || 502, headers); } catch { return up.destroy(new Error('the proxy gave an unreadable answer.')); }
+        const unreadable = passHead(r, res);
+        if (unreadable) return up.destroy(unreadable);
         if (watch) { watch.response(r.statusCode, r.headers); r.on('data', watch.data); r.on('end', watch.end); }
         r.pipe(res);
       });
-      up.on('error', e => { if (!res.headersSent) deny(res, 502, `Agent Pool: ${e.message}`); else res.destroy(); });
+      // A device that left has ended the request to the proxy itself.
+      up.on('error', e => res.destroyed || failed(e, () => deny(res, 502, e.sentence || UNREACHABLE)));
       res.on('close', () => { if (!res.writableFinished) up.destroy(); });
       if (watch) req.on('data', watch.body);
       req.pipe(up);
     };
-    const fail = (socket, code, text) => { socket.end(`HTTP/1.1 ${code} ${text}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`); };
     const serveUpgrade = async (req, socket, head) => {
       if (!req.headers['x-api-key']) return fail(socket, 401, 'Unauthorized');
       if (!isPath(req.url)) return fail(socket, 400, 'Bad Request');
@@ -246,14 +246,14 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
         socket.write(headOf(r));
         r.pipe(socket);
       });
-      up.on('error', () => fail(socket, 502, 'Bad Gateway'));
+      up.on('error', e => failed(e, () => fail(socket, 502, 'Bad Gateway')));
       up.end();
     };
     // Whatever goes wrong with one request must not end the app.
-    const gw = createServer((req, res) => serve(req, res).catch(() => (res.headersSent ? res.destroy() : deny(res, 502, UNREACHABLE))));
+    const gw = createServer((req, res) => serve(req, res).catch(e => failed(e, () => deny(res, 502, UNREACHABLE))));
     gw.on('upgrade', (req, socket, head) => {
       socket.on('error', () => {});
-      serveUpgrade(req, socket, head).catch(() => fail(socket, 502, 'Bad Gateway'));
+      serveUpgrade(req, socket, head).catch(e => failed(e, () => fail(socket, 502, 'Bad Gateway')));
     });
     gw.on('clientError', (e, socket) => socket.destroy());
     await new Promise((res, rej) => { gw.once('error', rej); gw.listen(0, '127.0.0.1', res); });
