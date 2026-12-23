@@ -62,10 +62,16 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
   const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
   let server = boot();
   const url = `http://127.0.0.1:${ui}`;
-  const page = await until('the app', () => fetch(url).then(r => r.text()).catch(() => null), 20_000);
-  const token = page.match(/const TOKEN = '([^']+)'/)[1];
+  // New at each start of the app.
+  const readToken = async () => {
+    const page = await until('the app', () => fetch(url).then(r => r.text()).catch(() => null), 30_000);
+    return page.match(/const TOKEN = '([^']+)'/)[1];
+  };
+  let token = await readToken();
   const api = async (path, data) => (await fetch(url + path, {
-    method: data ? 'POST' : 'GET', headers: { 'x-ui-token': token, 'content-type': 'application/json' }, body: data && JSON.stringify(data),
+    method: data ? 'POST' : 'GET',
+    headers: { 'x-ui-token': token ??= await readToken(), 'content-type': 'application/json' },
+    body: data && JSON.stringify(data),
   })).json();
   const { link } = await api('/api/telegram/connect', { token: TOKEN });
   tg.say(`/start ${link.split('=')[1]}`);
@@ -91,6 +97,7 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
     await gone;
     await closed?.();
     server = boot();
+    token = null;
   }
   return {
     at, api, talk, runs, ask, restart, open: () => open(at, env), editor: () => editor(at, env),
