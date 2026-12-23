@@ -44,6 +44,7 @@ import { envVar, legacyControlUrl } from './brand.js';
 import { recordRequest } from './usage/record.js';
 import { handleUsageRoute } from './usage/routes.js';
 import { applyRules, mayHoldOldThinking } from './pool-rules.js';
+import { stopVerdict, stopResponse } from './stop-guard.js';
 import { limitCost } from './anthropic-pricing.js';
 import { clientLimitStatus, limitRefusal, weeklyLimitFor, WeeklyLimiter } from './usage/limits.js';
 /** @typedef {import('./types.js').CodedError} CodedError */
@@ -4848,6 +4849,21 @@ export async function forwardRequest(req, res, body, accountManager, upstream, r
   // Whether THIS attempt dials via sx.org. Undefined on the first call → derive
   // from the default policy ('always' routes; 'off'/'429' start direct).
   const route = useSx === undefined ? !!(sx?.useByDefault()) : useSx;
+
+  // Agent Pool: the accounts the user chose are out of quota, so the pool stops here instead of
+  // moving on (stop-guard.js). A request pinned to one account named it itself and is let through.
+  if (ctx.pinnedIndex == null && req.method !== 'GET' && req.method !== 'HEAD' && !res.headersSent) {
+    const stopped = stopVerdict(accountManager, ctx.provider || DEFAULT_PROVIDER, ctx.model ?? null);
+    if (stopped) {
+      if (clientGone(res)) { ctx.abandoned = true; return; }
+      const { retryAfter, body: answer } = stopResponse(stopped);
+      ctx.status = 429;
+      ctx.account = '(pool stopped)';
+      res.writeHead(429, { 'Content-Type': 'application/json', 'retry-after': String(retryAfter) });
+      res.end(JSON.stringify(answer));
+      return;
+    }
+  }
 
   // Taken before the walk, which can move the observation, and a request cannot
   // confirm the stay its own selection began. A pinned request bypasses

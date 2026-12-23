@@ -12,7 +12,7 @@
 
 import { createServer, request as httpRequest } from 'node:http';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, chmod, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -22,6 +22,8 @@ import { createIde } from './ide.mjs';
 import { createActivity, demoActivity } from './activity.mjs';
 import { createRules, rulesFile } from './rules.mjs';
 import { createRemote } from './remote.mjs';
+import { autoOrder } from './auto-order.mjs';
+import { createAwake } from './awake.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
@@ -112,8 +114,10 @@ function demoStatus(cfg) {
   if (!usable.some(a => a.name === demoState.current)) demoState.current = usable[0]?.name ?? null;
   const models = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'];
   const drift = (now / 60_000) % 60 / 600;   // creeps up ~0.1 per hour, so the bars move a little
+  const codexNow = usable.find(a => a.provider === 'codex')?.name ?? null;
   return {
     currentAccount: demoState.current,
+    currentAccounts: { anthropic: demoState.current, codex: codexNow },
     sessions: { active: 7, known: 23 },
     modelFallback: [],
     accounts: accts.map((a, i) => {
@@ -300,12 +304,14 @@ async function startProxy() {
   proxy.child = child;
   proxy.running = true;
   proxy.startedAt = Date.now();
+  syncAwake();
   child.stdout.on('data', d => emit(proxy, d.toString()));
   child.stderr.on('data', d => emit(proxy, d.toString()));
   child.on('error', e => emit(proxy, `\n[ui] ${e.message}\n`));
   child.on('close', code => {
     emit(proxy, `\n[ui] proxy stopped (exit ${code}).\n`);
     proxy.child = null; proxy.running = false; proxy.code = code;
+    syncAwake();
   });
   return null;
 }
@@ -320,6 +326,7 @@ function stopProxy() {
 
 function shutdown() {
   remote?.close();
+  awake.set(false);
   if (proxy.child) proxy.child.kill('SIGTERM');
   for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
   setTimeout(() => process.exit(0), 300);
@@ -346,6 +353,7 @@ async function accountsView() {
   const cfg = await readConfig();
   const list = (cfg?.accounts || []).map((a, i) => ({
     index: i,
+    id: a.id ?? null,
     name: a.name,
     email: a.email ?? null,
     type: a.type ?? null,
@@ -394,6 +402,7 @@ function settingsView(cfg) {
     probe: Number(cfg.quotaProbeSeconds) || 0,
     warmup: Number(cfg.warmupSeconds) || 0,
     warmupSchedule: cfg.warmupSchedule || null,
+    stop: { mode: cfg.stopWhenOut?.accounts?.length ? (cfg.stopWhenOut.mode === 'any' ? 'any' : 'all') : 'off', accounts: cfg.stopWhenOut?.accounts || [] },
     routes: (Array.isArray(cfg.routes) ? cfg.routes : []).map(r => ({
       name: r.name,
       match: Array.isArray(r.match) ? r.match : r.match ? [r.match] : [],
@@ -426,19 +435,21 @@ async function savedQuota() {
   } catch { return []; }
 }
 
+const currentNames = status => [...new Set([status?.currentAccount, ...Object.values(status?.currentAccounts || {})].filter(Boolean))];
+
 async function withLive(list, cfg, status) {
   const rows = status?.accounts || [];
   const saved = rows.length ? [] : await savedQuota();
-  const cfgAccts = cfg?.accounts || [];
-  return list.map((a, i) => {
+  // One account in use per provider: Claude and Codex requests run side by side.
+  const inUse = new Set(currentNames(status));
+  return list.map(a => {
     const row = rows.find(r => r.name === a.name);
-    const id = cfgAccts[i]?.id;
-    const st = row ? null : saved.find(e => (id && e.id === id) || e.name === a.name);
+    const st = row ? null : saved.find(e => a.id && e.id === a.id) ?? saved.find(e => e.name === a.name);
     const u = row?.usage || {};
     return {
       ...a,
       live: row ? {
-        active: status.currentAccount === a.name,
+        active: inUse.has(a.name),
         status: row.status ?? null,
         unavailable: row.unavailable ?? null,
         error: row.errorReason?.message ?? row.errorReason?.reason ?? null,
@@ -482,6 +493,58 @@ const remote = createRemote({
   },
 });
 
+// ── app settings: what the engine's config has no place for ──
+
+const APP_SETTINGS = join(DATA_DIR, 'app-settings.json');
+// manual: account id -> priority from before auto order was turned on, put back when it is turned off
+let appSettings = { autoOrder: false, manual: {}, keepAwake: false };
+async function saveAppSettings(patch) {
+  const next = { ...appSettings, ...patch };
+  const tmp = APP_SETTINGS + '.tmp';
+  await writeFile(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+  await rename(tmp, APP_SETTINGS);
+  appSettings = next;
+}
+
+const awake = createAwake();
+function syncAwake() { awake.set(appSettings.keepAwake && proxy.running); }
+
+// One order change at a time: the timer, the toggle and a drag must not interleave.
+let orderQueue = Promise.resolve();
+const orderly = fn => { const run = orderQueue.then(fn); orderQueue = run.catch(() => {}); return run; };
+
+async function liveStatus(cfg) {
+  if (DEMO) return demoStatus(cfg);
+  const port = cfg?.proxy?.port;
+  return port && await portOpen(port) ? httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null;
+}
+
+async function applyAutoOrder() {
+  if (!appSettings.autoOrder) return;
+  const cfg = await readConfig();
+  if (!cfg?.accounts?.length) return;
+  // Accounts added since: remember the priority they came with.
+  const fresh = cfg.accounts.filter(a => a.id && !Object.hasOwn(appSettings.manual, a.id));
+  if (fresh.length) await saveAppSettings({ manual: { ...appSettings.manual, ...Object.fromEntries(fresh.map(a => [a.id, a.priority ?? null])) } });
+  const list = await withLive(await accountsView(), cfg, await liveStatus(cfg));
+  const next = autoOrder(list, { threshold: settingsView(cfg).threshold / 100 });
+  if (next.every((a, i) => a === list[i] && a.priority === i)) return;
+  await remote.editConfig({ op: 'order', accounts: next.map(a => ({ index: a.index, name: a.name })) });
+  await remote.reloadProxy();
+}
+
+async function setAutoOrder(on) {
+  if (on === appSettings.autoOrder) return;
+  if (on) {
+    await saveAppSettings({ autoOrder: true, manual: {} });
+    return applyAutoOrder();
+  }
+  await remote.editConfig({ op: 'priorities', byId: appSettings.manual });
+  await saveAppSettings({ autoOrder: false, manual: {} });
+  await remote.reloadProxy();
+}
+setInterval(() => orderly(applyAutoOrder).catch(e => console.error(`Auto order: ${e.message}`)), 60_000).unref();
+
 const activity = createActivity();
 // Sampled here too, so the chart has no holes while no window is open.
 setInterval(async () => {
@@ -514,6 +577,10 @@ async function overview() {
     settings: cfg ? settingsView(cfg) : null,
     accounts: await withLive(await accountsView(), cfg, status),
     current: status?.currentAccount ?? null,
+    currents: currentNames(status),
+    stopped: Object.entries(status?.stopped || {}).filter(([, v]) => v).map(([provider, v]) => ({ provider, accounts: v.accounts, until: v.until })),
+    autoOrder: appSettings.autoOrder,
+    awake: { wanted: appSettings.keepAwake, active: awake.active, supported: awake.supported },
     sessions: status?.sessions ? { active: status.sessions.active ?? null, known: status.sessions.known ?? null } : null,
     remote: remote.summary(),
     activity: DEMO ? demoActivity() : activity.view(),
@@ -624,8 +691,32 @@ const server = createServer(async (req, res) => {
     // Account order from the list (drag and drop): top is used first.
     if (req.method === 'POST' && p === '/api/accounts/order') {
       const { accounts } = await readBody(req);
-      try { await remote.editConfig({ op: 'order', accounts }); await remote.reloadProxy(); }
+      try {
+        await orderly(async () => {
+          if (appSettings.autoOrder) throw new Error('Auto order is on. Turn it off to set the order by hand.');
+          await remote.editConfig({ op: 'order', accounts });
+          await remote.reloadProxy();
+        });
+      } catch (e) { return send(res, 409, { error: e.message }); }
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && p === '/api/accounts/auto-order') {
+      const { on } = await readBody(req);
+      try { await orderly(() => setAutoOrder(!!on)); } catch (e) { return send(res, 409, { error: e.message }); }
+      return send(res, 200, { ok: true });
+    }
+    // Stop serving when the chosen accounts are out of quota (engine/src/stop-guard.js).
+    if (req.method === 'POST' && p === '/api/stop-rule') {
+      const { mode, accounts } = await readBody(req);
+      try { await remote.editConfig({ op: 'stop', mode, accounts }); await remote.reloadProxy(); }
       catch (e) { return send(res, 409, { error: e.message }); }
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && p === '/api/awake') {
+      const { on } = await readBody(req);
+      if (on && !awake.supported) return send(res, 409, { error: 'Keeping the computer awake needs the desktop app on this system.' });
+      await saveAppSettings({ keepAwake: !!on });
+      syncAwake();
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/capture') {
@@ -713,6 +804,7 @@ const server = createServer(async (req, res) => {
 
 try {
   await ensureConfig();
+  try { appSettings = { ...appSettings, ...JSON.parse(await readFile(APP_SETTINGS, 'utf8')) }; } catch { /* none saved yet */ }
 } catch (e) {
   console.error(e.message);
   process.exit(1);

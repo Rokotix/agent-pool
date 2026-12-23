@@ -268,7 +268,6 @@
   .update-pill:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 28%, transparent); }
   .update-pill:disabled { opacity: .85; cursor: default; }
   .update-pill.err { border-color: var(--warn); background: transparent; }
-  #rulesText { width: 100%; height: 210px; resize: vertical; font: 12.5px/1.55 var(--mono); padding: 10px 12px; }
   .radd-title { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
   .picker { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; }
   .picker-head { display: flex; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--line); }
@@ -559,7 +558,29 @@
   .spanel[data-panel=rotation]:not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; }
   .srules { flex: 1; display: flex; flex-direction: column; gap: 10px; padding-top: 14px; }
   .srules label { font-weight: 500; }
-  #rulesText { flex: 1; height: auto; min-height: 120px; resize: none; }
+  /* time to reset, beside the percentage */
+  .qrow { grid-template-columns: 32px minmax(24px, 1fr) auto auto; }
+  .qrow .pct { min-width: 38px; }
+  .qrow .rst { min-width: 46px; text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* account list head: automatic order */
+  .autosw { display: flex; align-items: center; gap: 8px; font: 400 12px/1 var(--sans); color: var(--ink); cursor: pointer; }
+  /* Connect: its buttons sit in rows of text, so they are smaller than a page's own */
+  [data-panel=connect] button:not(.seg button):not(.iconbtn) { height: 26px; padding: 0 10px; font-size: 11px; letter-spacing: .04em; }
+  [data-panel=connect] input:not([type=checkbox]) { height: 30px; }
+  [data-panel=connect] .rm-row button { height: 30px; }
+  /* rule files, and the accounts to stop on */
+  .shint { color: var(--muted); font-size: 12px; margin: 0; }
+  .rfile { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .rfile .nm { all: unset; flex: 1; min-width: 0; cursor: pointer; font: 400 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rfile .nm:hover, .rfile .nm:focus-visible { color: var(--accent); }
+  .rfile small { color: var(--muted); font: 400 11px var(--mono); }
+  .rfile .iconbtn { width: 26px; height: 26px; } .rfile .iconbtn svg { width: 14px; height: 14px; }
+  .srules-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .srules-head button { height: 28px; padding: 0 12px; }
+  .dlg-code { max-height: 50vh; overflow: auto; }
+  #stopList { padding: 4px 0 10px; border-bottom: 1px solid var(--line); max-height: 180px; overflow-y: auto; }
+  .stopped { margin: 0 18px 16px; }
+  @media (max-width: 600px) { .stopped { margin: 0 12px 12px; } .qrow { gap: 6px; } }
   #settingsModal .picker-list { height: max(196px, calc(100vh - 532px)); }
   body:has(#drawer.on) #btnAdd, body:has(#settingsModal.on):not(:has(#drawer.on)) #btnSettings { color: var(--accent); background: var(--hover); }
   /* narrow window (the desktop app opens at 480 px) */
@@ -591,7 +612,7 @@
   .clirow { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .clirow:last-child { border-bottom: 0; }
   .clirow b { font-weight: 500; }
-  .clirow button { min-width: 150px; }
+  .clirow button { min-width: 116px; }
   .clirow button.copied, .clirow button.copied:hover { transition: none; background: var(--hover2); color: var(--muted); outline: none; }
   .rm-sect { margin-top: 18px; }
   #rmSetup { margin-top: 0; }
@@ -635,6 +656,9 @@
   <button class="iconbtn" id="btnProxy" title="Start proxy" aria-label="Start proxy">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>
   </button>
+  <button class="iconbtn" id="btnAwake" title="Keep the computer awake" aria-label="Keep the computer awake" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 9h1a3.5 3.5 0 0 1 0 7h-1"/><path d="M4 9h13v7a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M8 2.5v3M12.5 2.5v3"/></svg>
+  </button>
   <button class="iconbtn" id="btnAdd" title="Add account" aria-label="Add account">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/><path d="M19 8v6M16 11h6"/></svg>
   </button>
@@ -669,7 +693,8 @@
 
   <section class="pane" id="tabAccounts" role="tabpanel" hidden>
     <div class="pane-head">
-      <h2>Drag to set the order</h2>
+      <h2 id="orderHint">Drag to set the order</h2>
+      <label class="autosw" title="Quota that is about to reset with a lot left goes first, weekly before 5-hour. Checked every minute. API keys stay last. Turning it off brings your own order back.">Auto order <span class="switch"><input type="checkbox" id="autoOrder"><span></span></span></label>
       <button class="ghost iconbtn" id="btnRefresh" title="Refresh" aria-label="Refresh">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
       </button>
@@ -768,11 +793,14 @@
       <div class="ctl row"><label class="igrp unit"><input id="probe" type="number" min="30"><span>sec</span></label><label class="switch"><input type="checkbox" id="probeOn"><span></span></label></div></div>
     <div class="sfield" title="Use accounts whose weekly quota resets soonest first"><div><b>Prefer expiring quota</b></div>
       <div class="ctl"><label class="switch"><input type="checkbox" id="expiry"><span></span></label></div></div>
-    <div class="srules" title="Every agent in the pool follows these rules">
-      <label for="rulesText">Rules</label>
-      <textarea id="rulesText" spellcheck="false" placeholder="- Answer in English.
-- Run the tests before you commit.
-- Never push to main without asking."></textarea>
+    <div class="sfield" title="Stop answering requests instead of moving on to accounts you did not choose. Claude and Codex are checked separately. Serving resumes when the quota resets."><div><b>Stop when out of quota</b><small id="stopHint"></small></div>
+      <div class="ctl"><select id="stopMode"><option value="off">Off</option><option value="all">All chosen are out</option><option value="any">Any chosen is out</option></select></div></div>
+    <div id="stopList" hidden></div>
+    <div class="srules">
+      <div class="srules-head"><b>Rules</b><button id="rulesAdd">Add files</button></div>
+      <input type="file" id="rulesFiles" accept=".md,.markdown,.mdx,.txt,text/markdown,text/plain" multiple hidden>
+      <div id="rulesList"></div>
+      <p class="shint">Markdown files every agent in the pool follows. Contents are copied; add a file again after you edit it.</p>
     </div>
     </div>
 
@@ -1040,6 +1068,10 @@ async function loadOverview() {
   $('#isoInfo').title = `Config: ${state.configPath}\nProxy port: ${state.port} (the main proxy uses 3456)`;
   $('#isoInfo').textContent = `own config · :${state.port}`;
   $('#demoBadge').hidden = !state.demo;
+  const aw = state.awake || {}, ab = $('#btnAwake');
+  ab.hidden = !aw.supported;
+  ab.classList.toggle('power-on', !!aw.wanted); ab.setAttribute('aria-pressed', !!aw.wanted);
+  ab.title = !aw.wanted ? 'Keep the computer awake while the proxy runs' : aw.active ? 'Keeping the computer awake (the screen may turn off). Click to stop' : 'Keep awake is on: it starts when the proxy runs. Click to turn off';
   remoteIcon(state.remote);
   $('#connectWarn').hidden = !!state.up;   // the header's power button works while Settings is open
   renderOverview();
@@ -1070,6 +1102,12 @@ function fmtAgo(ms) {
   const d = Math.round((Date.now() - ms) / 60000);
   return d < 1 ? 'just now' : d < 60 ? `${d}m ago` : d < 1440 ? `${Math.round(d / 60)}h ago` : `${Math.round(d / 1440)}d ago`;
 }
+// Time left, short: "3d 4h", "2h 10m", "12m"; the full date goes in the tooltip.
+function resetCell(ms) {
+  if (!ms) return '<span class="rst"></span>';
+  const at = new Date(ms).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  return `<span class="rst" title="Resets ${esc(at)}">${ms <= Date.now() ? 'now' : fmtIn(ms).replace('resets in ', '')}</span>`;
+}
 const fmtNum = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n ?? 0);
 function health(a) {
   if (a.disabled) return { cls: '', text: 'Disabled' };
@@ -1088,7 +1126,9 @@ function renderAccounts() {
   if (!selAcct()) selected = list.find(a => a.live?.active)?.name || list[0]?.name || null;
   $('#acctCount').textContent = list.length || '';
   const open = $('#detailModal').classList.contains('on');
-  const key = JSON.stringify([list, open && selected, state.settings?.threshold]);
+  const key = JSON.stringify([list, open && selected, state.settings?.threshold, state.autoOrder, Math.floor(Date.now() / 60000)]);
+  $('#autoOrder').checked = !!state.autoOrder;
+  $('#orderHint').textContent = state.autoOrder ? 'Expiring quota goes first' : 'Drag to set the order';
   if (key !== lastListKey && dragFrom == null) {
     lastListKey = key;
     $('#acctList').innerHTML = list.length ? list.map((a, i) => {
@@ -1099,16 +1139,25 @@ function renderAccounts() {
         h.cls === 'bad' || h.cls === 'warn' || a.disabled ? `<span class="tag ${h.cls}">${h.text}</span>` : '',
         a.live?.active ? '<span class="tag ok">in use</span>' : '',
       ].join('') + (a.live?.recentModels || []).map(m => `<span class="mchip">${esc(m)}</span>`).join('');
-      return `<button class="acct${open && a.name === selected ? ' sel' : ''}${a.disabled ? ' off' : ''}" data-i="${i}" draggable="${list.length > 1}" title="Drag to change the order: the top account is used first">
+      return `<button class="acct${open && a.name === selected ? ' sel' : ''}${a.disabled ? ' off' : ''}" data-i="${i}" draggable="${list.length > 1 && !state.autoOrder}" title="${state.autoOrder ? 'The top account is used first' : 'Drag to change the order: the top account is used first'}">
         <div class="acct-top"><span class="sdot ${h.cls}${a.live?.active ? ' active' : ''}" title="${h.text}"></span><span class="nm" title="${esc(a.name)}">${esc(a.name)}</span></div>
-        <div class="qrow"><span>5h</span>${bar(q.h5)}<span class="pct">${q.h5 == null ? '—' : pct(q.h5) + '%'}</span></div>
-        <div class="qrow"><span>Week</span>${bar(q.d7)}<span class="pct">${q.d7 == null ? '—' : pct(q.d7) + '%'}</span></div>
+        <div class="qrow"><span>5h</span>${bar(q.h5)}<span class="pct">${q.h5 == null ? '—' : pct(q.h5) + '%'}</span>${resetCell(q.h5Reset)}</div>
+        <div class="qrow"><span>Week</span>${bar(q.d7)}<span class="pct">${q.d7 == null ? '—' : pct(q.d7) + '%'}</span>${resetCell(q.d7Reset)}</div>
         <div class="meta">${tags || '&nbsp;'}</div>
       </button>`;
     }).join('') : `<div class="empty">No accounts yet.<br><br><button class="primary" onclick="openDrawer()">Add account</button></div>`;
   }
   renderDetail();
 }
+$('#autoOrder').onchange = async e => {
+  const on = e.target.checked;
+  e.target.disabled = true;
+  try { await api('/api/accounts/auto-order', { on }); toast(on ? 'Accounts are ordered automatically' : 'Your own order is back'); }
+  catch (err) { toast(err.message); }
+  e.target.disabled = false;
+  lastListKey = lastDetailKey = '';
+  loadOverview();
+};
 // Order = priority: the card at the top is used first. Drag a card to move it; the new order is saved for all.
 let dragFrom = null;
 function saveOrder(list) {
@@ -1183,14 +1232,17 @@ function renderOverview() {
   const withQ = usable.filter(a => a.quota);
   const avg = k => { const v = withQ.map(a => a.quota[k]).filter(x => x != null); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
   const reqs = all.reduce((n, a) => n + (a.live?.requests || 0), 0);
-  const cur = state.current;
-  const key = JSON.stringify([all.map(a => [a.name, a.disabled, a.cordoned, a.quota, a.live?.status, a.live?.requests]), cur, state.up, state.sessions, state.serving, Math.floor(Date.now() / 60000)]);
+  const halted = new Set((state.stopped || []).map(x => x.provider));
+  const using = (state.currents || []).filter(n => !halted.has(all.find(a => a.name === n)?.provider)), cur = using.length > 1 ? `${using.length} accounts` : using[0];
+  const key = JSON.stringify([all.map(a => [a.name, a.disabled, a.cordoned, a.quota, a.live?.status, a.live?.requests]), cur, state.up, state.sessions, state.serving, state.stopped, Math.floor(Date.now() / 60000)]);
   if (key === lastOverviewKey) return;
   lastOverviewKey = key;
   const qa = (label, v) => `<div class="qbig"><div class="lbl"><span>${label}</span><span>${v == null ? '—' : pct(v) + '% used'}</span></div>${bar(v)}</div>`;
-  $('#overviewBox').innerHTML = `
+  // Set by the user in Settings: say so where they look first, with when it ends.
+  const stopped = (state.stopped || []).map(s => `<div class="callout warn stopped"><b>${s.provider === 'codex' ? 'Codex' : 'Claude'} requests are stopped.</b> Out of quota: ${s.accounts.map(esc).join(', ')}.${s.until ? ` Quota ${fmtIn(s.until)}.` : ''}</div>`).join('');
+  $('#overviewBox').innerHTML = `${stopped}
     <div class="tiles">
-      <div class="tile"><b class="sm" title="${esc(cur || '')}">${cur ? esc(cur) : '—'}</b><span>in use</span></div>
+      <div class="tile"><b class="sm" title="${esc(using.join('\n'))}">${cur ? esc(cur) : '—'}</b><span>in use</span></div>
       <div class="tile"><b>${ready.length}<span style="font-size:13px;color:var(--muted)">/${all.length}</span></b><span>ready</span></div>
       <div class="tile"><b>${state.sessions?.active ?? '—'}</b><span>active sessions</span></div>
       <div class="tile"><b>${state.up ? fmtNum(reqs) : '—'}</b><span>requests</span></div>
@@ -1272,21 +1324,22 @@ $('#overviewBox').addEventListener('click', e => {
   selected = c.dataset.pick; localStorage.setItem('ap.selected', selected); openDetail();
 });
 
-// Only the account in use now: its models and its own quota.
+// The accounts in use now, one per provider: their models and their own quota.
 function servingHtml() {
-  const a = state.accounts.find(x => x.name === state.current);
-  let body;
-  if (!state.up) body = '<div class="sempty">The proxy is off.</div>';
-  else if (!a) body = '<div class="sempty">No account in use yet.</div>';
-  else {
+  // A stopped provider serves nothing; the notice above says so.
+  const halted = new Set((state.stopped || []).map(x => x.provider));
+  const using = (state.currents || []).map(n => state.accounts.find(x => x.name === n)).filter(a => a && !halted.has(a.provider));
+  const one = a => {
     const q = a.quota || {};
     const at = Math.max(0, ...(state.serving || []).flatMap(r => r.accounts).filter(x => x.name === a.name).map(x => x.at || 0));
     const qb = (label, v, reset) => `<div class="qbig"><div class="lbl"><span>${label}</span><span>${v == null ? '—' : pct(v) + '%'}${reset ? ' · ' + fmtIn(reset) : ''}</span></div>${bar(v)}</div>`;
     const models = (a.live?.recentModels || []).map(m => `<span class="mchip">${esc(m)}</span>`).join('');
-    body = `<div class="cur-top"><button class="cur-name" data-pick="${esc(a.name)}" title="${esc(a.name)}">${esc(a.name)}</button>${models}<small>${at ? fmtAgo(at) : ''}</small></div>
-      ${qb('5-hour session', q.h5, q.h5Reset)}${qb('Week', q.d7, q.d7Reset)}`;
-  }
-  return `<div class="sect servingnow"><h4>Serving now</h4>${body}</div>`;
+    const label = using.length > 1 ? ` · ${a.provider === 'codex' ? 'Codex' : 'Claude'}` : '';
+    return `<div class="sect servingnow"><h4>Serving now${label}</h4><div class="cur-top"><button class="cur-name" data-pick="${esc(a.name)}" title="${esc(a.name)}">${esc(a.name)}</button>${models}<small>${at ? fmtAgo(at) : ''}</small></div>
+      ${qb('5-hour session', q.h5, q.h5Reset)}${qb('Week', q.d7, q.d7Reset)}</div>`;
+  };
+  if (state.up && using.length) return using.map(one).join('');
+  return `<div class="sect servingnow"><h4>Serving now</h4><div class="sempty">${state.up ? halted.size ? 'Stopped.' : 'No account in use yet.' : 'The proxy is off.'}</div></div>`;
 }
 
 let detailTab = 'quota';
@@ -1294,7 +1347,7 @@ function renderDetail() {
   const a = selAcct();
   if (!$('#detailModal').classList.contains('on')) return;
   if (!a) { closeDetail(); return; }
-  const key = JSON.stringify([a, state.up, state.settings?.threshold, detailTab]);
+  const key = JSON.stringify([a, state.up, state.settings?.threshold, state.autoOrder, detailTab]);
   if (key === lastDetailKey || $('#detail').contains(document.activeElement) && document.activeElement.matches('input')) return;
   lastDetailKey = key;
   const h = health(a), q = a.quota || {}, L = a.live, up = state.up;
@@ -1331,8 +1384,8 @@ function renderDetail() {
         ${row('Enabled', 'The account takes part in rotation', `<label class="switch"><input type="checkbox" data-d="enabled" ${a.disabled ? '' : 'checked'}><span></span></label>`)}
         ${row('Cordon', 'No new conversations; the ones already on it stay', `<label class="switch"><input type="checkbox" data-d="cordon" ${a.cordoned ? 'checked' : ''}><span></span></label>`)}
         ${(() => { const i = state.accounts.findIndex(x => x.name === a.name), n = state.accounts.length;
-          return row('Order', `${i + 1} of ${n} · the top of the list is used first. You can also drag cards in the list.`,
-            `<div class="btns"><button data-a="move-up" ${i <= 0 ? 'disabled' : ''}>↑ Up</button><button data-a="move-down" ${i >= n - 1 ? 'disabled' : ''}>↓ Down</button></div>`); })()}
+          return row('Order', `${i + 1} of ${n} · ${state.autoOrder ? 'set automatically. Turn off Auto order in the list to change it.' : 'the top of the list is used first. You can also drag cards in the list.'}`,
+            `<div class="btns"><button data-a="move-up" ${i <= 0 || state.autoOrder ? 'disabled' : ''}>↑ Up</button><button data-a="move-down" ${i >= n - 1 || state.autoOrder ? 'disabled' : ''}>↓ Down</button></div>`); })()}
       </div>
       <div class="sect"><h4>Limits &amp; network</h4>
         ${row('End date', ends ? `Stops being used on ${esc(ends)}` : 'Not set: the account has no end date',
@@ -1536,11 +1589,23 @@ function syncSettingsUI() {
   $('#distScoring').hidden = $('#dist').value !== 'adaptive';
   const pOn = $('#probeOn').checked;
   $('#probe').disabled = !pOn; $('#probe').closest('.unit').classList.toggle('off', !pOn);
+  $('#stopList').hidden = $('#stopMode').value === 'off'; stopHint();
   const m = $('#warmMode').value;
   $('#warmGrp').hidden = m !== 'interval';
   $('#warmTimeGrp').hidden = $('#warmTz').hidden = !(m === 'reset' || m === 'rolling');
 }
-['#dist', '#probeOn', '#warmMode'].forEach(id => $(id).addEventListener('change', syncSettingsUI));
+// Accounts to stop on, by id: names change.
+const stopPicked = () => [...$$('#stopList input:checked')].map(i => i.value).sort();
+function renderStopList(ids) {
+  $('#stopList').innerHTML = (state?.accounts || []).filter(a => a.id).map(a => `<label class="pick${a.disabled ? ' off' : ''}" title="${esc(a.name)}">
+    <input type="checkbox" value="${esc(a.id)}" ${ids.includes(a.id) ? 'checked' : ''}><span class="nm">${esc(a.name)}</span>${a.provider === 'codex' ? '<span class="tag">Codex</span>' : ''}${a.tier ? `<span class="tag">${esc(a.tier)}</span>` : ''}</label>`).join('') || '<div class="rempty">No accounts yet</div>';
+}
+function stopHint() {
+  const n = stopPicked().length;
+  $('#stopHint').textContent = $('#stopMode').value === 'off' ? '' : n ? `${n} chosen` : 'Choose accounts below';
+}
+$('#stopList').onchange = stopHint;
+['#dist', '#probeOn', '#warmMode', '#stopMode'].forEach(id => $(id).addEventListener('change', syncSettingsUI));
 function readSettingsForm() {
   return {
     threshold: $('#thr').value.trim(),
@@ -1549,6 +1614,7 @@ function readSettingsForm() {
     probe: $('#probeOn').checked ? ($('#probe').value.trim() || '300') : '0',
     warmMode: $('#warmMode').value, warm: $('#warm').value.trim(),
     warmTime: $('#warmTime').value.trim(), warmTz: $('#warmTz').value.trim() || TZ,
+    stopMode: $('#stopMode').value, stopAccounts: $('#stopMode').value === 'off' ? [] : stopPicked(),
   };
 }
 function openSettings() {
@@ -1558,6 +1624,8 @@ function openSettings() {
   $('#distScoring').value = st.scoring || 'burndown';
   $('#expiry').checked = !!st.expiry;
   $('#probeOn').checked = st.probe > 0; $('#probe').value = st.probe > 0 ? st.probe : 300;
+  $('#stopMode').value = st.stop?.mode || 'off';
+  renderStopList(st.stop?.accounts || []);
   const sch = st.warmupSchedule;
   $('#warmMode').value = sch ? sch.mode || 'reset' : st.warmup > 0 ? 'interval' : 'off';
   $('#warm').value = st.warmup > 0 ? st.warmup : '';
@@ -1696,13 +1764,42 @@ if (desk) {
   };
 }
 
-let rulesData = null;
+// Rules: Markdown files, edited here as a list and stored with Save.
+let rulesData = null, ruleFiles = [];
+const rulesKey = list => JSON.stringify(list.map(f => [f.name, f.text]));
+const fmtSize = t => { const n = new Blob([t]).size; return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`; };
 async function loadRules() {
-  const t = $('#rulesText');
-  rulesData = null; t.disabled = true;
+  rulesData = null; ruleFiles = []; renderRules();
   try { rulesData = await api('/api/rules'); } catch (e) { return toast(`Could not load the rules: ${e.message}`); }
-  t.value = rulesData.text; t.disabled = rulesData.readOnly;
+  ruleFiles = rulesData.files.slice();
+  renderRules();
 }
+function renderRules() {
+  $('#rulesAdd').disabled = !rulesData || rulesData.readOnly;
+  $('#rulesAdd').title = rulesData?.readOnly ? 'Rules are disabled in demo mode' : '';
+  $('#rulesList').innerHTML = ruleFiles.map((f, i) => `<div class="rfile"><button class="nm" data-rview="${i}" title="View ${esc(f.name)}">${esc(f.name)}</button><small>${fmtSize(f.text)}</small>
+    <button class="ghost iconbtn" data-rdrop="${i}" title="Remove" aria-label="Remove ${esc(f.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join('')
+    || '<div class="rempty">No rule files yet</div>';
+}
+$('#rulesAdd').onclick = () => $('#rulesFiles').click();
+$('#rulesFiles').onchange = async e => {
+  const picked = [...e.target.files];
+  e.target.value = '';   // so the same file can be picked again
+  const skipped = [];
+  for (const f of picked) {
+    const text = f.size > rulesData.maxBytes ? null : await f.text().catch(() => null);
+    if (text == null || !text.trim() || text.includes('\0')) { skipped.push(f.name); continue; }
+    const at = ruleFiles.findIndex(x => x.name === f.name), entry = { name: f.name, text };
+    if (at < 0) ruleFiles.push(entry); else ruleFiles[at] = entry;
+  }
+  renderRules();
+  if (skipped.length) toast(`Not added (empty, not text, or over ${rulesData.maxBytes / 1024} KB): ${skipped.join(', ')}`);
+};
+$('#rulesList').onclick = e => {
+  const v = e.target.closest('[data-rview]'), d = e.target.closest('[data-rdrop]');
+  if (v) { const f = ruleFiles[+v.dataset.rview]; uiConfirm({ title: f.name, code: f.text, cancel: 'Close' }); }
+  if (d) { ruleFiles.splice(+d.dataset.rdrop, 1); renderRules(); }
+};
 function settingsTab(t) {
   $$('#settingsTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   $$('#settingsModal .spanel').forEach(p => p.hidden = p.dataset.panel !== t);
@@ -1724,11 +1821,17 @@ $('#btnSettings').onclick = () => {
 $('#btnSaveSettings').onclick = async () => {
   let cmds;
   try { cmds = await settingsCommands(); } catch (e) { return toast(e.message); }
-  const rules = $('#rulesText').value.trim(), rulesChanged = !!rulesData && !rulesData.readOnly && rules !== rulesData.text;
-  if (!cmds.length && !rulesChanged) { closeSettings(); return toast('No changes'); }
+  const rulesChanged = !!rulesData && !rulesData.readOnly && rulesKey(ruleFiles) !== rulesKey(rulesData.files);
+  const form = readSettingsForm(), stopChanged = form.stopMode !== settingsOrig.stopMode || form.stopAccounts.join() !== settingsOrig.stopAccounts.join();
+  if (stopChanged && form.stopMode !== 'off' && !form.stopAccounts.length) return toast('Choose the accounts to stop on');
+  if (!cmds.length && !rulesChanged && !stopChanged) { closeSettings(); return toast('No changes'); }
   const btn = $('#btnSaveSettings'); btn.disabled = true; btn.textContent = 'Saving…';
   if (rulesChanged) {
-    try { rulesData = await api('/api/rules', { text: rules }); }
+    try { rulesData = await api('/api/rules', { files: ruleFiles }); ruleFiles = rulesData.files.slice(); renderRules(); }
+    catch (e) { btn.disabled = false; btn.textContent = 'Save'; return toast(e.message); }
+  }
+  if (stopChanged) {
+    try { await api('/api/stop-rule', { mode: form.stopMode, accounts: form.stopAccounts }); }
     catch (e) { btn.disabled = false; btn.textContent = 'Save'; return toast(e.message); }
   }
   termClear();
@@ -1941,6 +2044,13 @@ $('#rmDevAdd').onclick = async () => {
   loadRemote();
 };
 $('#rmDevName').addEventListener('keydown', e => { if (e.key === 'Enter') $('#rmDevAdd').click(); });
+
+$('#btnAwake').onclick = async () => {
+  const on = !state?.awake?.wanted;
+  try { await api('/api/awake', { on }); } catch (e) { return toast(e.message); }
+  await loadOverview();
+  toast(!on ? 'The computer may sleep again' : state.awake.active ? 'The computer stays awake while the proxy runs' : 'The computer will stay awake once the proxy runs');
+};
 
 // ── proxy ──
 $('#btnProxy').onclick = async () => {

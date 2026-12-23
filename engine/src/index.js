@@ -482,6 +482,7 @@ async function serverCommand() {
     process.exit(1);
   }
   const accountManager = new AccountManager(accounts, threshold, { routes: config.routes, ramp: config.stormRamp, distributeSessions: config.distributeSessions, expiryRouting: config.expiryRouting, sessionAdvice: config.sessionAdvice, preferSoonestWeeklyReset: config.preferSoonestWeeklyReset, switchOnSessionReset: config.switchOnSessionReset, advisorEligibility: config.advisorEligibility, adaptive, listener: localListener(config) });
+  accountManager.stopWhenOut = config.stopWhenOut;   // Agent Pool: stop-guard.js
   // The managed oxinfer instance behind `localAI` (local-ai.js). Configured
   // now, started once the port is open (autoStart) or by the first request
   // that needs it.
@@ -763,6 +764,7 @@ async function serverCommand() {
     // Pick up expiry-routing edits the same way, so the knob hot-applies.
     config.expiryRouting = diskConfig.expiryRouting;
     accountManager.setExpiryRouting(config.expiryRouting);
+    config.stopWhenOut = accountManager.stopWhenOut = diskConfig.stopWhenOut;
     config.preferSoonestWeeklyReset = diskConfig.preferSoonestWeeklyReset;
     accountManager.setPreferSoonestWeeklyReset(config.preferSoonestWeeklyReset);
     config.switchOnSessionReset = diskConfig.switchOnSessionReset;

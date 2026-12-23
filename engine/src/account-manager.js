@@ -23,6 +23,7 @@ import { parseEndsAt } from './ends-at.js';
 import { isRefused } from './account-refusal.js';
 import { knownRefreshTokenExpiry, setRefreshTokenExpiry, withFamilyExpiry, expiryAfterReplacement, loginCommandFor } from './refresh-token-expiry.js';
 import { isLongLived } from './long-lived.js';
+import { stopVerdict } from './stop-guard.js';
 import { parseRoutingUrl, describeRouting, routingToUrl, isRoutingFailure } from './account-routing.js';
 import { isSelfProxy } from './upstream-proxy.js';
 import { stripsAdvisorTool } from './tool-sanitize.js';
@@ -8698,7 +8699,11 @@ export class AccountManager {
     /** @type {Record<string, number|null>} */
     const currentIndexes = {};
     const defaultTargets = {};
+    // Agent Pool: per provider, why the pool is stopped (stop-guard.js), or null.
+    /** @type {Record<string, ReturnType<typeof stopVerdict>>} */
+    const stopped = {};
     for (const provider of new Set(this.accounts.map(a => providerOf(a)))) {
+      stopped[provider] = stopVerdict(this, provider);
       const index = this._currentIndexForProvider(provider);
       currentAccounts[provider] = index == null ? null : this.accounts[index]?.name ?? null;
       currentIndexes[provider] = index ?? null;
@@ -8709,6 +8714,7 @@ export class AccountManager {
       currentAccounts,
       currentIndexes,
       defaultTargets,
+      stopped,
       // Where a request no route claims lands right now — the same derivation
       // as each route's `target`, so a status reader need not assume "the
       // current account" when that account is blocked or outranked.

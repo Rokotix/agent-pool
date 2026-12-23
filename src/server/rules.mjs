@@ -1,7 +1,9 @@
 // Global rules: one set of instructions for every agent that goes through the pool.
 //
-// The text is kept in data/rules.json. The proxy reads that file (engine/src/pool-rules.js) and adds
-// the rules to every request, so they hold for any agent on any machine using the pool, at once.
+// The rules are Markdown files the user picks. Their contents are copied into data/rules.json as
+// { files: [{ name, text }], text }, where `text` is all of them joined. The proxy reads `text`
+// (engine/src/pool-rules.js) and adds it to every request, so the rules hold for any agent on any
+// machine using the pool, at once. Up to 0.2.1 there was only `text`; it shows as one file, rules.md.
 //
 // Versions up to 0.1.3 wrote the rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md instead. Saving
 // removes that block, so agents do not get the rules twice; the rest of those files is left alone.
@@ -17,7 +19,28 @@ const OLD_FILES = {
 };
 const MAX_RULES = 64 * 1024;
 
-const normalize = t => String(t ?? '').replace(/\r\n/g, '\n').trim();
+const MAX_FILES = 50;
+
+const normalize = t => String(t ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+const cleanName = n => String(n ?? '').split(/[\\/]/).pop().replace(/[\x00-\x1f"<>]/g, '').trim().slice(0, 120);
+
+// One file goes in as it is; several are each marked with their name, so their headings do not run together.
+const joinFiles = files => files.length === 1 ? files[0].text
+  : files.map(f => `<file name="${f.name}">\n${f.text}\n</file>`).join('\n\n');
+
+function checkFiles(input) {
+  if (!Array.isArray(input)) throw new Error('No rule files given.');
+  if (input.length > MAX_FILES) throw new Error(`Too many rule files (${MAX_FILES} at most).`);
+  const byName = new Map();   // the same name again replaces the earlier file
+  for (const f of input) {
+    const name = cleanName(f?.name), text = normalize(f?.text);
+    if (!name) throw new Error('A rule file has no name.');
+    if (text.includes('\0')) throw new Error(`${name} is not a text file.`);
+    if (!text) throw new Error(`${name} is empty.`);
+    byName.set(name, { name, text });
+  }
+  return [...byName.values()];
+}
 
 async function atomicWrite(p, text, mode = 0o600) {
   const tmp = `${p}.agent-pool-${process.pid}.tmp`;
@@ -44,18 +67,22 @@ export function createRules({ dataDir, readOnly = false }) {
   }
 
   async function get() {
-    try { const j = JSON.parse(await readFile(store, 'utf8')); return { text: normalize(j.text), updatedAt: j.updatedAt ?? null, readOnly }; }
-    catch { return { text: '', updatedAt: null, readOnly }; }
+    try {
+      const j = JSON.parse(await readFile(store, 'utf8')), text = normalize(j.text);
+      const files = Array.isArray(j.files) ? j.files : text ? [{ name: 'rules.md', text }] : [];
+      return { files, maxBytes: MAX_RULES, updatedAt: j.updatedAt ?? null, readOnly };
+    } catch { return { files: [], maxBytes: MAX_RULES, updatedAt: null, readOnly }; }
   }
 
   return {
     get,
-    async save({ text }) {
+    async save({ files: input }) {
       if (readOnly) throw new Error('Rules are disabled in demo mode.');
-      const body = normalize(text);
-      if (body.length > MAX_RULES) throw new Error('Rules are too long (64 KB at most).');
+      const files = checkFiles(input), body = files.length ? joinFiles(files) : '';
+      const size = Buffer.byteLength(body);
+      if (size > MAX_RULES) throw new Error(`The rule files are ${Math.ceil(size / 1024)} KB together; ${MAX_RULES / 1024} KB at most, since they go with every request.`);
       await mkdir(dataDir, { recursive: true });
-      await atomicWrite(store, JSON.stringify({ text: body, updatedAt: new Date().toISOString() }, null, 2) + '\n');
+      await atomicWrite(store, JSON.stringify({ files, text: body, updatedAt: new Date().toISOString() }, null, 2) + '\n');
       await removeOldBlocks();
       return get();
     },

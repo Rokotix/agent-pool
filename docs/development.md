@@ -20,7 +20,7 @@ file is created.
 
 | Path | What it is |
 |---|---|
-| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`) |
+| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`), automatic account order (`auto-order.mjs`), keep awake (`awake.mjs`) |
 | `src/ui/` | The single-page UI (`index.html`) |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
@@ -127,12 +127,31 @@ installs the Claude Code extension when it is missing and sets `claudeCode.envir
 survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
 `data/ide-backups/`; **Disconnect** restores them. Reload the IDE window afterwards.
 
+## Automatic order
+
+Accounts → **Auto order** sorts the accounts every minute so that quota about to expire unused goes first
+(scoring in `src/server/auto-order.mjs`). It works by writing each account's `priority`. The priorities
+from before are kept in `data/app-settings.json` and put back when it is turned off.
+
+## Stop when out of quota
+
+Settings → Rotation → **Stop when out of quota** makes the proxy answer 429 once the chosen accounts are
+out, instead of rotating on (`engine/src/stop-guard.js`, `stopWhenOut` in the config). Claude and Codex
+requests are checked separately. Serving resumes when the quota resets.
+
+## Keep awake
+
+The cup button in the header keeps the computer from sleeping while the proxy started by the app runs. The
+screen may turn off, and closing a laptop's lid still puts it to sleep. The desktop app uses Electron's
+`powerSaveBlocker`; from source it is `caffeinate` on macOS and `systemd-inhibit` on Linux.
+
 ## Global rules
 
-Settings → Rotation → Rules holds instructions for every agent that goes through the pool: Claude Code, Codex, IDE
+Settings → Rotation → Rules holds Markdown files with instructions for every agent that goes through the pool: Claude Code, Codex, IDE
 extensions and your remote devices alike. The proxy adds them to each model request, so a change applies
 from the next request on, including in running sessions. Nothing is written to the agents' own files, and
-agents that do not use the pool are not affected. The text is kept in `data/rules.json`.
+agents that do not use the pool are not affected. The files' contents are copied into
+`data/rules.json`, so add a file again after editing it. All files together may be 64 KB.
 
 Versions up to 0.1.3 wrote the rules into a marked block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`.
 Applying rules removes that block; the file is copied to `data/rules-backups/` first.

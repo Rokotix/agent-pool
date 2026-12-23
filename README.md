@@ -22,7 +22,10 @@ When an account runs low on quota, new requests move to the next one, so Claude 
 - **Quota at a glance**: 5-hour and weekly usage for every account, with live activity.
 - **One-click IDE setup**: VS Code, Cursor, Windsurf and other VS Code based editors.
 - **Model routes**: choose which accounts serve which models.
-- **Shared rules**: one set of instructions for every agent that uses the pool.
+- **Auto order**: quota that is about to reset unused goes first.
+- **Stop when out of quota**: stop on the accounts you choose instead of moving on to the next.
+- **Shared rules**: one set of Markdown files for every agent that uses the pool.
+- **Keep awake**: the computer does not go to sleep while the proxy runs.
 - **Remote access**: reach the pool from your other devices over your own Cloudflare Tunnel.
 
 ## Install

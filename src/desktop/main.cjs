@@ -4,7 +4,7 @@
 // app's own binary in Node mode (ELECTRON_RUN_AS_NODE), so the desktop build needs no separate Node.
 // Its data lives in the app's user-data folder instead of the repo's data/ folder.
 
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, screen, powerSaveBlocker } = require('electron');
 const { fork } = require('node:child_process');
 const { createServer } = require('node:net');
 const { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
@@ -18,6 +18,13 @@ const RESERVED = new Set([3456, 3466, 3467]); // the standalone teamclaude and A
 // AP_USER_DATA points a test run at a throwaway folder.
 if (process.env.AP_USER_DATA) app.setPath('userData', process.env.AP_USER_DATA);
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
+
+// Keep awake: asked for by the server (src/server/awake.mjs). The display may still sleep.
+let blocker = null;
+function keepAwake(on) {
+  if (on && blocker == null) blocker = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!on && blocker != null) { powerSaveBlocker.stop(blocker); blocker = null; }
+}
 
 let win = null, server = null, serverUrl = null, quitting = false;
 const userData = app.getPath('userData');
@@ -56,9 +63,13 @@ async function startServer() {
   let tail = '';
   server.stderr.on('data', d => { tail = (tail + d).slice(-2000); });
   return new Promise((resolve, reject) => {
-    server.on('message', m => { if (m?.type === 'ready') { serverUrl = m.url; resolve(m.url); } });
+    server.on('message', m => {
+      if (m?.type === 'ready') { serverUrl = m.url; resolve(m.url); }
+      else if (m?.type === 'awake') keepAwake(!!m.on);
+    });
     server.on('exit', code => {
       server = null;
+      keepAwake(false);
       if (!serverUrl) return reject(new Error(tail.trim() || `The server exited with code ${code}.`));
       if (!quitting) {
         dialog.showErrorBox('Agent Pool stopped', `The background server exited (code ${code}).\n\n${tail.trim()}\n\nLog: ${join(logDir, 'server.log')}`);
