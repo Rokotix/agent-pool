@@ -1,0 +1,93 @@
+/* The Settings page: rows of a form, rules, and the accounts to stop on. */
+
+.ctl {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.sfield {
+  display: grid;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(0, 1fr) 180px;
+}
+.sfield:first-child { padding-top: 0; }
+.sfield:last-child { border-bottom: 0; }
+.sfield b { display: block; font-weight: 500; }
+.sfield small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.sfield .ctl {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.sfield .ctl > select, .sfield .ctl > input, .sfield .ctl > .igrp { width: 100%; }
+.sfield .ctl .switch { margin: 2px 0; }
+.sfield .ctl.row {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.sfield .ctl.row > .igrp {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.sfield .ctl.row > .switch { flex: none; }
+#settingsModal .drawer-body { display: flex; flex-direction: column; }
+.spanel { flex: none; }
+.spanel[data-panel=rotation]:not([hidden]) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.srules {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+}
+.srules label { font-weight: 500; }
+.rfile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rfile .nm {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  font: 400 var(--text-note) var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rfile .nm:hover, .rfile .nm:focus-visible { color: var(--accent); }
+.rfile small { color: var(--muted); font: 400 var(--text-label) var(--mono); }
+.rfile .iconbtn { width: 26px; height: 26px; }
+.rfile .iconbtn svg { width: 14px; height: 14px; }
+.srules-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.srules-head button { height: 28px; padding: 0 12px; }
+#stopList {
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--line);
+  max-height: 180px;
+  overflow-y: auto;
+}
+#settingsModal .picker-list { height: max(196px, calc(100vh - 532px)); }

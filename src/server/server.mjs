@@ -32,6 +32,8 @@ import { CAN_ROUTE, createRoutes, installWrapper } from './routes.mjs';
 import { hookEntry, hookServer, setHooks } from './approvals.mjs';
 import { createOpenChats, openEntry } from './open-chats.mjs';
 import { createQuotaAlerts } from './quota-alerts.mjs';
+import { createUiFiles } from './ui-files.mjs';
+import { createPoolActions } from './pool-actions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
@@ -551,6 +553,7 @@ const telegram = createTelegram({
   setModel: (chat, value) => routes.setModel(chat.id, value),
   state: (chat, change) => routes.state(chat.id, change),
   folder: chat => chats.source(chat.id)?.cwd || null,
+  pool: () => poolActions,
   sendToAgent, cancelRun(id) {
     if (!id) return false;
     if (runner.cancel(id)) return true;
@@ -734,18 +737,18 @@ async function applyAutoOrder() {
   const next = autoOrder(list, { threshold: settingsView(cfg).threshold / 100 });
   if (next.every((a, i) => a === list[i] && a.priority === i)) return;
   await remote.editConfig({ op: 'order', accounts: next.map(a => ({ index: a.index, name: a.name })) });
-  await remote.reloadProxy();
+  return remote.reloadProxy();
 }
 
 async function setAutoOrder(on) {
-  if (on === appSettings.autoOrder) return;
+  if (on === appSettings.autoOrder) return remote.reloadProxy();     // it may have refused the last time
   if (on) {
     await saveAppSettings({ autoOrder: true, manual: {} });
     return applyAutoOrder();
   }
   await remote.editConfig({ op: 'priorities', byId: appSettings.manual });
   await saveAppSettings({ autoOrder: false, manual: {} });
-  await remote.reloadProxy();
+  return remote.reloadProxy();
 }
 setInterval(() => orderly(applyAutoOrder).catch(e => console.error(`Auto order: ${e.message}`)), 60_000).unref();
 
@@ -791,6 +794,11 @@ async function overview() {
   };
 }
 
+const poolActions = createPoolActions({
+  remote, orderly, isAutoOrder: () => appSettings.autoOrder, setAutoOrder, saveAppSettings, awake, syncAwake,
+  checkArgs, runCapture, startProxy, stopProxy, overview,
+});
+
 // ── HTTP ────────────────────────────────────────────────────
 
 function send(res, code, body, type = 'application/json; charset=utf-8') {
@@ -829,57 +837,16 @@ function stream(res, target) {
   res.on('close', () => target.listeners.delete(res));
 }
 
+const serveUiFile = createUiFiles({ root: ROOT, token: TOKEN });
 const server = createServer(async (req, res) => {
   // DNS-rebinding guard: only our own host names.
   const host = String(req.headers.host || '');
   if (host !== `127.0.0.1:${UI_PORT}` && host !== `localhost:${UI_PORT}`) return send(res, 403, { error: 'bad host' });
-  const url = new URL(req.url, `http://${host}`);
-  const p = url.pathname;
-
+  const base = `http://${host}`;
+  if (!URL.canParse(req.url, base)) return send(res, 400, { error: 'This address cannot be read.' });
+  const url = new URL(req.url, base), p = url.pathname;
   try {
-    if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
-      const html = (await readFile(join(ROOT, 'src', 'ui', 'index.html'), 'utf8')).replace('__UI_TOKEN__', TOKEN);
-      return send(res, 200, html, 'text/html; charset=utf-8');
-    }
-    if (req.method === 'GET' && (p === '/favicon.svg' || p === '/favicon.ico')) {
-      const raw = await readFile(join(ROOT, 'assets', 'logo.svg'), 'utf8').catch(() => null);
-      if (!raw) return send(res, 404, { error: 'no logo' });
-      // The source logo is black; tint it so it shows on light and dark tab strips.
-      const svg = raw.replace(/fill:\s*#000000/g, 'fill: #c4643a').replace(/fill="#000000"/g, 'fill="#c4643a"');
-      res.writeHead(200, {
-        'content-type': 'image/svg+xml',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'no-cache',
-      });
-      return res.end(svg);
-    }
-    // Fonts of the Rokotix design system, from node_modules so the app works offline.
-    const FONTS = {
-      '/fonts/questrial-400.woff2': '@fontsource/questrial/files/questrial-latin-400-normal.woff2',
-      '/fonts/plex-sans-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2',
-      '/fonts/plex-sans-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2',
-      '/fonts/plex-sans-ext-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-400-normal.woff2',
-      '/fonts/plex-sans-ext-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-500-normal.woff2',
-      '/fonts/plex-mono-400.woff2': '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2',
-    };
-    if (req.method === 'GET' && FONTS[p]) {
-      const body = await readFile(join(ROOT, 'node_modules', FONTS[p])).catch(() => null);
-      if (!body) return send(res, 404, { error: 'run npm install' });
-      res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'max-age=86400', 'x-content-type-options': 'nosniff' });
-      return res.end(body);
-    }
-    if (req.method === 'GET' && p === '/logo.svg') {
-      const svg = await readFile(join(ROOT, 'assets', 'logo.svg')).catch(() => null);
-      if (!svg) return send(res, 404, { error: 'no logo' });
-      res.writeHead(200, {
-        'content-type': 'image/svg+xml',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'no-cache',
-      });
-      return res.end(svg);
-    }
+    if (await serveUiFile(req, res, p)) return;
     if (!p.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     if (!tokenOk(req, url)) return send(res, 401, { error: 'token' });
 
@@ -895,32 +862,24 @@ const server = createServer(async (req, res) => {
     // Account order from the list (drag and drop): top is used first.
     if (req.method === 'POST' && p === '/api/accounts/order') {
       const { accounts } = await readBody(req);
-      try {
-        await orderly(async () => {
-          if (appSettings.autoOrder) throw new Error('Auto order is on. Turn it off to set the order by hand.');
-          await remote.editConfig({ op: 'order', accounts });
-          await remote.reloadProxy();
-        });
-      } catch (e) { return send(res, 409, { error: e.message }); }
+      try { await poolActions.setOrder(accounts); } catch (e) { return send(res, 409, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/accounts/auto-order') {
       const { on } = await readBody(req);
-      try { await orderly(() => setAutoOrder(!!on)); } catch (e) { return send(res, 409, { error: e.message }); }
+      try { await poolActions.setAutoOrder(!!on); } catch (e) { return send(res, 409, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     // Stop serving when the chosen accounts are out of quota (engine/src/stop-guard.js).
     if (req.method === 'POST' && p === '/api/stop-rule') {
       const { mode, accounts } = await readBody(req);
-      try { await remote.editConfig({ op: 'stop', mode, accounts }); await remote.reloadProxy(); }
+      try { await poolActions.setStopRule({ mode, accounts }); }
       catch (e) { return send(res, 409, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/awake') {
       const { on } = await readBody(req);
-      if (on && !awake.supported) return send(res, 409, { error: 'Keeping the computer awake needs the desktop app on this system.' });
-      await saveAppSettings({ keepAwake: !!on });
-      syncAwake();
+      try { await poolActions.setAwake(!!on); } catch (e) { return send(res, e.unsupported ? 409 : 500, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/capture') {

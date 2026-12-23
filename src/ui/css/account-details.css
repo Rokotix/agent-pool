@@ -1,0 +1,91 @@
+/* The page of one account. */
+
+#detailModal .drawer-head { align-items: center; }
+.dhead2 .dtitle { flex: 1; min-width: 0; }
+.dhead2 h3 {
+  flex: none !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--text-title)/1.3 var(--title);
+}
+.dhead2 .sub {
+  color: var(--muted);
+  margin-top: 1px;
+  font: 400 var(--text-label) var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.dhead2 .tag {
+  padding: 2px 8px;
+  margin: 0;
+  font-size: var(--text-label);
+}
+.dpanel > .callout { margin: 0 0 12px; }
+.crow .val {
+  color: var(--muted);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--text-small) var(--mono);
+}
+.crow .btns {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.sect.danger-zone h4 { color: var(--bad); }
+
+/* One button per row, all the same width */
+.dpanel .crow > button {
+  width: 100px;
+  flex: none;
+  text-align: center;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: var(--line);
+}
+.stats div {
+  background: var(--bg);
+  border-radius: var(--corner);
+  padding: 10px 12px;
+}
+.stats b { display: block; font: 400 var(--text-large)/1.3 var(--mono); }
+.stats b.when { font-size: var(--text-field); }
+.stats span {
+  color: var(--muted);
+  font: 400 var(--text-label) var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.crow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.crow:last-child { border-bottom: 0; padding-bottom: 0; }
+.crow:first-of-type { padding-top: 0; }
+.crow .t { flex: 1; font-weight: 500; }
+.crow .t small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.sect.danger-zone { box-shadow: inset 2px 0 var(--bad); }
+#detail .sect { padding: 0; margin-bottom: 28px; }
+#detail .sect.danger-zone { box-shadow: none; }
+
+@media (max-width: 600px) {
+  .stats div { padding: 10px 8px; }
+  .stats span {
+    font-size: var(--text-tiny);
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+}

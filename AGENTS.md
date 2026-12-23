@@ -11,7 +11,7 @@ Commands:
 - vet: not installed, so keep its limits by hand
 
 Load target: one user, some thirty agents at once.
-Theme: the variables at the top of `src/ui/index.html`.
+Theme: the variables in `src/ui/css/theme.css`.
 Approved spending: none.
 Layout and internals: `docs/development.md`.
 

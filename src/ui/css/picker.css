@@ -1,0 +1,73 @@
+/* A searchable list with checkboxes. */
+
+.picker {
+  overflow: hidden;
+  border-radius: var(--corner);
+  border: 0;
+  background: var(--bg);
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.picker-head input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+}
+.picker-head .ghost { padding: 4px 8px; font-size: var(--text-small); }
+.picker-count {
+  color: var(--muted);
+  font-size: var(--text-small);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+.picker-list {
+  height: 196px;
+  align-content: start;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 8px;
+  padding: 4px 6px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  cursor: pointer;
+  min-width: 0;
+  font-size: var(--text-note);
+  border-radius: var(--corner);
+  text-transform: none;
+}
+.pick:hover { background: var(--hover); }
+.pick input {
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.pick .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick .tag { margin: 0; flex: none; }
+.pick.off .nm { color: var(--muted); }
+.picker-empty {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--text-note);
+  padding: 10px 4px;
+}
+.picker input { background: var(--panel); }
+
+@media (max-width: 600px) {
+  .picker-list { grid-template-columns: minmax(0, 1fr); }
+}
