@@ -12,12 +12,14 @@ const WIN = process.platform === 'win32';
 
 export function findClaude() {
   const home = homedir(), bin = WIN ? 'claude.exe' : 'claude';
-  const dirs = [...(process.env.PATH || '').split(delimiter), join(home, '.local', 'bin'), join(home, '.claude', 'local'), ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])];
+  const dirs = [...(process.env.PATH || '').split(delimiter), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
+    ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])];
   for (const d of dirs) if (d && existsSync(join(d, bin))) return join(d, bin);
   // The IDE extension brings its own.
   for (const e of ['.vscode', '.cursor', '.windsurf', '.vscode-insiders', '.vscode-oss', '.antigravity']) {
     const root = join(home, e, 'extensions');
-    let names = []; try { names = readdirSync(root).filter(n => n.startsWith('anthropic.claude-code-')); } catch { continue; }
+    let names = [];
+    try { names = readdirSync(root).filter(n => n.startsWith('anthropic.claude-code-')); } catch { continue; }
     for (const n of names.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
       const f = join(root, n, 'resources', 'native-binary', bin);
       if (existsSync(f)) return f;
@@ -27,11 +29,30 @@ export function findClaude() {
 }
 
 // Not ours to pass on: this app may itself have been started from an agent's terminal.
+const NOT_OURS = /^(ELECTRON_RUN_AS_NODE|CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION_ID))$/;
 function cleanEnv() {
   const env = { ...process.env };
-  for (const k of Object.keys(env)) if (k === 'ELECTRON_RUN_AS_NODE' || k === 'CLAUDECODE' || /^CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION_ID)$/.test(k)) delete env[k];
+  for (const k of Object.keys(env)) if (NOT_OURS.test(k)) delete env[k];
   return env;
 }
+
+function argsFor({ session, images, model, effort, mode }, settings, accountSwitch) {
+  return ['-p', '--resume', session, '--output-format', 'stream-json', '--verbose', '--permission-mode', mode || 'default',
+    ...(model ? ['--model', model] : []),
+    ...(effort ? ['--effort', effort] : []),
+    ...(images.length ? ['--input-format', 'stream-json'] : []),
+    ...(accountSwitch ? ['--allow-account-switch'] : []),
+    '--settings', settings];
+}
+
+function inputFor(text, images) {
+  if (!images.length) return text;
+  const content = images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } }));
+  if (text) content.push({ type: 'text', text });
+  return JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n';
+}
+
+const reasonOf = result => (typeof result?.result === 'string' && result.result) || result?.errors?.join('\n');
 
 /** @param settings () => what --settings gets: the pool's address, and the hook when it is not installed. */
 export function createRunner({ settings }) {
@@ -41,41 +62,54 @@ export function createRunner({ settings }) {
     const bin = findClaude();
     if (!bin) throw new Error('Claude Code is not installed on this computer.');
     if (!cwd || !existsSync(cwd)) throw new Error('The folder of that chat is gone.');
-    const args = ['-p', '--resume', session, '--output-format', 'stream-json', '--verbose', '--permission-mode', mode || 'default',
-      ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), ...(images.length ? ['--input-format', 'stream-json'] : []), ...(accountSwitch ? ['--allow-account-switch'] : [])];
-    args.push('--settings', settings());
+    const args = argsFor({ session, images, model, effort, mode }, settings(), accountSwitch);
     const child = spawn(bin, args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let buf = '', err = '', result = null, cancelled = false, ended = false;
-    const job = { cancel() { cancelled = true; child.kill('SIGINT'); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); } };
-    running.set(session, job);
+    running.set(session, {
+      cancel() {
+        cancelled = true;
+        child.kill('SIGINT');
+        setTimeout(() => child.kill('SIGKILL'), 5000).unref();
+      },
+    });
     const line = l => {
-      let e; try { e = JSON.parse(l); } catch { return; }
+      let e;
+      try { e = JSON.parse(l); } catch { return; }
       if (e.type === 'result') result = e;
     };
-    child.stdout.setEncoding('utf8').on('data', d => { buf += d; const ls = buf.split('\n'); buf = ls.pop(); ls.forEach(line); });
+    child.stdout.setEncoding('utf8').on('data', d => {
+      const lines = (buf + d).split('\n');
+      buf = lines.pop();
+      lines.forEach(line);
+    });
     child.stderr.setEncoding('utf8').on('data', d => { err = (err + d).slice(-2000); });
     const end = (code, message) => {
-      if (ended) return; ended = true;
+      if (ended) return;
+      ended = true;
       if (buf) line(buf);
       running.delete(session);
-      const failed = code !== 0 || result?.is_error;
-      const why = message || (typeof result?.result === 'string' && result.result) || result?.errors?.join('\n') || err.trim() || `claude exited (${code})`;
+      const failed = (code !== 0 || result?.is_error) && !cancelled;
+      const why = message || reasonOf(result) || err.trim() || `claude exited (${code})`;
       // The pool changes accounts by design, so this check has nothing to protect here.
-      if (failed && !cancelled && !accountSwitch && /This session was started with/i.test(why + err)) return void run({ session, cwd, text, images, model, effort, mode, onEnd }, true);
-      onEnd?.({ cancelled, error: failed && !cancelled ? why.slice(0, 600) : null });
+      if (failed && !accountSwitch && /This session was started with/i.test(why + err)) {
+        return void run({ session, cwd, text, images, model, effort, mode, onEnd }, true);
+      }
+      onEnd?.({ cancelled, error: failed ? why.slice(0, 600) : null });
     };
     child.on('error', e => end(-1, e.message));
     child.on('close', code => end(code));
     child.stdin.on('error', () => {});
     // Not an argument: other users could read it in the process list.
-    child.stdin.end(!images.length ? text : JSON.stringify({ type: 'user', message: { role: 'user', content: [
-      ...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), ...(text ? [{ type: 'text', text }] : []),
-    ] } }) + '\n');
+    child.stdin.end(inputFor(text, images));
   }
 
   return {
     run, busy: id => running.has(id),
-    cancel(id) { const j = running.get(id); j?.cancel(); return !!j; },
+    cancel(id) {
+      const job = running.get(id);
+      job?.cancel();
+      return !!job;
+    },
     close() { for (const j of running.values()) j.cancel(); },
   };
 }
