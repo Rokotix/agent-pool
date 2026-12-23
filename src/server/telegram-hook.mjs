@@ -58,6 +58,7 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     if (DEMO || !HAS_PROGRAM) return;
     const on = telegram.options.control;
     if (on) reaches = await putInPlace();
+    else problem = null;           // nothing is in anybody's way while the option is off
     wrapTaken = await ide.wrap(on && reaches ? WRAPPER : null, WRAPPER);
   }
 
@@ -99,6 +100,12 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     reachesEditors: () => reaches,
     /** Why it does not, when the program for editors was there but would not run. Null while nothing is wrong. */
     editorProblem: () => problem,
+    /**
+     * Whether turning the option on will write claudeCode.claudeProcessWrapper into the editors' settings. That is
+     * what has to be disclosed before the user agrees, so it asks whether the program is here, not whether a trial
+     * run has proved it: the trial only happens afterwards.
+     */
+    setsEditors: () => !DEMO && HAS_PROGRAM,
     wrapTaken: () => wrapTaken,
     close() { hook?.close(); },
   };

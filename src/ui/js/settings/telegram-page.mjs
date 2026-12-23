@@ -99,7 +99,9 @@ const ASK = {
     title: 'Send messages to agents?',
     message: () => 'What you write in Telegram is run by Claude Code on this computer, in the chat you picked. What your own '
       + 'rules do not already allow is asked for in Telegram first. Agent Pool adds hooks to ~/.claude/settings.json'
-      + (telegram.reachesEditors ? IN_EDITOR : NOT_IN_EDITOR)
+      // What is disclosed is what Agent Pool will do: on Windows whether it works is only known from the trial
+      // run afterwards, and saying nothing of the editors until then would hide the change to their settings.
+      + (telegram.setsEditors ? IN_EDITOR : NOT_IN_EDITOR)
       + 'Whoever controls your Telegram account can do the same.',
     ok: 'Turn on',
   },
