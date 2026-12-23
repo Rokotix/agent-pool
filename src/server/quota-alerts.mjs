@@ -26,16 +26,16 @@ export function createQuotaAlerts() {
         if (now === 'ok' && was === 'near' && v != null && v >= BACK) now = 'near';
         next.set(key, now);
         if (!was || was === now) continue;
-        if (now === 'out') lines.push(`🔴 **${a.name}**: ${name} quota is used up (${Math.floor(v * 100)}%).${at(a.quota[`${k}Reset`])}`);
-        else if (now === 'near' && was === 'ok') lines.push(`🟡 **${a.name}**: ${name} quota is at ${Math.floor(v * 100)}%.${at(a.quota[`${k}Reset`])}`);
-        else if (now === 'ok') lines.push(`🟢 **${a.name}**: ${name} quota has reset.`);
+        if (now === 'out') lines.push(`**${a.name}**: ${name} quota is used up (${Math.floor(v * 100)}%).${at(a.quota[`${k}Reset`])}`);
+        else if (now === 'near' && was === 'ok') lines.push(`**${a.name}**: ${name} quota is at ${Math.floor(v * 100)}%.${at(a.quota[`${k}Reset`])}`);
+        else if (now === 'ok') lines.push(`**${a.name}**: ${name} quota has reset.`);
       }
     }
     for (const p of ['anthropic', 'codex']) {
       const key = `stopped|${p}`, name = p === 'codex' ? 'Codex' : 'Claude', s = stopped.find(x => x.provider === p);
       next.set(key, s ? 'out' : 'ok');
       const was = prev?.get(key);
-      if (was && was !== next.get(key)) lines.push(s ? `⛔ ${name} requests are stopped. Out of quota: ${s.accounts.join(', ')}.${at(s.until)}` : `▶️ ${name} requests are served again.`);
+      if (was && was !== next.get(key)) lines.push(s ? `${name} requests are stopped. Out of quota: ${s.accounts.join(', ')}.${at(s.until)}` : `${name} requests are served again.`);
     }
     prev = next;
     return lines;

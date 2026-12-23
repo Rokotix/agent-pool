@@ -144,8 +144,10 @@ requests are checked separately. Serving resumes when the quota resets.
 
 ## Telegram
 
-Settings → Telegram sends the final answer of each turn to the user's own bot, and optionally the steps of
-running turns (one message per turn, edited) and quota alerts.
+Settings → Telegram sends the final answer of each turn to the user's own bot, with the steps of
+running turns (one message per turn, edited) and, optionally, quota alerts. In the chat that is open there, what
+the agent writes on the way comes as messages of its own. Nothing is shown as code: long code is left out, and
+tool calls are put into words (`src/server/words.mjs`).
 
 - **Which chats** (`src/server/chats.mjs`): the proxy lists the session ids it saw in the last hour
   (`GET /teamclaude/chats`), and each is looked up among the transcripts Claude Code and Codex keep in
@@ -155,9 +157,12 @@ running turns (one message per turn, edited) and quota alerts.
   the answers from the responses passing through it. The last five of each chat are kept, in memory only.
   No steps, no control.
 - **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code, and polled,
-  so no port is opened. The token and the options are in `data/telegram.json`. `/on` and `/off` are the
-  app's **Send answers to Telegram** switch; `/chats` lists the chats, and tapping one shows its last turns
-  and what the agent is doing. A new link sends the answers of all chats.
+  so no port is opened. The token and the options are in `data/telegram.json`. `/chats` lists
+  the chats, and tapping one opens it: its last turns are shown, what is typed goes there, and the bot takes its
+  name (`setMyName`, which Telegram limits; it is retried when allowed) until `/exit`. What is sent is chosen in
+  the app only; sounds are Telegram's own mute. A new link sends the answers of all chats.
+- **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
+  sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
 
 Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
@@ -166,14 +171,30 @@ Two options let Telegram act on this computer. They are off by default and can o
   (copied to `data/claude-backups` first, removed when turned off). It asks only for followed chats in the
   pool. Claude Code shows its own dialog at the same time and takes the first answer; it does not close
   the hook's request when that is the dialog's, so the transcript is what tells. With the app closed the
-  hook fails and Claude Code asks as usual.
-- **Messages** (`src/server/runner.mjs`): typing in Telegram runs `claude -p --resume` in the chat being
-  written to, the same session, as a real prompt. The permission mode is `default`, whatever the chat's
-  was, and prompts go to Telegram. Messages older than five minutes are not run.
-- **Open chats** (`src/server/open-chats.mjs`): two processes on one session lose messages, so background
-  `SessionStart` and `Stop` hooks report the process each chat is open in. If it is open, the bot asks,
-  and ends that process (SIGTERM) before going on. Waking the open session from a hook (`asyncRewake`) was
-  tried and dropped: Claude Code hands such text to the model marked as not being the user's.
+  hook fails and Claude Code asks as usual. A request can be accepted or refused; Details shows the exact
+  content. Questions are asked one by one and answered with a button or by typing.
+- **Model, effort, ultracode, mode**: in an open chat through the control requests the extension itself uses
+  (`set_model`, `apply_flag_settings`, `set_permission_mode`), for that session only. They are read back, as an
+  unknown value is ignored in silence. For a chat open nowhere the choice is kept in `telegram.json` and passed to
+  its next run (not ultracode). Bypass permissions is not offered.
+- **Open in an editor** (`src/server/routes.mjs`, `route-wrapper.mjs`): the extension's own setting
+  `claudeCode.claudeProcessWrapper` has it start Claude Code through a small program, copied to the data
+  folder. That passes everything through and adds lines of its own: a message from Telegram goes in as a user
+  message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands
+  it over at the next step. The app and the program talk over `data/route.sock`, which only the user can open.
+  With the app closed or gone, Claude Code starts as usual. Not on Windows: the extension starts the program
+  without a shell. A wrapper the user set is left alone.
+  What is typed in a followed chat on the computer is sent to Telegram as well (read from the transcript; the
+  program says when to look), so both sides show the same conversation.
+- **Open nowhere** (`src/server/runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
+  permission mode is `default`, whatever the chat's was, unless one was chosen in Telegram; prompts go there. If the chat is opened in
+  the editor meanwhile, that waits until the run is over (40 seconds at most, then the run is stopped).
+- **Open in a terminal** (`src/server/open-chats.mjs`): there is no way in, and two processes on one session
+  lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
+  asks, and ends it (SIGTERM) before going on, but never while the agent is at work. Waking the open session
+  from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
+- **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
+  message and does not change the pick. Messages older than five minutes are not run.
 
 `AP_TELEGRAM_API` points the bot at another Bot API server and `AP_ALERT_MS` sets how often quota is
 looked at, for tests.

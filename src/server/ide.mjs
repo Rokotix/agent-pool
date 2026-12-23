@@ -18,6 +18,7 @@ import { join, delimiter } from 'node:path';
 
 export const EXTENSION_ID = 'anthropic.claude-code';
 const KEY = 'claudeCode.environmentVariables';
+const WRAPPER = 'claudeCode.claudeProcessWrapper';
 // Variables that decide where Claude Code sends its traffic. Connect replaces them, disconnect restores them.
 const MANAGED = new Set(['ANTHROPIC_BASE_URL', 'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy',
   'NO_PROXY', 'no_proxy', 'NODE_EXTRA_CA_CERTS']);
@@ -153,11 +154,12 @@ function formatEntries(entries, indent) {
   const inner = indent + (indent ? step.slice(0, indent.length) || step : step);
   return '[\n' + entries.map(e => `${inner}{ "name": ${JSON.stringify(e.name)}, "value": ${JSON.stringify(e.value)} }`).join(',\n') + `\n${indent}]`;
 }
-// Set (entries = array) or remove (entries = null) the KEY member, leaving the rest of the text alone.
-function setMember(t, entries) {
+// Set (entries = array, or a string) or remove (entries = null) one member, leaving the rest of the text alone.
+function setMember(t, entries, key = KEY) {
+  const format = indent => typeof entries === 'string' ? JSON.stringify(entries) : formatEntries(entries, indent);
   if (!t.trim()) t = '{\n}\n';
   const { open, close, members } = scan(t);
-  const idx = members.findIndex(m => m.key === KEY);
+  const idx = members.findIndex(m => m.key === key);
   if (entries === null) {
     if (idx < 0) return t;
     // Remove only the member itself (its own line when it has one) and one comma; comments stay.
@@ -175,10 +177,10 @@ function setMember(t, entries) {
   }
   if (idx >= 0) {
     const m = members[idx];
-    return t.slice(0, m.valueStart) + formatEntries(entries, indentOf(t, m.keyStart)) + t.slice(m.valueEnd);
+    return t.slice(0, m.valueStart) + format(indentOf(t, m.keyStart)) + t.slice(m.valueEnd);
   }
   const indent = members.length ? indentOf(t, members[members.length - 1].keyStart) : '    ';
-  const member = `${JSON.stringify(KEY)}: ${formatEntries(entries, indent)}`;
+  const member = `${JSON.stringify(key)}: ${format(indent)}`;
   if (!members.length) return t.slice(0, open + 1) + `\n${indent}${member}\n` + t.slice(close);
   const last = members[members.length - 1];
   const after = skip(t, last.valueEnd);
@@ -334,7 +336,28 @@ export function createIde({ dataDir, port: getPort }) {
     return { ok: true, log };
   }
 
-  return { list, connect, disconnect };
+  /**
+   * Has the extension of the connected IDEs start Claude Code through `program` (null: as before). One that the
+   * user set themselves is left alone. Returns the names of the IDEs where that is so.
+   */
+  async function wrap(program, ours) {
+    const port = await getPort(), taken = [];
+    for (const ide of IDES) {
+      let cur; try { cur = await readSettings(ide); } catch { continue; }
+      if (!cur.text.trim()) continue;
+      const m = scan(cur.text).members.find(x => x.key === WRAPPER), now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
+      const want = program && describe(cur.entries, port).state === 'connected' ? program : null;
+      if (now && now !== ours) { if (want) taken.push(ide.name); continue; }
+      if ((now || null) === want) continue;
+      const text = setMember(cur.text, want, WRAPPER);
+      parseValue(text);
+      await backup(ide, cur.text);
+      await atomicWrite(cur.path, text);
+    }
+    return taken;
+  }
+
+  return { list, connect, disconnect, wrap };
 }
 
 // exported for tests

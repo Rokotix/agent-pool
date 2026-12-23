@@ -25,9 +25,10 @@ import { createRemote } from './remote.mjs';
 import { autoOrder } from './auto-order.mjs';
 import { createAwake } from './awake.mjs';
 import { createChats } from './chats.mjs';
-import { createTelegram } from './telegram.mjs';
+import { createTelegram, joined } from './telegram.mjs';
 import { createTap } from './tap.mjs';
 import { createRunner } from './runner.mjs';
+import { CAN_ROUTE, createRoutes, installWrapper } from './routes.mjs';
 import { hookEntry, hookServer, setHooks } from './approvals.mjs';
 import { createOpenChats, openEntry } from './open-chats.mjs';
 import { createQuotaAlerts } from './quota-alerts.mjs';
@@ -526,7 +527,8 @@ const chats = createChats({
     const cfg = await readConfig(), port = cfg?.proxy?.port;
     return port && await portOpen(port) ? (await httpGetJson(port, '/teamclaude/chats', cfg.proxy.apiKey))?.sessions || [] : [];
   },
-  onAnswer: (chat, a) => telegram.answer(chat, a),
+  onUser: (chat, u) => telegram.said(chat, u),
+  onAnswer(chat, a) { routed.delete(chat.id); telegram.answer(chat, a); },
   onStep: (chat, s) => telegram.step(chat, s),
   onResult: (id, call) => telegram.prompts.settle(id, call.tool, call.input),
 });
@@ -540,7 +542,20 @@ const telegram = createTelegram({
   getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
   conversation: async id => tap.conversation(id) ?? chats.conversation(id),
   getChat: id => (DEMO ? demoChats() : tap.list()).find(c => c.id === id) ?? chats.get(id),
-  sendToAgent, cancelRun: id => !!id && runner.cancel(id),
+  // The models of a chat, and changing it: in the open chat itself, or for its next run in the background.
+  models(chat) {
+    if (chat.remote || chat.agent !== 'Claude') throw new Error('The model can only be changed in Claude Code chats on this computer.');
+    const { models, model } = routes.models(chat.id);
+    return { models: models || ['Default', 'Opus', 'Sonnet', 'Haiku'].map(name => ({ value: name.toLowerCase(), name })), model, open: routes.has(chat.id) };
+  },
+  setModel: (chat, value) => routes.setModel(chat.id, value),
+  state: (chat, change) => routes.state(chat.id, change),
+  folder: chat => chats.source(chat.id)?.cwd || null,
+  sendToAgent, cancelRun(id) {
+    if (!id) return false;
+    if (runner.cancel(id)) return true;
+    return routes.interrupt(id);
+  },
 });
 setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, 3000).unref();
 
@@ -548,46 +563,79 @@ const RUN_SETTINGS = join(DATA_DIR, 'telegram-run.json'), HOOK_STATE = join(DATA
 let hook = null, runPort = PROXY_PORT;   // hook: { port, secret, close }
 const runner = createRunner({
   settings() {
-    // Not both this and the installed hook: each prompt would be asked twice.
-    const own = hook && !telegram.options.prompts;
-    writeFileSync(RUN_SETTINGS, JSON.stringify({
-      env: { ANTHROPIC_BASE_URL: `http://localhost:${runPort}` },
-      ...(own ? { hooks: { PermissionRequest: [hookEntry(hook.port, hook.secret)] } } : {}),
-    }), { mode: 0o600 });
+    writeFileSync(RUN_SETTINGS, JSON.stringify({ env: { ANTHROPIC_BASE_URL: `http://localhost:${runPort}` } }), { mode: 0o600 });
     return RUN_SETTINGS;
   },
 });
 
+// Chats open in an editor take messages there (route-wrapper.mjs). Opening one there ends what runs in it in the
+// background, once that is done or after a while: two processes in one chat lose messages.
+let movedAt = null;
+const routes = createRoutes({
+  sock: join(DATA_DIR, 'route.sock'),
+  // Something was said in an open chat: looked at now, not at the next round. Claude Code writes it down a moment later.
+  moved() {
+    if (movedAt) return;
+    movedAt = setTimeout(() => { movedAt = null; if (telegram.linked) chats.scan().catch(() => {}); }, 400);
+  },
+  async before(id) {
+    for (let i = 0; i < 160 && runner.busy(id); i++) await new Promise(ok => setTimeout(ok, 250));
+    if (!runner.busy(id)) return;
+    runner.cancel(id);
+    for (let i = 0; i < 40 && runner.busy(id); i++) await new Promise(ok => setTimeout(ok, 250));
+  },
+});
+const routed = new Set();    // open chats at work on a message from Telegram: what they ask is asked there too
+const waiting = new Map();   // chat id -> messages sent while it was at work, for its next turn
 /**
- * A message from Telegram: the next turn of that same chat. If it is open on the computer, or may be, the
- * user is asked first; `sure` is their yes. Throws with what to tell the user.
+ * A message from Telegram. A chat that is open in an editor gets it there, as if typed, also while it is at work.
+ * One that is open nowhere goes on in the background. One that is open where it cannot be reached (a terminal) is
+ * closed there first, when the user says so (`sure`) and never while it is at work. Throws with what to tell the user.
  */
-async function sendToAgent(chat, text, sure = false) {
+async function sendToAgent(chat, msg, sure = false) {
   if (chat.remote) throw new Error('that chat runs on another device, so it can only be read here.');
   const src = chats.source(chat.id);
   if (!src) throw new Error('its transcript is no longer on this computer.');
   if (src.kind !== 'claude') throw new Error('Codex chats can only be read here. Claude Code chats take messages.');
-  if (runner.busy(chat.id)) throw new Error('it is still working on your last message. Wait for its answer or press Stop.');
+  if (routes.has(chat.id)) {
+    routed.add(chat.id);
+    telegram.fromHere(chat.id, msg.text);
+    const { busy } = await routes.send(chat.id, msg);
+    await telegram.expectAnswer(chat.id);
+    return telegram.notice(chat, busy ? 'Sent. The agent is at work and reads it at its next step.' : 'Working on it.', chat.id);
+  }
+  if (runner.busy(chat.id)) {
+    waiting.set(chat.id, [...(waiting.get(chat.id) || []), msg]);
+    return telegram.notice(chat, 'It is still working. This is sent as soon as it has answered.');
+  }
   const port = (await readConfig())?.proxy?.port;
   if (!port || !(await portOpen(port))) throw new Error('the proxy is off.');
   const state = await openChats.state(chat.id);
   if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) {
     const last = (await chats.conversation(chat.id))?.turns.at(-1);
-    return telegram.offer(chat, text, { open: state === 'open', working: !!last && !last.answer && !last.stopped });
+    if (state === 'open' && chat.where === 'IDE' && CAN_ROUTE && !wrapTaken.length) throw new Error('this chat was opened in the editor before Telegram could reach it. Close its tab and open it again, or reload the window, then send this again. That is needed only once.');
+    if (state === 'open' && last && !last.answer && !last.stopped) throw new Error('the agent is at work in this chat on the computer, where Telegram cannot write to it. Nothing was stopped. Send this again when it has answered.');
+    return telegram.offer(chat, msg, { open: state === 'open' });
   }
   if (state === 'open' && !(await openChats.close(chat.id))) throw new Error('it could not be closed on the computer. Close it there and send this again.');
   const taken = state !== 'closed' && !src.oneOff;
   runPort = port;
+  telegram.fromHere(chat.id, msg.text);
   runner.run({
-    session: chat.id, cwd: src.cwd, text,
+    session: chat.id, cwd: src.cwd, text: msg.text, images: msg.images, model: telegram.modelOf(chat.id), effort: telegram.effortOf(chat.id), mode: telegram.modeOf(chat.id),
     onEnd({ error, cancelled }) {
-      if (error) telegram.notice(chat, `⚠️ ${error}`);
-      else if (cancelled) telegram.notice(chat, '⏹ Stopped.');
-      chats.scan().catch(() => {});
+      if (error) telegram.notice(chat, `${error}`);
+      else if (cancelled) telegram.notice(chat, 'Stopped.');
+      const next = waiting.get(chat.id); waiting.delete(chat.id);
+      // The answer goes out before the next turn begins.
+      chats.scan().catch(() => {}).then(async () => {
+        if (!next || !telegram.options.control) return;
+        try { await sendToAgent(chat, joined(next)); } catch (e) { telegram.notice(chat, `Not sent: ${e.message}`); }
+      });
     },
   });
   await telegram.expectAnswer(chat.id);
-  telegram.notice(chat, `▶️ Working on it.${taken ? `\n\nTo go on at the computer, open this chat again:\n\`claude --resume ${chat.id}\`` : ''}`, chat.id);
+  telegram.notice(chat, `Working on it.${taken ? `\n\nBack at the computer, open this chat again${chat.where === 'IDE' ? ' from the chat history of your editor, or' : ''} with:\n\`claude --resume ${chat.id}\`` : ''}`, chat.id);
 }
 
 /** Whether a session is a chat of the pool. */
@@ -601,12 +649,20 @@ const openChats = createOpenChats({ dataDir: DATA_DIR });
 async function onAsk(j, signal) {
   const id = String(j.session_id || '');
   if (!runner.busy(id)) {
-    if (!telegram.options.prompts) return null;
+    if (!telegram.options.prompts && !routed.has(id)) return null;
     if (!(await inPool(id)) || !telegram.follows(id)) return null;       // not in the pool, or not followed
   }
   const found = chats.list().find(c => c.id === id) || { id, agent: 'Claude', title: '' };
   const chat = { ...found, project: found.project || basename(String(j.cwd || '')) };   // a new chat has no name yet
   return telegram.ask(chat, { tool: String(j.tool_name || ''), input: j.tool_input, signal });
+}
+
+let wrapTaken = [];          // editors with a process wrapper of the user's own
+async function wrapEditors() {
+  if (DEMO || !CAN_ROUTE) return;
+  const sh = join(DATA_DIR, 'claude-in-editor.sh'), on = telegram.options.control;
+  if (on) await installWrapper({ dir: DATA_DIR, sock: join(DATA_DIR, 'route.sock') });
+  wrapTaken = await ide.wrap(on ? sh : null, sh);
 }
 
 /** Makes the hook's listener and Claude Code's settings match the options. */
@@ -627,13 +683,16 @@ function syncHook() {
       await writeFile(HOOK_STATE, JSON.stringify({ ...next, installed: on || !!state?.installed }), { mode: 0o600 });
       const report = control ? await openEntry({ dir: DATA_DIR, port: hook.port, secret: hook.secret }) : null;
       await setHooks({
-        PermissionRequest: prompts ? hookEntry(hook.port, hook.secret) : null, SessionStart: report, Stop: report,
+        PermissionRequest: on ? hookEntry(hook.port, hook.secret) : null, SessionStart: report, Stop: report,
       }, state?.installed ? null : join(DATA_DIR, 'claude-backups'));
       await writeFile(HOOK_STATE, JSON.stringify(next), { mode: 0o600 });
     } else if (state?.installed) {
       await setHooks({ PermissionRequest: null, SessionStart: null, Stop: null });
       await writeFile(HOOK_STATE, JSON.stringify({ ...state, installed: false }), { mode: 0o600 });
     }
+    if (control) await routes.listen();
+    await wrapEditors();
+    if (!control) routes.close();
     if (hook && !prompts && !control) { telegram.prompts.closeAll(); hook.close(); hook = null; }
   });
   hookQueue = run.catch(() => {});
@@ -960,7 +1019,9 @@ const server = createServer(async (req, res) => {
       if (DEMO) return send(res, 409, { error: 'Demo mode: connecting an IDE is disabled (it would point the IDE at a proxy that does not run).' });
       const { id } = await readBody(req);
       if (typeof id !== 'string') return send(res, 400, { error: 'id required' });
-      return send(res, 200, await (m[1] === 'connect' ? ide.connect(id) : ide.disconnect(id)));
+      const done = await (m[1] === 'connect' ? ide.connect(id) : ide.disconnect(id));
+      await wrapEditors().catch(e => done.log.push(`Telegram: ${e.message}`));
+      return send(res, 200, done);
     }
 
     return send(res, 404, { error: 'not found' });

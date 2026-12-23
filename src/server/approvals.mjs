@@ -9,6 +9,8 @@
 // Turning this on adds an entry to ~/.claude/settings.json (a copy is kept first); turning it off
 // removes that entry and nothing else. open-chats.mjs has two more.
 
+import { tables } from './telegram.mjs';
+import { inWords, prose, risks } from './words.mjs';
 import { readFile, writeFile, rename, mkdir, realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -17,7 +19,7 @@ import { join } from 'node:path';
 import { OPEN_PATH } from './open-chats.mjs';
 
 export const HOOK_PATH = '/hooks/agent-pool-claude';
-const HOLD_S = 3600, SHOWN = 3000, MAX_FULL = 18_000, MAX_BODY = 8 * 1024 * 1024;
+const HOLD_S = 3600, SHOWN = 2800, MAX_BODY = 8 * 1024 * 1024;
 const settingsPath = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json');
 const ours = h => (typeof h?.url === 'string' && h.url.includes(HOOK_PATH)) || (Array.isArray(h?.args) && h.args.some(a => /telegram-open\.(sh|ps1)$/.test(a)));
 
@@ -47,19 +49,17 @@ export async function setHooks(entries, backupDir) {
   await rename(tmp, path);
 }
 
-/** What the user is asked to allow. `whole` is false when it did not fit. */
-export function describe(tool, input = {}) {
-  let head = tool, body = '';
-  if (tool === 'ExitPlanMode') { head = 'Accept this plan?'; body = String(input.plan || ''); }
-  else if (typeof input.command === 'string') body = input.command;
-  else if (tool === 'Edit') { head = `Edit ${input.file_path}`; body = `- ${input.old_string ?? ''}\n+ ${input.new_string ?? ''}`; }
-  else if (tool === 'Write') { head = `Write ${input.file_path}`; body = String(input.content ?? ''); }
-  else if (Object.keys(input).length) body = JSON.stringify(input, null, 2);
-  return { head, full: body, body: body.slice(0, SHOWN), whole: body.length <= SHOWN, left: Math.max(0, body.length - SHOWN) };
+/** All of what is asked for, as it is. */
+function whole(tool, input) {
+  if (typeof input.command === 'string') return input.command;
+  if (tool === 'Edit') return `${input.file_path}\n\nBefore:\n${input.old_string ?? ''}\n\nAfter:\n${input.new_string ?? ''}`;
+  if (tool === 'Write') return `${input.file_path}\n\n${input.content ?? ''}`;
+  return JSON.stringify(input, null, 2);
 }
 
 /**
- * The open requests. `ui` sends, edits: ask(text, buttons, chatId) -> message id; edit(id, text, buttons).
+ * The open requests. `ui` sends, edits: ask(text, buttons, chatId) -> message id; edit(id, text, buttons);
+ * file(name, text, chatId).
  */
 export function createPrompts(ui) {
   const open = new Map();        // request id -> prompt
@@ -79,19 +79,19 @@ export function createPrompts(ui) {
     else ui.edit(p.message, `${text}\n\nAnswered on the computer.`, []).catch(() => {});   // while it was being sent
   }
   const qButtons = (p, q) => [
-    ...q.options.map((o, i) => [{ text: `${p.picked.has(i) ? '✅ ' : ''}${o.label}`.slice(0, 100), callback_data: `q:${p.id}:${p.q}:${i}` }]),
+    ...q.options.map((o, i) => [{ text: `${p.picked.has(i) ? '[x] ' : ''}${o.label}`.slice(0, 100), callback_data: `q:${p.id}:${p.q}:${i}` }]),
     ...(q.multiSelect ? [[{ text: 'Done', callback_data: `q:${p.id}:${p.q}:done` }]] : []),
   ];
   function askQuestion(p, note) {
     const q = p.questions[p.q];
     p.picked = new Set();
-    const list = q.options.map(o => `• **${String(o.label).replace(/\*/g, '')}**${o.description ? `: ${o.description}` : ''}`).join('\n');
-    return show(p, `❓ **${p.label}**\n\n${q.question}\n\n${list}\n\nTap an answer, or reply with your own.`.slice(0, 3900), qButtons(p, q), note);
+    const list = q.options.map(o => `• **${String(o.label).replace(/\*/g, '')}**${o.description ? `: ${prose(o.description)}` : ''}`).join('\n');
+    return show(p, `**${p.label}**\n${p.questions.length > 1 ? `Question ${p.q + 1} of ${p.questions.length}` : 'Question'}\n\n${prose(q.question)}\n\n${list}\n\n${q.multiSelect ? 'Tap one or more, then Done. Or type your own answer.' : 'Tap an answer, or type your own.'}`.slice(0, 3900), qButtons(p, q), note);
   }
   function answered(p, value) {
     p.answers[p.questions[p.q].question] = value;
-    if (++p.q < p.questions.length) return askQuestion(p, `✅ ${value}`);
-    finish(p, { behavior: 'allow', updatedInput: { ...p.input, answers: p.answers } }, `✅ ${value}`);
+    if (++p.q < p.questions.length) return askQuestion(p, `Answered: ${value}`);
+    finish(p, { behavior: 'allow', updatedInput: { ...p.input, answers: p.answers } }, `Answered: ${value}`);
   }
 
   return {
@@ -106,16 +106,18 @@ export function createPrompts(ui) {
           Object.assign(p, { questions: p.input.questions.map(q => ({ ...q, options: Array.isArray(q.options) ? q.options : [] })), q: 0, answers: {} });
           sent = askQuestion(p);
         } else {
-          const d = describe(tool, p.input), plan = tool === 'ExitPlanMode';
-          // Too long for one message: all of it goes ahead of the question.
-          if (!d.whole && d.full.length <= MAX_FULL) {
-            ui.say(`**${label}**\n\n${plan ? d.full : '```\n' + d.full.replace(/```/g, "'''") + '\n```'}`, chat);
-            Object.assign(d, { whole: true, body: plan ? 'The plan is in the messages above.' : 'The full text is in the messages above.' });
+          const ends = 'Reply to this with text to refuse and say what to do instead.';
+          let text;
+          if (tool === 'ExitPlanMode') {
+            const plan = tables(prose(String(p.input.plan || '')));
+            if (plan.length > SHOWN) ui.say(`**${label}**\n\n${plan}`, chat);
+            text = `**${label}**\n${plan.length > SHOWN ? 'Do you accept the plan above?' : `Do you accept this plan?\n\n${plan}`}\n\n${ends}`;
+          } else {
+            const uses = risks(p.input.command);
+            text = `**${label}**\nAsks to: ${inWords(tool, p.input)}${uses.length ? `\nIt uses ${uses.join(', ')}.` : ''}\n\n${ends}`;
           }
-          // Nobody should allow what they cannot see. File contents are the exception: the path is shown.
-          p.canAllow = d.whole || tool === 'Write' || tool === 'Edit';
-          const text = `🔐 **${label}**\n${plan ? d.head : `Wants to use: ${d.head}`}\n\n${plan ? d.body : d.body && '```\n' + d.body.replace(/```/g, "'''") + '\n```'}${d.whole ? '' : `\n… ${d.left} more characters not shown.${p.canAllow ? '' : ' Allow this one on the computer.'}`}\n\nReply with text to refuse and say what to do instead.`;
-          sent = show(p, text, [[...(p.canAllow ? [{ text: '✅ Allow once', callback_data: `p:${p.id}:a` }] : []), { text: '❌ Refuse', callback_data: `p:${p.id}:d` }]]);
+          sent = show(p, text, [[{ text: 'Accept', callback_data: `p:${p.id}:a` }, { text: 'Refuse', callback_data: `p:${p.id}:d` }],
+            ...(tool === 'ExitPlanMode' ? [] : [[{ text: 'Details', callback_data: `p:${p.id}:v` }]])]);
         }
         sent.catch(() => finish(p, null, ''));    // Telegram cannot be reached: ask on the computer only
       });
@@ -125,8 +127,14 @@ export function createPrompts(ui) {
       const [kind, id, a, b] = data.split(':'), p = open.get(id);
       if (!p) return 'This is no longer waiting for an answer.';
       if (kind === 'p') {
-        if (a === 'a' && p.canAllow) finish(p, { behavior: 'allow', ...(p.tool === 'ExitPlanMode' ? { updatedInput: p.input } : {}) }, '✅ Allowed');
-        else if (a === 'd') finish(p, { behavior: 'deny', message: 'The user refused this from Telegram.' }, '❌ Refused');
+        if (a === 'a') finish(p, { behavior: 'allow', ...(p.tool === 'ExitPlanMode' ? { updatedInput: p.input } : {}) }, 'Accepted.');
+        else if (a === 'd') finish(p, { behavior: 'deny', message: 'The user refused this from Telegram.' }, 'Refused.');
+        else if (a === 'v') {
+          // Exactly what will be done, for who wants to see it: the words above are the agent's own.
+          const all = whole(p.tool, p.input);
+          if (all.length <= SHOWN) ui.say(`\`\`\`fold\n${all.replace(/```/g, "'''")}\n\`\`\``, p.chat);
+          else ui.file('details.txt', all, p.chat).catch(() => {});
+        }
         return '';
       }
       if (Number(a) !== p.q) return '';           // a button of an earlier question
@@ -142,7 +150,14 @@ export function createPrompts(ui) {
     reply(messageId, text) {
       const p = byMessage.get(messageId); if (!p) return false;
       if (p.questions) answered(p, text);
-      else finish(p, { behavior: 'deny', message: `The user refused this and says: ${text}` }, `❌ Refused: ${text.slice(0, 200)}`);
+      else finish(p, { behavior: 'deny', message: `The user refused this and says: ${text}` }, `Refused: ${text.slice(0, 200)}`);
+      return true;
+    },
+    /** Text typed in a chat that waits for an answer to a question. False when it does not. */
+    typed(session, text) {
+      const p = [...open.values()].findLast(x => x.session === session && x.questions && x.message);
+      if (!p) return false;
+      answered(p, text);
       return true;
     },
     /** The transcript shows this call is over: it was answered on the computer (or here, and is gone already). */
@@ -153,6 +168,8 @@ export function createPrompts(ui) {
     },
     /** The turn is over, so nothing in this chat waits any more. */
     settleAll(session, at) { for (const p of [...open.values()]) if (p.session === session && p.at < at) finish(p, null, 'No longer waiting.'); },
+    /** Whether the chat is waiting for the user. */
+    asks: session => [...open.values()].some(p => p.session === session),
     closeAll() { for (const p of [...open.values()]) finish(p, null, 'No longer waiting here. Answer on the computer.'); },
   };
 }
