@@ -338,7 +338,7 @@ function shutdown() {
   remote?.close();
   awake.set(false);
   telegram?.close();
-  runner.close();
+  deliver.stop({ quit: true });
   hook?.close();
   if (proxy.child) proxy.child.kill('SIGTERM');
   for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
@@ -972,6 +972,7 @@ if (await portOpen(UI_PORT)) {
   console.error(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
   process.exit(1);
 }
+deliver.tellUnsent();
 server.listen(UI_PORT, '127.0.0.1', () => {
   const cfgPort = PROXY_PORT;
   console.log(`Agent Pool UI:  http://127.0.0.1:${UI_PORT}/${DEMO ? '   (DEMO, simulated data)' : ''}`);

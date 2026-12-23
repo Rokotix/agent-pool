@@ -8,6 +8,7 @@ import { createOpenChats } from './open-chats.mjs';
 import { createOpenElsewhere } from './open-elsewhere.mjs';
 import { createRoutes } from './routes.mjs';
 import { createRunner } from './runner.mjs';
+import { createUnsent } from './telegram-unsent.mjs';
 import { createWaiting } from './telegram-waiting.mjs';
 import { joined } from './telegram.mjs';
 
@@ -26,8 +27,9 @@ const OFF = 'writing to agents is off. Turn it on in Agent Pool: Settings → Te
 export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }) {
   const RUN_SETTINGS = join(dataDir, 'telegram-run.json'), sock = join(dataDir, 'route.sock');
   const lines = new Map();     // chat id -> the last thing to do in it
-  const waiting = createWaiting();
-  let runPort = null, movedAt = null, era = 0;
+  const waiting = createWaiting(), unsent = createUnsent({ dataDir, notice: (...told) => telegram.notice(...told) });
+  const entering = new Map();  // chat id -> how many messages go into its editor just now
+  let runPort = null, movedAt = null, era = 0, quitting = false;
 
   const runner = createRunner({
     settings() {
@@ -66,28 +68,37 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
   });
   const openChats = createOpenChats({ dataDir });
   const elsewhere = createOpenElsewhere({ chats, telegram, openChats, wrapTaken });
+  const chatOf = id => chats.get(id) || { id };
 
   /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */
   function inLine(id, n, run) {
     const started = era, way = waiting.setOut(id, n);
-    const mine = (lines.get(id) || Promise.resolve()).then(() => {
+    // Whether it goes no further. Looked at after every wait.
+    way.over = () => {
+      if (quitting || way.dropped) return true;
       if (started !== era || !telegram.options.control) throw new Error(OFF);
-      return run(way);
-    }).finally(way.arrived);
+      return false;
+    };
+    const mine = (lines.get(id) || Promise.resolve()).then(() => way.over() ? null : run(way)).finally(way.arrived);
     const settled = mine.catch(() => {}).then(() => { if (lines.get(id) === settled) lines.delete(id); });
     lines.set(id, settled);
     return mine;
   }
 
   async function intoEditor(chat, msg, way) {
+    entering.set(chat.id, way.n);
     way.arrived();
     const undo = telegram.sending(chat.id, msg);
     let busy;
     try {
       ({ busy } = await routes.send(chat.id, msg));
+      if (quitting) unsent.quit(chat, -entering.get(chat.id));
     } catch (e) {
       undo();
+      if (quitting) return;       // noted
       throw e;
+    } finally {
+      entering.delete(chat.id);
     }
     telegram.notice(chat, busy ? 'Sent. The agent is at work and reads it at its next step.' : 'Working on it.', chat.id);
   }
@@ -121,14 +132,13 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     if (!waiting.has(chat.id)) return;
     inLine(chat.id, 0, async way => {
       await answered;
+      if (way.over()) return;
       const next = waiting.take(chat.id, way);      // only now: they may have been dropped meanwhile
       if (next.length) await pass(chat, joined(next), false, way);
     }).catch(e => telegram.notice(chat, `Not sent: ${e.message}`));
   }
 
   async function pass(chat, msg, sure, way) {
-    const over = () => way.dropped;
-    if (way.dropped) return;
     if (chat.remote) throw new Error('that chat runs on another device, so it can only be read here.');
     const src = chats.source(chat.id);
     if (!src) throw new Error('its transcript is no longer on this computer.');
@@ -138,12 +148,11 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     const port = await proxyPort();
     if (!port) throw new Error('the proxy is off.');
     const state = await openChats.state(chat.id);
-    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return elsewhere.ask(chat, msg, state, over);
-    if (state === 'open') await elsewhere.close(chat.id, over);
+    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return elsewhere.ask(chat, msg, state, way.over);
+    if (state === 'open') await elsewhere.close(chat.id, way.over);
     // Looked at again, with nothing in between: it may have been opened, or turned off or dropped, while this waited.
-    if (way.dropped) return;
+    if (way.over()) return;
     if (routes.has(chat.id)) return intoEditor(chat, msg, way);
-    if (!telegram.options.control) throw new Error(OFF);
     if (runner.busy(chat.id)) return later(chat, msg, way);
     runPort = port;
     way.arrived();
@@ -159,17 +168,28 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
      */
     async sendToAgent(chat, msg, sure = false) {
       if (!telegram.options.control) throw new Error(OFF);
+      if (quitting) return unsent.quit(chat, 1);
       return inLine(chat.id, 1, way => pass(chat, msg, sure, way));
     },
     cancelRun: id => !!id && (runner.cancel(id) || routes.interrupt(id)),
     /** Forgets the messages for this chat that no agent has yet. Returns how many there were. */
     dropWaiting: waiting.drop,
-    /** Writing to agents was turned off, or the bot disconnected: what runs is stopped, what waits is dropped. */
-    stop() {
+    // Writing was turned off, or the bot disconnected: what runs is stopped, what waits is dropped, and the user told.
+    // With `quit` the app is about to end: nothing starts any more, and the user is told at the next start.
+    stop({ quit = false } = {}) {
+      if (quitting) return;
+      quitting = quit;
       era++;
-      waiting.dropAll();
+      for (const id of waiting.chats()) {
+        const n = quit ? waiting.drop(id) : waiting.dropKept(id);
+        if (n) (quit ? unsent.quit : unsent.off)(chatOf(id), n);
+      }
+      if (quit) for (const [id, n] of entering) unsent.quit(chatOf(id), n);
+      routes.withdraw(OFF);
       runner.close();
     },
+    /** At the start: what was not sent when the app quit the last time. */
+    tellUnsent: unsent.tell,
     routes, runner, openChats, sock,
   };
 }

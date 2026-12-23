@@ -2,6 +2,7 @@
 // (deliver.mjs), and a run in the background (runner.mjs).
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 import { atEnd, folder, fromApp, ROOT, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
@@ -53,6 +54,53 @@ test('a message that waits for the editor to finish a line is refused when it cl
   await sleep(200);
   child.stdin.end();
   await sent;
+});
+
+test('a message that still waits is taken back, one that was handed over is not', { skip }, async () => {
+  const c = await wrapped();
+  assert.deepEqual(await c.routes.send(SESSION, { text: 'before' }), { busy: false });
+  c.child.stdin.write('{"type":"half');
+  await sleep(200);
+  const sent = assert.rejects(c.routes.send(SESSION, { text: 'taken back' }), /not wanted/);
+  await sleep(200);
+  c.routes.withdraw('not wanted');
+  await sent;
+  c.child.stdin.write('"}\n');
+  await c.routes.send(SESSION, { text: 'after' });
+  await until('all of it', () => c.out.includes('after'));
+  assert.ok(c.out.includes('before') && !c.out.includes('taken back'));
+});
+
+test('taking back what is not there does not stop a later message', { skip }, async () => {
+  const sock = join(folder(), 'r.sock'), echo = join(folder(), 'echo.mjs'), said = [];
+  writeFileSync(echo, ECHO);
+  const server = createServer(s => {
+    s.setEncoding('utf8').on('data', d => { said.push(d); });
+    s.write('{"go":1}\n{"drop":1}\n{"send":1,"content":[]}\n');
+  });
+  await new Promise(ok => server.listen(sock, ok));
+  atEnd(() => server.close());
+  const child = start(process.execPath, [
+    join(ROOT, 'src', 'server', 'route-wrapper.mjs'), sock, process.execPath, echo, '--resume', SESSION,
+  ]);
+  child.stdin.write('{"type":"first"}\n');
+  await until('the answer', () => said.join('').includes('"ack":1'), 5000);
+});
+
+test('a message is never known by the name of one before a restart of the app', { skip }, async () => {
+  const { createRoutes } = await fromApp('routes.mjs');
+  async function nameOfFirst() {
+    const sock = join(folder(), 'r.sock'), routes = createRoutes({ sock, before: async () => {}, moved() {} });
+    await routes.listen();
+    atEnd(() => routes.close());
+    const editor = connect(sock);
+    atEnd(() => editor.destroy());
+    editor.write(`{"hello":1,"session":"${SESSION}"}\n`);
+    await until('the link', () => routes.has(SESSION));
+    routes.send(SESSION, { text: 'x' }).catch(() => {});      // not answered before the test ends
+    return JSON.parse(await new Promise(ok => { editor.setEncoding('utf8').once('data', ok); })).send;
+  }
+  assert.notEqual(await nameOfFirst(), await nameOfFirst());
 });
 
 test('one listener waits for room, however many lines there are', { skip }, async () => {
