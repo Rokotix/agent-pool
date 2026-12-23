@@ -47,5 +47,5 @@ export async function startApp({ data, env, config, telegram }) {
     await until('up', async () => (await api('/api/overview')).up, 30_000);
   };
   const close = () => stop(child, c => c.send({ type: 'shutdown' }));
-  return { api, startProxy, proxyUrl: `http://127.0.0.1:${port}`, close };
+  return { api, startProxy, proxyUrl: `http://127.0.0.1:${port}`, close, url: `http://127.0.0.1:${ui}` };
 }
