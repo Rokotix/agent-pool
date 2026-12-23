@@ -2,12 +2,11 @@
 // run in the background (runner.mjs). One at a time for each chat, in the order they were sent: two processes in one
 // chat lose messages.
 
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createBackgroundRuns } from './background-runs.mjs';
 import { createOpenChats } from './open-chats.mjs';
 import { createOpenElsewhere } from './open-elsewhere.mjs';
 import { createRoutes } from './routes.mjs';
-import { createRunner } from './runner.mjs';
 import { createEntering } from './telegram-entering.mjs';
 import { createUnsent } from './telegram-unsent.mjs';
 import { createWaiting } from './telegram-waiting.mjs';
@@ -26,18 +25,13 @@ const OFF = 'writing to agents is off. Turn it on in Agent Pool: Settings → Te
  * @param wrapTaken  () => names of the editors with a process wrapper of the user's own
  */
 export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }) {
-  const RUN_SETTINGS = join(dataDir, 'telegram-run.json'), sock = join(dataDir, 'route.sock');
+  const sock = join(dataDir, 'route.sock');
   const lines = new Map();     // chat id -> the last thing to do in it
   const waiting = createWaiting(), unsent = createUnsent({ dataDir, notice: (...told) => telegram.notice(...told) });
   const entering = createEntering({ withdraw: id => routes.withdraw(STOPPED, id) });
-  let runPort = null, movedAt = null, era = 0, quitting = false;
+  let movedAt = null, era = 0, quitting = false;
 
-  const runner = createRunner({
-    settings() {
-      writeFileSync(RUN_SETTINGS, JSON.stringify({ env: { ANTHROPIC_BASE_URL: `http://localhost:${runPort}` } }), { mode: 0o600 });
-      return RUN_SETTINGS;
-    },
-  });
+  const runs = createBackgroundRuns({ dataDir, telegram }), { runner } = runs;
   const scan = () => telegram.linked ? chats.scan().catch(() => {}) : Promise.resolve();
   // A look that is under way may have begun before the last words were written.
   const scanAfresh = () => scan().then(scan);
@@ -110,20 +104,6 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     telegram.notice(chat, 'It is still working. This is sent as soon as it has answered.');
   }
 
-  function inBackground(chat, msg, cwd) {
-    const undo = telegram.sending(chat.id, null);
-    try {
-      runner.run({
-        session: chat.id, cwd, text: msg.text, images: msg.images,
-        model: telegram.modelOf(chat.id), effort: telegram.effortOf(chat.id), mode: telegram.modeOf(chat.id),
-        onEnd: how => ended(chat, how),
-      });
-    } catch (e) {
-      undo();
-      throw e;
-    }
-  }
-
   function ended(chat, { error, cancelled }) {
     const at = Date.now();
     if (error) telegram.notice(chat, error);
@@ -156,9 +136,8 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     if (way.over()) return;
     if (routes.has(chat.id)) return intoEditor(chat, msg, way);
     if (runner.busy(chat.id)) return later(chat, msg, way);
-    runPort = port;
     way.arrived();
-    inBackground(chat, msg, src.cwd);
+    runs.start(chat, msg, { cwd: src.cwd, proxyPort: port, onEnd: how => ended(chat, how) });
     telegram.notice(chat, `Working on it.${state !== 'closed' && !src.oneOff ? elsewhere.howBack(chat) : ''}`, chat.id);
   }
 

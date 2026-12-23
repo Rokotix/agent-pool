@@ -210,7 +210,7 @@ Two options let Telegram act on this computer. They are off by default and can o
   without a shell. A wrapper the user set is left alone.
   What is typed in a followed chat on the computer is sent to Telegram as well (read from the transcript; the
   program says when to look), so both sides show the same conversation.
-- **Open nowhere** (`src/server/runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
+- **Open nowhere** (`src/server/background-runs.mjs`, `runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
   permission mode is `default`, whatever the chat's was, unless one was chosen in Telegram; prompts go there. If the chat is opened in
   the editor meanwhile, that waits until the run is over (40 seconds at most, then the run is stopped).
 - **Open in a terminal** (`src/server/open-chats.mjs`): there is no way in, and two processes on one session
