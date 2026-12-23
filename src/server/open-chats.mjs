@@ -36,15 +36,25 @@ export async function openEntry({ dir, port, secret }) {
   else {
     // In a file of its own: arguments can be read by other users of the computer.
     const conf = join(dir, 'telegram-open.conf');
-    await writeFile(conf, `url = "${url}"\nheader = "Authorization: Bearer ${secret}"\nheader = "content-type: application/json"\n`, { mode: 0o600 });
+    const lines = [`url = "${url}"`, `header = "Authorization: Bearer ${secret}"`, 'header = "content-type: application/json"'];
+    await writeFile(conf, lines.join('\n') + '\n', { mode: 0o600 });
     await writeFile(file, SH(conf), { mode: 0o700 });
     await chmod(file, 0o700);
   }
-  const run = WIN ? { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file] } : { command: '/bin/sh', args: [file] };
+  const run = WIN
+    ? { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file] }
+    : { command: '/bin/sh', args: [file] };
   return { hooks: [{ type: 'command', ...run, async: true, timeout: 20 }] };
 }
 
-const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const alive = pid => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+};
 /** The program a process runs. Process ids are reused, so this is looked at before one is stopped. */
 const nameOf = pid => new Promise(res => {
   const [cmd, args] = WIN ? ['tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']] : ['ps', ['-o', 'stat=,comm=', '-p', String(pid)]];
@@ -58,6 +68,10 @@ export function createOpenChats({ dataDir }) {
   let at = null;               // session id -> process id; kept over restarts of the app
   let saving = Promise.resolve();
   const load = async () => at ??= new Map(await readFile(FILE, 'utf8').then(JSON.parse).catch(() => []));
+  const write = async () => {
+    await writeFile(FILE + '.tmp', JSON.stringify([...at]), { mode: 0o600 });
+    await rename(FILE + '.tmp', FILE);
+  };
 
   return {
     async report(id, pid) {
@@ -66,9 +80,10 @@ export function createOpenChats({ dataDir }) {
       await load();
       // A process has one chat open: after /clear or /resume the one before is no longer in it.
       for (const [other, p] of at) if (p === pid && other !== id) at.set(other, 0);
-      at.delete(id); at.set(id, pid);
+      at.delete(id);
+      at.set(id, pid);
       if (at.size > MAX) at.delete(at.keys().next().value);
-      saving = saving.then(async () => { await writeFile(FILE + '.tmp', JSON.stringify([...at]), { mode: 0o600 }); await rename(FILE + '.tmp', FILE); }).catch(() => {});
+      saving = saving.then(write).catch(() => {});
     },
     /** 'open', 'closed', or 'unknown' when nothing was ever reported. */
     async state(id) {
@@ -80,7 +95,10 @@ export function createOpenChats({ dataDir }) {
       const pid = (await load()).get(id);
       if (!pid || !await isClaude(pid)) return true;
       try { process.kill(pid, 'SIGTERM'); } catch { return false; }
-      for (let i = 0; i < 30; i++) { await new Promise(r => setTimeout(r, 250)); if (!await isClaude(pid)) return true; }
+      for (let i = 0; i < 30; i++) {
+        await new Promise(r => setTimeout(r, 250));
+        if (!await isClaude(pid)) return true;
+      }
       return false;
     },
   };
