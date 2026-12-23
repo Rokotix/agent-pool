@@ -2104,8 +2104,8 @@ function renderTelegram() {
     ${opt('alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
     <h4 class="shead">Control from Telegram</h4>
     ${opt('prompts', 'Answer permission prompts and questions', 'Claude Code only. Adds a hook to its settings')}
-    ${opt('control', 'Send messages to agents', 'Claude Code on this computer only. Reply to an answer')}
-    <p class="shint" style="margin-top:12px">Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram. A message to a chat goes to a copy of it, which leaves the open chat as it is.</p>`;
+    ${opt('control', 'Send messages to agents', 'Claude Code on this computer only. Adds hooks to its settings')}
+    <p class="shint" style="margin-top:12px">Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram. Open a chat in Telegram and type: your message goes on in that same chat. A chat goes on in one place at a time, so if it is open on the computer you are asked to close it there first.</p>`;
 }
 async function tgDo(a, body = {}) {
   try { tg = await api(`/api/telegram/${a}`, body); if (a === 'test') toast('Test message sent'); } catch (e) { toast(e.message); }
@@ -2124,7 +2124,7 @@ $('#tgBox').addEventListener('click', async e => {
 });
 const TG_ASK = {
   prompts: { title: 'Answer prompts from Telegram?', message: 'When a followed Claude Code chat asks for permission or asks you a question, it is sent to Telegram and your answer there counts. Agent Pool adds a hook to ~/.claude/settings.json (a copy is kept) and removes it when you turn this off. Whoever controls your Telegram account can then allow commands on this computer.', ok: 'Turn on' },
-  control: { title: 'Send messages to agents?', message: 'Replying to an answer in Telegram runs Claude Code on this computer, in that chat\'s folder. What your own rules do not already allow is asked for in Telegram first. Whoever controls your Telegram account can do the same.', ok: 'Turn on' },
+  control: { title: 'Send messages to agents?', message: 'What you write in Telegram is run by Claude Code on this computer, in the chat you picked. What your own rules do not already allow is asked for in Telegram first. If the chat is open on the computer, the bot offers to close it there. Agent Pool adds hooks to ~/.claude/settings.json (a copy is kept) and removes them when you turn this off. Whoever controls your Telegram account can do the same.', ok: 'Turn on' },
 };
 $('#tgBox').addEventListener('change', async e => {
   const k = e.target.dataset.tgo;

@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -64,6 +64,16 @@ try {
   await api('/api/remote/device-add', { name: 'smoke' });
   await until('a config edit', async () => JSON.parse(readFileSync(file, 'utf8')).proxy.clientKeys?.some(k => k.name === 'smoke'));
   await until('the Telegram page', () => api('/api/telegram'));
+  // The hook script Claude Code runs (a shell script, or PowerShell on Windows) reports session and process.
+  const from = f => import(pathToFileURL(join(app, 'src', 'server', f)).href);
+  const { hookServer } = await from('approvals.mjs'), { openEntry } = await from('open-chats.mjs');
+  let told = null;
+  const hook = await hookServer({ port: 0, secret: 'smoke', onAsk: async () => null, onOpen: async (id, pid) => { told = `${id} ${pid}`; } });
+  const { command, args } = (await openEntry({ dir: data, port: hook.port, secret: 'smoke' })).hooks[0];
+  const run = spawn(command, args, { stdio: ['pipe', 'inherit', 'inherit'] });
+  run.stdin.end(JSON.stringify({ session_id: 'smoke-session', last_assistant_message: 'x'.repeat(200_000) }));
+  await until('the hook script', async () => told === `smoke-session ${process.pid}`);
+  hook.close();
 } catch (e) { failed = e; }
 if (!exited) { child.send({ type: 'shutdown' }); await Promise.race([closed, new Promise(r => setTimeout(r, 5000))]); child.kill(); }
 await new Promise(r => setTimeout(r, 1000));      // Windows keeps files locked until the proxy is gone too

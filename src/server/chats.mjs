@@ -13,6 +13,7 @@ const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;   // ids come from re
 const TAIL = 512 * 1024;             // read at first sight, for the name and the folder
 const CHUNK = 8 * 1024 * 1024;
 const MISS_MS = 20_000;              // how long "no transcript" is believed
+const NEW_MS = 60_000;               // but a chat this new may just not have written it yet
 
 const claudeDir = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
 const codexDir = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
@@ -62,7 +63,7 @@ export function readLine(kind, line) {
     if (o.type === 'custom-title') return { name: clean(o.customTitle) };
     if (o.type === 'ai-title') return { auto: clean(o.aiTitle) };
     if (o.type !== 'assistant' || o.isSidechain) return null;
-    const out = { cwd: o.cwd, where: o.entrypoint === 'cli' ? 'CLI' : /vscode/i.test(o.entrypoint || '') ? 'IDE' : 'App' };
+    const out = { cwd: o.cwd, oneOff: o.entrypoint === 'sdk-cli', where: o.entrypoint === 'cli' ? 'CLI' : /vscode/i.test(o.entrypoint || '') ? 'IDE' : 'App' };
     const m = o.message || {};
     if (m.stop_reason && m.stop_reason !== 'tool_use' && m.stop_reason !== 'pause_turn' && Array.isArray(m.content)) {
       const text = m.content.filter(b => b?.type === 'text').map(b => b.text).join('\n\n').trim();
@@ -112,7 +113,7 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
   // session id -> chat. Kept a day after the proxy last knew it, with how far it was read: a chat that
   // comes back (an hour idle, a proxy restart) must not have its old answers reported again.
   const known = new Map();
-  const missed = new Map();   // session id -> when no transcript was found
+  const missed = new Map();   // session id -> { first, last }: when no transcript was found
   let running = null;
 
   async function readPart(file, from, to) {
@@ -151,6 +152,7 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
     if (r.auto) c.auto = r.auto;
     if (r.cwd) c.cwd = r.cwd;
     if (r.where) c.where = r.where;
+    if (r.oneOff != null) c.oneOff = r.oneOff;
     for (const s of r.steps || []) {
       if (s.id) { c.calls ??= new Map(); c.calls.set(s.id, s); if (c.calls.size > 50) c.calls.delete(c.calls.keys().next().value); }
       onStep?.(view(c), { text: s.tool ? stepText(s.tool, s.input) : s.text, at: s.at });
@@ -176,9 +178,10 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
     for (const [id, s] of live) {
       let c = known.get(id);
       if (!c?.file) {
-        if (Date.now() - (missed.get(id) || 0) < MISS_MS) continue;
+        const m = missed.get(id);
+        if (m && m.last - m.first >= NEW_MS && Date.now() - m.last < MISS_MS) continue;
         const claude = await findClaude(id), file = claude || await findCodex(id);
-        if (!file) { missed.set(id, Date.now()); continue; }
+        if (!file) { missed.set(id, { first: m?.first ?? Date.now(), last: Date.now() }); continue; }
         known.set(id, c = { offset: null, ...c, id, file, kind: claude ? 'claude' : 'codex' });
       }
       Object.assign(c, s, { live: true });
@@ -187,10 +190,10 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
   }
 
   return {
-    /** Where a chat is kept: { file, cwd, kind, where }, or null. */
-    source: id => { const c = known.get(id); return c?.file ? { file: c.file, cwd: c.cwd, kind: c.kind, where: c.where } : null; },
-    /** A chat that just began: its transcript is looked for at once. */
-    expect: id => { missed.delete(id); },
+    /** Where a chat is kept: { file, cwd, kind, oneOff }, or null. oneOff: last run by `claude -p`, so not open. */
+    source: id => { const c = known.get(id); return c?.file ? { file: c.file, cwd: c.cwd, kind: c.kind, oneOff: c.oneOff } : null; },
+    /** One chat, also when the proxy has not seen it lately; null when it is not known. */
+    get: id => { const c = known.get(id); return c ? view(c) : null; },
     /**
      * The conversation, oldest first: { turns: [{ user?, answer?, stopped?, at }], steps } where `steps` is what the
      * agent did since its last answer. Null when the chat is not known.

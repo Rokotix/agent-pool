@@ -6,34 +6,37 @@
 // the first answer counts. Claude Code does not close the request when that is the dialog's, so the
 // transcript tells (settle). No answer from here means Claude Code asks as it always does.
 //
-// Turning this on adds one entry to ~/.claude/settings.json (a copy is kept first); turning it off
-// removes that entry and nothing else.
+// Turning this on adds an entry to ~/.claude/settings.json (a copy is kept first); turning it off
+// removes that entry and nothing else. open-chats.mjs has two more.
 
 import { readFile, writeFile, rename, mkdir, realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { OPEN_PATH } from './open-chats.mjs';
 
 export const HOOK_PATH = '/hooks/agent-pool-claude';
 const HOLD_S = 3600, SHOWN = 3000, MAX_FULL = 18_000, MAX_BODY = 8 * 1024 * 1024;
 const settingsPath = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json');
-const ours = h => typeof h?.url === 'string' && h.url.includes(HOOK_PATH);
+const ours = h => (typeof h?.url === 'string' && h.url.includes(HOOK_PATH)) || (Array.isArray(h?.args) && h.args.some(a => /telegram-open\.(sh|ps1)$/.test(a)));
 
 export const hookEntry = (port, secret) => ({ hooks: [{ type: 'http', url: `http://127.0.0.1:${port}${HOOK_PATH}`, timeout: HOLD_S, headers: { Authorization: `Bearer ${secret}` } }] });
 
-/** Adds (entry), replaces, or removes (null) our hook; the file is copied to backupDir first, if given. */
-export async function setHook(entry, backupDir) {
+/** Adds, replaces or removes (null) our hooks: { event: entry|null }. The file is copied to backupDir first, if given. */
+export async function setHooks(entries, backupDir) {
   let path = settingsPath(), before = null;
   try { path = await realpath(path); before = await readFile(path, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  if (before == null && !entry) return;
+  if (before == null && !Object.values(entries).some(Boolean)) return;
   let cfg;
   try { cfg = before?.trim() ? JSON.parse(before) : {}; } catch { throw new Error(`${path} is not valid JSON, so it was left alone. Fix it and try again.`); }
   const was = JSON.stringify(cfg);
-  const rest = (cfg.hooks?.PermissionRequest || []).map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !ours(h)) })).filter(g => g.hooks.length);
-  if (entry) rest.push(entry);
-  if (rest.length) cfg.hooks = { ...cfg.hooks, PermissionRequest: rest };
-  else if (cfg.hooks) { delete cfg.hooks.PermissionRequest; if (!Object.keys(cfg.hooks).length) delete cfg.hooks; }
+  for (const [event, entry] of Object.entries(entries)) {
+    const rest = (cfg.hooks?.[event] || []).map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !ours(h)) })).filter(g => g.hooks.length);
+    if (entry) rest.push(entry);
+    if (rest.length) cfg.hooks = { ...cfg.hooks, [event]: rest };
+    else if (cfg.hooks) { delete cfg.hooks[event]; if (!Object.keys(cfg.hooks).length) delete cfg.hooks; }
+  }
   if (JSON.stringify(cfg) === was) return;
   if (before != null && backupDir) {
     await mkdir(backupDir, { recursive: true, mode: 0o700 });
@@ -154,18 +157,22 @@ export function createPrompts(ui) {
   };
 }
 
-/** Receives the hook on its own port, so the address in Claude Code's settings stays the same between launches. */
-export async function hookServer({ port, secret, onAsk }) {
+/** Receives the hooks on their own port, so the address in Claude Code's settings stays the same between launches. */
+export async function hookServer({ port, secret, onAsk, onOpen }) {
   const want = Buffer.from(`Bearer ${secret}`);
   const server = createServer((req, res) => {
     const got = Buffer.from(String(req.headers.authorization || ''));
     const no = code => { res.writeHead(code); res.end(); };
     if (got.length !== want.length || !timingSafeEqual(got, want)) return no(401);
-    if (req.method !== 'POST' || req.url !== HOOK_PATH) return no(404);
+    if (req.method !== 'POST' || ![HOOK_PATH, OPEN_PATH].includes(req.url)) return no(404);
     const parts = []; let size = 0;
     req.on('data', d => { if ((size += d.length) > MAX_BODY) req.destroy(); else parts.push(d); });
     req.on('error', () => {});
     req.on('end', async () => {
+      if (req.url === OPEN_PATH) {
+        try { await onOpen(String(JSON.parse(Buffer.concat(parts).toString('utf8')).session_id || ''), req.headers['x-pid']); } catch { /* not ours */ }
+        return no(204);
+      }
       const gone = new AbortController();
       res.on('close', () => { if (!res.writableFinished) gone.abort(); });
       let out = null;

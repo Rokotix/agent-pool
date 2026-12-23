@@ -86,7 +86,7 @@ release `v0.1.1` with every file attached. It uploads to a draft and publishes o
 are there. A push that does not change the version to a new one builds nothing.
 
 Each build is started once before anything is published (`scripts/smoke.mjs --packaged`: the server, the
-proxy and a config edit, in the packaged runtime). Without the flag it checks the source tree.
+proxy, a config edit and the hook script, in the packaged runtime). Without the flag it checks the source tree.
 
 From there, nothing else needs doing:
 
@@ -167,10 +167,13 @@ Two options let Telegram act on this computer. They are off by default and can o
   pool. Claude Code shows its own dialog at the same time and takes the first answer; it does not close
   the hook's request when that is the dialog's, so the transcript is what tells. With the app closed the
   hook fails and Claude Code asks as usual.
-- **Messages** (`src/server/runner.mjs`): a reply to a chat's message runs `claude -p --resume`. Two
-  processes on one session lose messages, so a chat from the computer is continued in a copy
-  (`--fork-session`); later replies go on in the copy. The permission mode is `default`, whatever the
-  original's was, and prompts go to Telegram. Commands older than five minutes are not run.
+- **Messages** (`src/server/runner.mjs`): typing in Telegram runs `claude -p --resume` in the chat being
+  written to, the same session, as a real prompt. The permission mode is `default`, whatever the chat's
+  was, and prompts go to Telegram. Messages older than five minutes are not run.
+- **Open chats** (`src/server/open-chats.mjs`): two processes on one session lose messages, so background
+  `SessionStart` and `Stop` hooks report the process each chat is open in. If it is open, the bot asks,
+  and ends that process (SIGTERM) before going on. Waking the open session from a hook (`asyncRewake`) was
+  tried and dropped: Claude Code hands such text to the model marked as not being the user's.
 
 `AP_TELEGRAM_API` points the bot at another Bot API server and `AP_ALERT_MS` sets how often quota is
 looked at, for tests.

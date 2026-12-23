@@ -1,9 +1,7 @@
-// Runs a message from Telegram as a turn of a Claude Code chat: `claude -p --resume`, through the pool.
-//
-// Two processes writing one session lose messages, and a chat may be open in a terminal or an IDE. So a
-// message to such a chat starts a copy of it (--fork-session) with everything said so far, and later
-// messages go on in that copy, which only this uses. Permission mode is always "default": what the
-// user's own rules do not allow is asked for in Telegram (approvals.mjs), or refused.
+// Runs a message from Telegram as the next turn of a Claude Code chat that is not open anywhere:
+// `claude -p --resume`, through the pool, in the same session. Two processes writing one session lose messages, so a chat that is open
+// is closed first, when the user says so (open-chats.mjs). Permission mode is always "default": what the user's
+// own rules do not allow is asked for in Telegram (approvals.mjs), or refused.
 
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
@@ -39,20 +37,19 @@ function cleanEnv() {
 export function createRunner({ settings }) {
   const running = new Map();   // session id -> child
 
-  function run({ session, fork, cwd, text, onSession, onEnd }, accountSwitch = false) {
+  function run({ session, cwd, text, onEnd }, accountSwitch = false) {
     const bin = findClaude();
     if (!bin) throw new Error('Claude Code is not installed on this computer.');
     if (!cwd || !existsSync(cwd)) throw new Error('The folder of that chat is gone.');
-    const args = ['-p', '--resume', session, ...(fork ? ['--fork-session'] : []), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'default',
+    const args = ['-p', '--resume', session, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'default',
       ...(accountSwitch ? ['--allow-account-switch'] : [])];
     args.push('--settings', settings());
     const child = spawn(bin, args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    let id = fork ? null : session, buf = '', err = '', result = null, cancelled = false, ended = false;
+    let buf = '', err = '', result = null, cancelled = false, ended = false;
     const job = { cancel() { cancelled = true; child.kill('SIGINT'); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); } };
-    if (id) running.set(id, job);
+    running.set(session, job);
     const line = l => {
       let e; try { e = JSON.parse(l); } catch { return; }
-      if (e.type === 'system' && e.subtype === 'init' && e.session_id && !id) { id = e.session_id; running.set(id, job); onSession?.(id); }
       if (e.type === 'result') result = e;
     };
     child.stdout.setEncoding('utf8').on('data', d => { buf += d; const ls = buf.split('\n'); buf = ls.pop(); ls.forEach(line); });
@@ -60,12 +57,12 @@ export function createRunner({ settings }) {
     const end = (code, message) => {
       if (ended) return; ended = true;
       if (buf) line(buf);
-      if (id) running.delete(id);
+      running.delete(session);
       const failed = code !== 0 || result?.is_error;
       const why = message || (typeof result?.result === 'string' && result.result) || result?.errors?.join('\n') || err.trim() || `claude exited (${code})`;
       // The pool changes accounts by design, so this check has nothing to protect here.
-      if (failed && !cancelled && !accountSwitch && /This session was started with/i.test(why + err)) return void run({ session, fork, cwd, text, onSession, onEnd }, true);
-      onEnd?.({ id, cancelled, error: failed && !cancelled ? why.slice(0, 600) : null });
+      if (failed && !cancelled && !accountSwitch && /This session was started with/i.test(why + err)) return void run({ session, cwd, text, onEnd }, true);
+      onEnd?.({ cancelled, error: failed && !cancelled ? why.slice(0, 600) : null });
     };
     child.on('error', e => end(-1, e.message));
     child.on('close', code => end(code));
