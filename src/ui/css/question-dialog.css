@@ -1,0 +1,60 @@
+/* The dialog that asks for a yes, a no or a text, over everything else. */
+
+.dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 60;
+  background: var(--shade);
+  transition: opacity .2s var(--ease);
+}
+.dlg-backdrop.on { opacity: 1; pointer-events: auto; }
+.drawer.dlg { width: min(420px, calc(100vw - 32px)); z-index: 61; }
+.dlg .drawer-head { border-bottom: 0; padding-bottom: 0; }
+.dlg .drawer-body { padding-top: 8px; flex: none; }
+.dlg-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--round);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: var(--text-field);
+  flex: none;
+  color: var(--bad);
+  background: var(--hover);
+}
+.dlg-msg {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+  white-space: pre-line;
+  font-size: var(--text-body);
+}
+.dlg-code {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  font: var(--text-small)/1.5 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--bg);
+  border: 0;
+  border-radius: var(--corner);
+  max-height: 50vh;
+  overflow: auto;
+}
+.dlg input.big { width: 100%; margin-top: 12px; }
+.dlg-err {
+  display: block;
+  color: var(--bad);
+  font-size: var(--text-small);
+  margin-top: 6px;
+}
+.dlg .drawer-foot { border-top: 0; padding-top: 4px; }
+.dlg #dlgOk.danger {
+  background: var(--hover);
+  color: var(--bad);
+  box-shadow: none;
+}
+.dlg #dlgOk.danger:hover { background: var(--hover2); }

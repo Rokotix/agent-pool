@@ -1,0 +1,94 @@
+/* Requests per minute on the Overview tab. */
+
+/* The chart takes the height the rest leaves free */
+#tabOverview { display: flex; flex-direction: column; }
+#tabOverview > * { flex: none; }
+#tabOverview > #activity {
+  flex: 1 0 auto;
+  max-height: 300px;
+  margin: 16px 18px 0;
+  display: flex;
+  flex-direction: column;
+}
+#activity h4 { flex: none; }
+.chart {
+  position: relative;
+  flex: 1;
+  min-height: 60px;
+  margin: 6px 6px 0 30px;
+  cursor: crosshair;
+}
+.chart svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.chart path { fill: none; vector-effect: non-scaling-stroke; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .area { fill: var(--accent); fill-opacity: .1; }
+.chart .line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart .yt {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font: 400 var(--text-label)/1 var(--mono);
+}
+.xt {
+  color: var(--muted);
+  font: 400 var(--text-label)/1 var(--mono);
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  margin: 10px 6px 0 30px;
+}
+.chart .dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--round);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--panel);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.chart .cross {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--stone);
+  pointer-events: none;
+}
+.chart .tip {
+  position: absolute;
+  top: -6px;
+  padding: 5px 8px;
+  background: var(--line);
+  color: var(--muted);
+  font: 400 var(--text-small)/1.3 var(--sans);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 1;
+}
+.chart .tip b { color: var(--ink); font-weight: 500; }
+.chart .sempty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.sempty { color: var(--muted); font-size: var(--text-note); }
+
+@media (max-width: 600px) {
+  #tabOverview > #activity { margin: 12px 12px 0; }
+}

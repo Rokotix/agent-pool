@@ -5,7 +5,7 @@ it, see the [README](../README.md).
 
 ## Run from source
 
-Requires Node 20 or newer.
+Requires Node 22.15 or newer.
 
 ```bash
 npm install          # once: fonts and desktop tooling
@@ -21,7 +21,7 @@ file is created.
 | Path | What it is |
 |---|---|
 | `src/server/` | Local HTTP server, started by `server.mjs`; see below |
-| `src/ui/` | The single-page UI (`index.html`) |
+| `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
@@ -39,7 +39,7 @@ file is created.
 |---|---|
 | `environment.mjs`, `engine.mjs`, `pool-config.mjs` | Paths and ports from the environment, running the engine, its config file |
 | `http-server.mjs`, `http-io.mjs`, `page-token.mjs` | Host and token checks, finding the route, reading and answering |
-| `page.mjs`, `page-assets.mjs` | The page, its logo and fonts |
+| `ui-files.mjs` | The page put together from its parts, its styles, scripts, logo and fonts, from an exact list of files |
 | `api/` | The endpoints, one file per area. Each gives a table of `[method, path, run]` |
 | `overview.mjs`, `account-views.mjs`, `settings-view.mjs`, `run-line.mjs` | What the page shows |
 | `command-policy.mjs`, `jobs.mjs`, `live-output.mjs` | Engine commands from the page, and their output |
@@ -170,7 +170,8 @@ survive. The previous proxy variables are saved in `data/ide-state.json` and a c
 ## Automatic order
 
 Accounts → **Auto order** sorts the accounts every minute so that quota about to expire unused goes first
-(scoring in `src/server/auto-order.mjs`). It works by writing each account's `priority`. The priorities
+(`src/server/auto-order.mjs`): a window that resets within 30 minutes with at least 3 % left up to the stop
+rule, the earliest reset first, then by how far the weekly quota is behind its pace. It works by writing each account's `priority`. The priorities
 from before are kept in `data/app-settings.json` and put back when it is turned off.
 
 ## Stop when out of quota
