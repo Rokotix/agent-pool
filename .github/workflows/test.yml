@@ -1,8 +1,10 @@
 # Tests: `npm test` for every pull request and every push to main. The Release workflow calls this one
 # too, and builds nothing unless it passes.
 #
-# Claude Code is not installed on the runners, so the tests that drive it are skipped. Windows is not
-# here: the tests are not known to pass on it (some expect Unix file permissions).
+# Claude Code is not installed on the runners, so the tests that drive it are skipped. `npm test` does not
+# run on Windows: it is not known to pass there (some tests expect Unix file permissions), so the `windows`
+# job runs only the trial of the program for editors. The full suite on Windows is tracked in
+# docs/development.md.
 name: Tests
 
 on:
@@ -42,3 +44,19 @@ jobs:
       # The tests need no install scripts, which would fetch the desktop tooling's binaries.
       - run: npm ci --ignore-scripts
       - run: npm test
+
+  windows:
+    # No unit tests yet: the list of test files that do pass on Windows is added later by the AGP.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build:windows
+      - run: node scripts/try-windows-editor.mjs
