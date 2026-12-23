@@ -76,6 +76,63 @@ test('turning writing off says how many messages were dropped', { skip }, async 
   await tg.wait(/turned off, so 1 message that was waiting was not sent/);
 });
 
+test('the end of a run leaves the wait for a message that went into the editor', { skip }, async () => {
+  const { tg, editor, mute } = await setUp();
+  await mute();
+  tg.say('LONG one');
+  await tg.wait(/Working on it/);
+  const opened = editor();
+  await sleep(1500);
+  tg.say('SLOW two');
+  await opened;
+  await tg.wait(/ANSWER to SLOW two/);
+});
+
+test('a tab that is opened and closed leaves the wait for a run', { skip }, async () => {
+  const { tg, open, mute } = await setUp();
+  await mute();
+  tg.say('LONG one');
+  await tg.wait(/Working on it/);
+  const tab = open();
+  await sleep(3000);
+  tab.kill('SIGKILL');
+  await tg.wait(/ANSWER to LONG one/);
+});
+
+test('a command ends the wait with its answer, though it is written down in other words', { skip }, async () => {
+  const { tg, editor, ask, mute } = await setUp();
+  await editor();
+  await mute();
+  tg.say('/review it');
+  await tg.wait(/ANSWER to \/review it/);
+  await sleep(3000);
+  assert.ok(await leftToComputer(ask));
+});
+
+test('a chat that is closed before a message was read says so', { skip }, async () => {
+  const { tg, editor } = await setUp();
+  const { child } = await editor();
+  tg.say('HANG one');
+  await tg.wait(/Working on it/);
+  await sleep(800);
+  tg.say('never read');
+  await tg.wait(/Sent\. The agent/);
+  child.stdin.end();
+  await tg.wait(/The chat was closed before the agent read this\. Send it again\./);
+  await sleep(1000);
+  assert.equal(tg.all(/closed before the agent read/).length, 1);
+});
+
+test('a chat that is closed after a message was read says nothing', { skip }, async () => {
+  const { tg, editor } = await setUp();
+  const { child } = await editor();
+  tg.say('HANG one');
+  await tg.wait(/Working on it/);
+  child.stdin.end();
+  await sleep(4000);
+  assert.equal(tg.all(/closed before the agent read/).length, 0);
+});
+
 test('a terminal is not closed when its agent went to work after the question', { skip }, async () => {
   const { tg, at, talk } = await setUp({ from: 'cli' });
   mkdirSync(at('terminal'));

@@ -58,7 +58,11 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
       const at = Date.now();
       setTimeout(() => scanAfresh().then(() => telegram.turnEnded(id, at)), ENDED_MS).unref();
     },
-    closed: id => telegram.runEnded(id, Date.now()),
+    // What it still said or read is in the transcript: looked at before anything is concluded.
+    closed(id) {
+      const at = Date.now();
+      scanAfresh().then(() => { if (telegram.editorClosed(id, at)) unsent.closed(chatOf(id)); });
+    },
     // Opening a chat in the editor ends what runs in it in the background, once that is done or after a while.
     async before(id) {
       if (await runEnds(id, RUN_ENDS_POLLS)) return;

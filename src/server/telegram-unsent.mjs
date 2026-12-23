@@ -23,6 +23,8 @@ export function createUnsent({ dataDir, notice }) {
   return {
     /** Writing was turned off while they waited. */
     off: (chat, n) => notice(chat, `Writing to agents was turned off, so ${were(n)}`),
+    /** The chat was closed in the editor. */
+    closed: chat => notice(chat, 'The chat was closed before the agent read this. Send it again.'),
     /** Written at once, as the app is about to end. A negative `n` takes some back. */
     quit({ id, project = '', title = '' }, n) {
       all.set(id, { id, project, title, n: (all.get(id)?.n || 0) + n });

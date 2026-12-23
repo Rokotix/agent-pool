@@ -205,7 +205,10 @@ Two options let Telegram act on this computer. They are off by default and can o
   `data/telegram-unsent.json` (mode 0600), and the user is told at the next start (`src/server/telegram-unsent.mjs`).
 - **Waiting for the answer** (`src/server/telegram-sent.mjs`): a chat written to from Telegram is marked until its turn is
   over, also when it was stopped or ended without an answer. Until then its answer and prompts go to Telegram whatever
-  the options say. Times are compared, as an answer from just before the message is not its answer.
+  the options say. Times are compared, as an answer from just before the message is not its answer. The end of a run in
+  the background ends only the wait for that run, and a closed tab only the wait for what went into it; words it had not
+  read yet are reported as not read. Claude Code writes many commands down in other words than were typed (`/review` as
+  `/code-review`), so a message that starts with `/` is not waited for in the transcript.
 - **Whose words** (`src/server/user-lines.mjs`): what waited while the agent was at work can become one line of the
   transcript: joined with line breaks when all was plain text, else as blocks of one message (seen with Claude Code
   2.1.356). Each message is reported once, and what came from Telegram is taken out.

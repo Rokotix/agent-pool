@@ -687,7 +687,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     notice(chat, text, cancelId) {
       push(`**${plainLabel(chat)}**\n${text}`, cancelId ? { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } } : {}, cancelId || chat.id);
     },
-    sending: sent.sending, turnEnded, runEnded: sent.runEnded,
+    sending: sent.sending, turnEnded, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
     /** Whether the user waits for an answer to something sent from here. */
     awaits: id => sent.since(id) != null,
     /** Only one place can write to a chat at a time: the user decides. */
