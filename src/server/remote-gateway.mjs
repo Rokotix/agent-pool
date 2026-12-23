@@ -30,9 +30,10 @@ function refusedPath(url) {
   return /^\/(teamclaude|teamrouter)(\/|$)/i.test(String(url || '').split('?')[0]);
 }
 
-// The proxy puts the target straight behind the upstream's address. One that is not a path, such as
-// "evil://x/v1/messages", would change the host there, and an account's credential would go to that host.
-const isPath = url => String(url || '').startsWith('/');
+// The proxy puts the target straight behind the upstream's address, unless it is an http(s) address, which it
+// fetches without an account's credential. Anything else, such as "evil://x/v1/messages", would change the host
+// there, and the credential would go to that host.
+const knownForm = url => /^(\/|https?:\/\/)/i.test(String(url || ''));
 
 const toProxy = (req, port) =>
   ({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: cleanHeaders(req.headers, port) });
@@ -60,7 +61,7 @@ export async function startGateway({ proxyPort, readConfig, tap }) {
 
   async function onRequest(req, res) {
     if (!req.headers['x-api-key']) return deny(res, 401, 'Agent Pool: this device has no key (x-api-key).');
-    if (!isPath(req.url)) return deny(res, 400, 'Agent Pool: the request target must be a path.');
+    if (!knownForm(req.url)) return deny(res, 400, 'Agent Pool: the request target must be a path or an http address.');
     if (refusedPath(req.url)) return deny(res, 403, 'Agent Pool: control routes are only available on the host machine.');
     const port = await proxyPort();
     if (!port || !(await portOpen(port))) return deny(res, 503, 'Agent Pool: the proxy on the host machine is off.');
@@ -89,7 +90,7 @@ export async function startGateway({ proxyPort, readConfig, tap }) {
     };
     socket.on('error', () => {});
     if (!req.headers['x-api-key']) return fail(401, 'Unauthorized');
-    if (!isPath(req.url)) return fail(400, 'Bad Request');
+    if (!knownForm(req.url)) return fail(400, 'Bad Request');
     if (refusedPath(req.url)) return fail(403, 'Forbidden');
     const port = await proxyPort();
     if (!port || !(await portOpen(port))) return fail(503, 'Service Unavailable');
