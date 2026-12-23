@@ -17,7 +17,7 @@ export async function wrapOne({ ide, dataDir, port, program, ours }) {
   let cur;
   try { cur = await readSettings(ide); } catch { return false; }
   if (!cur.text.trim()) return false;
-  const m = scan(cur.text).members.find(x => x.key === WRAPPER);
+  const m = scan(cur.text).members.findLast(x => x.key === WRAPPER);
   const now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
   const want = program && describe(cur.entries, port).state === 'connected' ? program : null;
   if (now && now !== ours) return !!want;

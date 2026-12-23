@@ -83,9 +83,11 @@ const stripJsonc = s => {
       i = e;
       continue;
     }
+    // A comma before a closing bracket is left out; strings were copied whole above, so theirs stay.
+    if (s[i] === ',' && /[}\]]/.test(s[skip(s, i + 1)] ?? '')) { i++; continue; }
     out += s[i++];
   }
-  return out.replace(/,(\s*[}\]])/g, '$1');
+  return out;
 };
 export const parseValue = src => JSON.parse(stripJsonc(src));
 
@@ -94,26 +96,31 @@ function indentOf(t, pos) {
   return /^[ \t]*/.exec(t.slice(ls))[0];
 }
 
-function formatEntries(entries, indent) {
+// One line per entry, with every field it has and in its order. Line breaks inside strings stay escaped.
+const oneLine = e => JSON.stringify(e, null, 1).replace(/\n\s*/g, ' ');
+
+function formatEntries(entries, indent, eol) {
   if (!entries.length) return '[]';
   const step = indent.includes('\t') ? '\t' : ' '.repeat(Math.max(2, indent.length || 4));
   const inner = indent + (indent ? step.slice(0, indent.length) || step : step);
-  const lines = entries.map(e => `${inner}{ "name": ${JSON.stringify(e.name)}, "value": ${JSON.stringify(e.value)} }`);
-  return '[\n' + lines.join(',\n') + `\n${indent}]`;
+  const lines = entries.map(e => inner + oneLine(e));
+  return `[${eol}${lines.join(`,${eol}`)}${eol}${indent}]`;
 }
 
 // Set (entries = array, or a string) or remove (entries = null) one member, leaving the rest of the text alone.
 export function setMember(t, entries, key) {
-  const format = indent => typeof entries === 'string' ? JSON.stringify(entries) : formatEntries(entries, indent);
-  if (!t.trim()) t = '{\n}\n';
+  const eol = /\r?\n/.exec(t)?.[0] ?? '\n';    // what is put in ends its lines as the file does
+  const format = indent => typeof entries === 'string' ? JSON.stringify(entries) : formatEntries(entries, indent, eol);
+  if (!t.trim()) t = `{${eol}}${eol}`;
   const { open, close, members } = scan(t);
-  const idx = members.findIndex(m => m.key === key);
+  const idx = members.findLastIndex(m => m.key === key);    // of a key written twice, an editor takes the last
   if (entries === null) {
     if (idx < 0) return t;
     // Remove only the member itself (its own line when it has one) and one comma; comments stay.
     const m = members[idx];
     const nl = t.lastIndexOf('\n', m.keyStart - 1);
-    const start = /^[ \t]*$/.test(t.slice(nl + 1, m.keyStart)) && nl >= 0 ? nl : m.keyStart;
+    const ownLine = nl >= 0 && /^[ \t]*$/.test(t.slice(nl + 1, m.keyStart));
+    const start = ownLine ? nl - (t[nl - 1] === '\r' ? 1 : 0) : m.keyStart;
     const after = skip(t, m.valueEnd);
     if (t[after] === ',') return t.slice(0, start) + t.slice(m.valueEnd, after) + t.slice(after + 1);
     let out = t.slice(0, start) + t.slice(m.valueEnd);
@@ -129,18 +136,22 @@ export function setMember(t, entries, key) {
   }
   const indent = members.length ? indentOf(t, members[members.length - 1].keyStart) : '    ';
   const member = `${JSON.stringify(key)}: ${format(indent)}`;
-  if (!members.length) return t.slice(0, open + 1) + `\n${indent}${member}\n` + t.slice(close);
+  if (!members.length) {    // comments between the braces stay, and ours starts a new line so that none swallows it
+    const inside = t.slice(open + 1, close).trimEnd();
+    return t.slice(0, open + 1) + inside + `${eol}${indent}${member}${eol}` + t.slice(close);
+  }
   const last = members[members.length - 1];
   const after = skip(t, last.valueEnd);
   const hasComma = t[after] === ',';
   let at = hasComma ? after + 1 : last.valueEnd;
   let lead = hasComma ? '' : ',';
   // Keep a comment that ends the last member's line on that line: insert after it.
-  const eol = t.indexOf('\n', at);
-  if (eol >= 0 && /^[ \t]*(\/\/.*)?\r?$/.test(t.slice(at, eol))) {
+  const lineEnd = t.indexOf('\n', at);
+  if (lineEnd >= 0 && /^[ \t]*(\/\/.*)?\r?$/.test(t.slice(at, lineEnd))) {
     if (!hasComma) { t = t.slice(0, at) + ',' + t.slice(at); lead = ''; }
     at = t.indexOf('\n', at);
-    return t.slice(0, at) + `\n${indent}${member}` + t.slice(at);
+    if (t[at - 1] === '\r') at--;
+    return t.slice(0, at) + `${eol}${indent}${member}` + t.slice(at);
   }
-  return t.slice(0, at) + lead + `\n${indent}${member}` + t.slice(at);
+  return t.slice(0, at) + lead + `${eol}${indent}${member}` + t.slice(at);
 }

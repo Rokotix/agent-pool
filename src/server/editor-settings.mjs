@@ -12,16 +12,16 @@ export async function readSettings(ide) {
   const path = join(userDir(ide), 'settings.json');
   let text = '';
   try { text = await readFile(path, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  let entries = null;
+  let entries = null, problem = null;    // entries: the list as the user wrote it, whatever is in it
   if (text.trim()) {
-    const m = scan(text).members.find(x => x.key === KEY);
+    const m = scan(text).members.findLast(x => x.key === KEY);
     if (m) {
       const v = parseValue(text.slice(m.valueStart, m.valueEnd));
-      const named = Array.isArray(v) ? v.filter(e => e && typeof e.name === 'string') : [];
-      entries = named.map(e => ({ name: e.name, value: String(e.value ?? '') }));
+      if (Array.isArray(v)) entries = v;
+      else problem = `"${KEY}" in ${path} is not a list. Change it to a list ([ ]) or delete that setting, then try again.`;
     }
   }
-  return { path, text, entries };
+  return { path, text, entries, problem };
 }
 
 const portOf = u => {
@@ -32,7 +32,7 @@ const local = u => {
 };
 
 export function describe(entries, port) {
-  const get = n => entries?.find(e => e.name === n)?.value;
+  const get = n => String(entries?.find(e => e?.name === n)?.value ?? '');
   const base = get('ANTHROPIC_BASE_URL'), hp = get('HTTPS_PROXY') || get('https_proxy');
   if (base && local(base) && portOf(base) === port && !hp) return { state: 'connected', text: `Agent Pool · :${port}` };
   if (hp) return { state: 'other', text: local(hp) ? `Proxy :${portOf(hp)}${portOf(hp) === 3456 ? ' (main proxy)' : ''}` : `Proxy ${hp}` };

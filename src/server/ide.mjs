@@ -50,7 +50,8 @@ export function createIde({ dataDir, port: getPort }) {
       if (!cli && !hasDir) continue;
       let cur, error = null;
       try { cur = await readSettings(ide); } catch (e) { error = `settings.json could not be read: ${e.message}`; }
-      const d = cur ? describe(cur.entries, port) : { state: 'none', text: '—' };
+      if (cur?.problem) error = cur.problem;
+      const d = cur && !cur.problem ? describe(cur.entries, port) : { state: 'none', text: '—' };
       out.push({
         id: ide.id, name: ide.name, cli: !!cli,
         running: !!app && ps.includes(app + '/'),
@@ -87,16 +88,19 @@ export function createIde({ dataDir, port: getPort }) {
     if (!port) throw new Error('No proxy port in the config.');
     const log = [];
     await writeTarget(ide);                   // refused before anything is installed or written
+    const early = await readSettings(ide);              // settings that are refused: nothing is done at all
+    if (early.problem) throw new Error(early.problem);
     await ensureExtension(ide, log);
 
     const cur = await readSettings(ide);
+    if (cur.problem) throw new Error(cur.problem);
     const state = await loadState();
     // Keep the first snapshot: reconnecting must not overwrite the values from before Agent Pool.
     if (!state[ide.id]) {
-      const previous = cur.entries ? cur.entries.filter(e => MANAGED.has(e.name)) : null;
+      const previous = cur.entries ? cur.entries.filter(e => MANAGED.has(e?.name)) : null;
       state[ide.id] = { previous, keyExisted: !!cur.entries, at: new Date().toISOString() };
     }
-    const keep = (cur.entries || []).filter(e => !MANAGED.has(e.name));
+    const keep = (cur.entries || []).filter(e => !MANAGED.has(e?.name));
     const next = [...keep, { name: 'ANTHROPIC_BASE_URL', value: `http://localhost:${port}` }];
     const text = setMember(cur.text, next, KEY);
     parseValue(text);                                            // never write something that no longer parses
@@ -112,6 +116,7 @@ export function createIde({ dataDir, port: getPort }) {
   async function disconnect(id) {
     const ide = byId(id);
     const cur = await readSettings(ide);
+    if (cur.problem) throw new Error(cur.problem);
     const state = await loadState();
     const snap = state[ide.id];
     // Without a record, an editor that points at this pool is still taken off it; any other is left as it is.
@@ -119,7 +124,7 @@ export function createIde({ dataDir, port: getPort }) {
       return { ok: true, log: [`${ide.name} was not connected by Agent Pool: nothing was changed.`] };
     }
     await writeTarget(ide);
-    const ours = e => (snap ? MANAGED.has(e.name) : e.name === 'ANTHROPIC_BASE_URL');
+    const ours = e => (snap ? MANAGED.has(e?.name) : e?.name === 'ANTHROPIC_BASE_URL');
     const keep = (cur.entries || []).filter(e => !ours(e));
     const restored = [...keep, ...(snap?.previous || [])];
     const next = restored.length || snap?.keyExisted ? restored : null;
