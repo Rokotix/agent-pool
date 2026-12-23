@@ -150,7 +150,8 @@ survive. The previous proxy variables are saved in `data/ide-state.json` and a c
 ## Automatic order
 
 Accounts → **Auto order** sorts the accounts every minute so that quota about to expire unused goes first
-(scoring in `src/server/auto-order.mjs`). It works by writing each account's `priority`. The priorities
+(`src/server/auto-order.mjs`): a window that resets within 30 minutes with at least 3 % left up to the stop
+rule, the earliest reset first, then by how far the weekly quota is behind its pace. It works by writing each account's `priority`. The priorities
 from before are kept in `data/app-settings.json` and put back when it is turned off.
 
 ## Stop when out of quota
