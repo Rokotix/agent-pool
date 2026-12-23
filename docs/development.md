@@ -30,6 +30,20 @@ file is created.
 | `docs/` | This page and the README screenshot |
 | `data/` | Config, state and backups. Holds account tokens: git-ignored |
 
+## Tests
+
+```bash
+npm test                          # test/: the Telegram side, about a minute
+node scripts/smoke.mjs            # the app starts; --packaged after a build
+```
+
+The tests start the app from the source tree in throwaway folders, with a home of their own and free ports, so
+they can run next to a running Agent Pool. Telegram and the Messages API are fakes in `test/support/`.
+
+The `test/agent-*.test.mjs` files drive the real Claude Code program against the fake API. It is taken from
+`PATH`, or from `CL=/path/to/claude`. Those that open a terminal need `python3` as well. Without them, and on
+Windows, these tests are skipped and say why.
+
 ## Desktop app
 
 The desktop app is the same UI in its own window. It starts the server itself, on its own Electron
@@ -164,6 +178,9 @@ tool calls are put into words (`src/server/words.mjs`).
 - **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
   sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
+- **Quota on request** (`src/server/telegram-quota.mjs`): `/quota`, `/claude` and `/codex` word what the app's
+  own page shows (`overview()`), so nothing is asked of Anthropic or OpenAI. A long list is one message in pages,
+  and Refresh changes it in place.
 
 Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
 

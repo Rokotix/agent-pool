@@ -14,6 +14,7 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createPrompts } from './approvals.mjs';
+import { createQuota, QUOTA_COMMANDS } from './telegram-quota.mjs';
 import { prose } from './words.mjs';
 import { POOL_COMMANDS, createPoolPanel } from './telegram-pool.mjs';
 
@@ -23,7 +24,7 @@ const STALE_S = 300;                      // a command older than this was sent 
 const PAGE = 3;                           // turns shown of a chat at a time
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/, MAX_IMAGE = 3_700_000;   // the API takes 5 MB, as base64
 const STEP_LINES = 12, STEP_EVERY = 5000;
-const COMMANDS = [['chats', 'Open a chat'], ['exit', 'Leave the chat that is open here'], ['model', 'Change the model and effort of this chat'], ['mode', 'Choose what the agent may do without asking'], ...POOL_COMMANDS];
+const COMMANDS = [['chats', 'Open a chat'], ['exit', 'Leave the chat that is open here'], ['model', 'Change the model and effort of this chat'], ['mode', 'Choose what the agent may do without asking'], ...QUOTA_COMMANDS, ...POOL_COMMANDS];
 const keyOf = id => createHash('sha256').update(id).digest('hex').slice(0, 12);   // buttons carry 64 bytes at most
 const wait = (ms, signal) => new Promise(r => {
   const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
@@ -97,7 +98,7 @@ export function split(text, max = PART) {
   return parts;
 }
 
-export function createTelegram({ dataDir, demo = false, getChats, getChat, conversation, sendToAgent, cancelRun, models, setModel, state, folder = () => null, pool }) {
+export function createTelegram({ dataDir, demo = false, overview, getChats, getChat, conversation, sendToAgent, cancelRun, models, setModel, state, folder = () => null, pool }) {
   const FILE = join(dataDir, 'telegram.json');
   // send: whether answers are sent at all. all: from every chat but the muted; otherwise from those in
   // follow, session id -> when it was turned on.
@@ -193,6 +194,11 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
       }
     } finally { sending = false; }
   }
+
+  const quota = createQuota({
+    overview, send: push,
+    edit: (id, text, buttons) => now('editMessageText', text, { message_id: id, reply_markup: { inline_keyboard: buttons } }),
+  });
 
   const label = c => [c.project, c.title].filter(Boolean).join(' · ') || c.id.split('/').pop().slice(0, 8);
   const plainLabel = c => label(c).replace(/[*`\n]/g, '');
@@ -387,8 +393,9 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     push(skip ? status : `${status}\n\n${writingTo(c)}`, older.length ? { reply_markup: { inline_keyboard: [older] } } : {}, c.id);
   }
   /** @returns {{ notice?: string, list?: boolean, markup?: object }} what to change on the message with the button */
-  async function onButton(data, markup) {
+  async function onButton(data, markup, messageId) {
     const [kind, key, arg] = data.split(':');
+    if (kind === 'quota') return quota.press(data, messageId);
     if (kind === 'p' || kind === 'q') return { notice: prompts.press(data) };
     if (kind === 'x') return { notice: cfg.control && await cancelRun(getChats().find(c => keyOf(c.id) === key)?.id) ? 'Stopping…' : 'It is not running any more.' };
     if (kind === 'r' || kind === 's') {
@@ -565,6 +572,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     else if (/^Sending: (on|off)$/.test(word)) text = '/off';
     else if (/^Steps: (on|off)$/.test(word)) text = '/steps';
     if (poolPanel.wants(text)) return poolPanel.command(text, m.date);
+    if (await quota.command(text)) return;
     if (/^\/exit\b/.test(text)) {
       const c = cfg.current && getChat(cfg.current), was = cfg.current;
       await pick(null);
@@ -613,7 +621,8 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     if (q) {
       if (q.message?.chat?.id !== cfg.chatId) return;
       if (poolPanel.owns(q.data)) return poolPanel.press(q);
-      const { notice, list, markup } = await onButton(String(q.data || ''), q.message.reply_markup).catch(e => ({ notice: e.message }));
+      const { notice, list, markup } = await onButton(String(q.data || ''), q.message.reply_markup, q.message.message_id)
+        .catch(e => ({ notice: e.message }));
       await call('answerCallbackQuery', { callback_query_id: q.id, ...(notice ? { text: notice.slice(0, 190) } : {}) }).catch(() => {});
       if (markup) await call('editMessageReplyMarkup', { chat_id: cfg.chatId, message_id: q.message.message_id, reply_markup: markup }).catch(() => {});
       if (list) await call('editMessageText', { chat_id: cfg.chatId, message_id: q.message.message_id, ...chatsMessage() }).catch(() => {});
