@@ -21,12 +21,12 @@ function showStep(step) {
   $('#wzNext').hidden = !hasButtons;
   $('#wzNext').textContent = step === 'done' ? 'Try again' : (kind?.next || 'Start');
   if (step === 'form') showForm(kind);
+  validate();   // every step, so that none keeps the button as a form left it
 }
 function showForm(kind) {
   for (const el of $$('[data-for]')) el.hidden = el.dataset.for !== wizard.kind;
   $('#wzHint').hidden = !kind.hint;
   $('#wzHint').textContent = kind.hint || '';
-  validate();
   setTimeout(() => $('[data-for]:not([hidden]) input')?.focus(), 50);
 }
 function validate() {
