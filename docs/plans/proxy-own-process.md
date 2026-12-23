@@ -1,6 +1,7 @@
 # The proxy as a process of its own
 
-Status: draft. Written by: AGP. The code starts after `refactor/split-server` is merged; file names below are those after it.
+Status: approved. Written by: AGP. Step 2 is done. The other code starts after `refactor/split-server` is merged; file names below are those
+after it.
 
 ## Goal
 
@@ -86,14 +87,17 @@ over 5 hand-overs: no retry, no error. A hand-over takes 0.2 to 0.9 s; a proxy t
 
 In the app, `src/server/proxy-control.mjs` is the client, and `proxy-process.mjs` keeps its functions but works over it.
 
-**Changes in `engine/`**, needed because they concern its insides: `refresh-lock.js` (about 40 lines) and one call in
+**Changes in `engine/`**, needed because they concern its insides: `refresh-lock.js` and one call in
 `CredentialSync.coordinateRefresh`, which the proxy and the engine's commands both pass; `pool-host.js` (one object) and five places in
 `index.js`: take a socket instead of a port, say when it listens and is ready, no refusals and no state written while handing over.
 
-**The lock.** A renewal takes `agent-pool.json.<token hash>.refresh`, 64 KB so that a full disk is noticed before the token is used. It
-reads the account from the config again: a token renewed by somebody else is taken over, not renewed. The new token is saved before the
-lock goes. A lock is stale when its process is gone or after 60 s (a renewal is given up after 30 s). Without a lock: keep the token,
-never renew.
+**The lock** (step 2, `engine/src/refresh-lock.js`). A renewal takes `agent-pool.json.<hash of the account's id>.refresh`, which holds 64 KB
+or more so that a full disk is noticed before the token is used. It reads the account from the config again: a token somebody else renewed,
+or a new sign-in, is taken over. The new token is saved before the lock goes, never over a sign-in that arrived meanwhile.
+A lock is broken at once when its process is gone, else after 30 s without a sign of life (the holder touches it every 2 s). That is counted
+in time spent looking, not by the clock. A renewal gets 45 s with all its tries (it was up to 91 s), and nobody waits longer than 60 s. A
+token that still works is used meanwhile. A lock that cannot be removed is passed over.
+When the config cannot be saved, nothing is renewed: the account works until its token expires, and again from the moment it can be saved.
 
 **Finding and proving.** The proxy listens on `data/proxy.sock` (Windows: a named pipe with a random name). Each side sends a random
 number and gets it back signed (HMAC) with the secret in `proxy.json`; the secret itself is never sent. Only then does the app count the
@@ -170,8 +174,8 @@ killed.
 
 | # | Task | Level | Files | After |
 |---|---|---|---|---|
-| 1 | **First step, helps at once:** the proxy starts with the app unless stopped, and quitting waits up to 10 s for open answers and renewals. Sessions keep their account | AGP | `proxy-process`, `app-settings`, `pool-config`, `shutdown`, `config-edit` (`.mjs`), `main.cjs` | split |
-| 2 | The renewal lock, cases 1 to 6 | AGP | `engine/src/refresh-lock.js`, `credential-sync.js`, `UPSTREAM.md` | - |
+| 1 | **First step, helps at once:** the proxy starts with the app unless stopped, and quitting waits up to 10 s for open answers and renewals. Sessions keep their account | AGP | `proxy-process`, `app-settings`, `pool-config`, `shutdown`, `config-edit` (`.mjs`), `main.cjs`, `engine/src/index.js` (case 5) | split |
+| 2 | Done: the renewal lock, cases 1 to 4 and 6 | AGP | `engine/src/refresh-lock.js`, `credential-sync.js`, `UPSTREAM.md` | - |
 | 3 | The own process and its channel | AGP | `src/proxy/*`, `engine/src/pool-host.js`, `index.js` | 2 |
 | 4 | The app finds, starts, watches and stops it | AGP | `proxy-control`, `proxy-process`, `overview`, `awake` (`.mjs`) | 1, 3 |
 | 5 | Quit choice, menu, texts, "finishing" on the page | AGS | `main.cjs`, `src/ui/` | 4 |
@@ -185,9 +189,9 @@ On Windows step 1 only restarts the proxy: a signal ends a process there at once
 
 ## Questions and answers
 
-1. May the proxy stay after "Quit"? Recommended: yes, with the question at the first Quit.
-2. Windows and AppImage: is a pause during an update enough at first? Recommended: yes. Avoiding it needs a copy of the runtime (about 250
-   MB on macOS) outside the app folder, and somebody to try it on.
-3. Remote devices go through a gateway inside the app, so they are still cut when it quits. Recommended: a feature of its own, after this
-   one.
-4. May step 1, together with step 2, go out as a release of its own? Recommended: yes, it already ends the waiting for idle agents.
+Decided by the lead, 2026-12-23:
+
+1. May the proxy stay after "Quit"? Yes, with the question at the first Quit.
+2. Windows and AppImage: a pause during an update? Yes, enough at first.
+3. Remote devices, still cut when the app quits: a feature of its own, later.
+4. Steps 1 and 2 go into a build of their own on the owner's computer. A public release waits for the owner's word.

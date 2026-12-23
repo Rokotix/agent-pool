@@ -97,6 +97,7 @@
 // on another install — one config on two machines — and two renewals of it
 // would kill one another.
 
+import { renewOnce } from './refresh-lock.js';
 import { hostname } from 'node:os';
 import { callbackCall, callbackSessionOf, loadCallbackToken } from './callback-auth.js';
 import { isTokenExpired } from './oauth.js';
@@ -1199,7 +1200,8 @@ export class CredentialSync {
       this._renewedFrom.set(account, from);
       return tokens;
     };
-    if (!await this.isSignedIn()) return refresh();
+    // Agent Pool: ordered among the processes of this computer (refresh-lock.js).
+    if (!await this.isSignedIn()) return renewOnce(account, refresh, force);
     const name = safeLine(account.name, 64);
     let row;
     try {
