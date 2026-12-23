@@ -1,6 +1,6 @@
 # Split src/server/server.mjs into modules
 
-Status: in work. Written by: AGP
+Status: done, waiting for review. Written by: AGP
 
 ## Goal
 
@@ -48,7 +48,7 @@ is passed in by `server.mjs`. Importing a module starts nothing: no timer, no pr
 | `http-server.mjs` | Host check, token check, finding the route | none |
 | `http-io.mjs` | Sends an answer, reads a body | none |
 | `page-token.mjs` | The token of this launch | the token |
-| `page.mjs` | Serves the page | none |
+| `page.mjs`, `page-assets.mjs` | Serves the page, its logo and fonts | none |
 | `shutdown.mjs` | Signals and the desktop app's messages | none |
 | `api/*.mjs` | One table of routes per area: `[method, path, run]` | none |
 
