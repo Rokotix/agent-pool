@@ -1,6 +1,6 @@
 # Split the page into files
 
-Status: in work. Written by: AGP
+Status: in review. Written by: AGP
 
 ## Goal: what is needed, and what "done" means
 
@@ -83,8 +83,9 @@ not shown half filled.
 
 1. Server: `src/server/ui-files.mjs` and the lines of `server.mjs` that served the page. AGP.
 2. Markup, styles and modules in `src/ui/`. AGP, after 1.
-3. Checks above. AGP, after 2.
+3. Checks above. Cases 1 to 4 stay as `test/ui-files.test.mjs`; 5 to 7 were a one-time comparison with the old page. AGP, after 2.
 
 ## Questions and answers
 
-None open.
+Were three screenshots at 480 px different? Yes, by one colour level of 255 at the edge of the output dialog, with equal
+computed styles: drawing noise, not a change.
