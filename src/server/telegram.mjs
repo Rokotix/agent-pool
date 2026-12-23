@@ -14,6 +14,7 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createPrompts } from './approvals.mjs';
+import { createClear } from './telegram-clear.mjs';
 import { prose } from './words.mjs';
 
 const API = process.env.AP_TELEGRAM_API || 'https://api.telegram.org';
@@ -22,7 +23,8 @@ const STALE_S = 300;                      // a command older than this was sent 
 const PAGE = 3;                           // turns shown of a chat at a time
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/, MAX_IMAGE = 3_700_000;   // the API takes 5 MB, as base64
 const STEP_LINES = 12, STEP_EVERY = 5000;
-const COMMANDS = [['chats', 'Open a chat'], ['exit', 'Leave the chat that is open here'], ['model', 'Change the model and effort of this chat'], ['mode', 'Choose what the agent may do without asking']];
+const COMMANDS = [['chats', 'Open a chat'], ['exit', 'Leave the chat that is open here'], ['model', 'Change the model and effort of this chat'], ['mode', 'Choose what the agent may do without asking'],
+  ['clear', 'Empty only this window; the chat with the agent goes on']];
 const keyOf = id => createHash('sha256').update(id).digest('hex').slice(0, 12);   // buttons carry 64 bytes at most
 const wait = (ms, signal) => new Promise(r => {
   const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
@@ -303,7 +305,10 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     try {
       if (l.message) await now('editMessageText', text, { message_id: l.message });
       else { const m = await now('sendMessage', text, { disable_notification: true }); l.message = m.message_id; remember(m, l.chat.id); }
-    } catch (e) { if (e.retryAfter) stepsAt = Date.now() + e.retryAfter * 1000; }
+    } catch (e) {
+      if (e.retryAfter) stepsAt = Date.now() + e.retryAfter * 1000;
+      if (/message to edit not found/i.test(e.message)) { l.message = null; l.dirty = true; }    // deleted: a new one
+    }
     l.busy = false;
   }
   setInterval(flushSteps, 1500).unref();
@@ -329,6 +334,11 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     held.set(key, { ...m, at: Date.now() });
     if (held.size > 50) held.delete(held.keys().next().value);
     return key;
+  };
+  /** Asks about a message that is held. Kept with it, to be asked again when the window is emptied. */
+  const askHeld = (key, ...question) => {
+    held.get(key).again = () => push(...question);
+    push(...question);
   };
   const MENU = { chats: 'Chats', exit: 'Exit chat', model: 'Model', mode: 'Mode' };
   /** The buttons under the text field; sent again when what they say changes. */
@@ -552,6 +562,16 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
       push(`**${plainLabel(chat)}**\nThe mode is now ${modeName(v)}: it ${MODES[v][1]}.${open ? '' : ' That holds from your next message on.'}`, menu(), chat.id);
     } catch (e) { push(`**${plainLabel(chat)}**\nThe mode was not changed: ${e.message}`, {}, chat.id); }
   }
+  const clear = createClear({
+    call, wait, link: () => cfg, say: push, askAgain: prompts.askAgain,
+    emptied(low, top) {
+      for (const [id, l] of live) {
+        if (!(l.message >= low && l.message <= top)) continue;
+        l.message = null; l.dirty = Date.now() - atWork.get(id) < 10 * 60_000;
+      }
+      for (const h of held.values()) if (Date.now() - h.at < STALE_S * 1000) h.again?.();
+    },
+  });
   async function onText(m, pictures = []) {
     let text = (m.text || m.caption || '').trim();
     const to = m.reply_to_message?.message_id;
@@ -566,6 +586,10 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
       const c = cfg.current && getChat(cfg.current), was = cfg.current;
       await pick(null);
       return push(was ? `You left ${c ? `**${plainLabel(c)}**` : 'the chat'}. Tap **Chats** to open one.` : 'No chat is open here. Tap **Chats** to open one.', menu());
+    }
+    if (/^\/clear\b/i.test(text)) {
+      if (!m.date || Date.now() / 1000 - m.date <= STALE_S) clear(m.message_id).catch(e => { error = e.message; });   // polling goes on
+      return;
     }
     if (/^\/(on|off|stop)\b/.test(text)) return push('To stop the sounds, mute this chat in Telegram. What is sent here is chosen in Agent Pool: Settings → Telegram.', menu());
     if (/^\/model\b/.test(text)) return onModel(text.slice(6).trim());
@@ -593,7 +617,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     const choice = getChats().filter(canWrite).slice(0, 30);
     if (!choice.length) return push('No Claude Code chat is running in the pool right now, so there is nothing to write to.', menu());
     const key = hold({ msg });
-    push(cfg.current ? 'The chat you picked is not in the pool any more. Which chat is this for?' : 'Which chat is this for?', { reply_markup: { inline_keyboard: choice.map(c => [{ text: label(c).slice(0, 120), callback_data: `s:${key}:${keyOf(c.id)}` }]) } });
+    askHeld(key, cfg.current ? 'The chat you picked is not in the pool any more. Which chat is this for?' : 'Which chat is this for?', { reply_markup: { inline_keyboard: choice.map(c => [{ text: label(c).slice(0, 120), callback_data: `s:${key}:${keyOf(c.id)}` }]) } });
   }
   const howTo = () => `Use the buttons below. Tap **Chats** to open one${cfg.control ? ', then just type to write to it' : ''}.`;
   async function onUpdate(u) {
@@ -694,7 +718,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
       // Written while the last question is still open: one question for all of it.
       for (const [k, h] of held) if (h.chat?.id === chat.id && Date.now() - h.at < STALE_S * 1000) { msg = joined([h.msg, msg]); held.delete(k); }
       const key = hold({ chat, msg });
-      push(`**${plainLabel(chat)}**\n${open ? `This chat is open on the computer. A chat can only go on in one place at a time.\n\nClose it there and send your message now? You can open it again on the computer later, with everything said here.`
+      askHeld(key, `**${plainLabel(chat)}**\n${open ? `This chat is open on the computer. A chat can only go on in one place at a time.\n\nClose it there and send your message now? You can open it again on the computer later, with everything said here.`
         : 'I cannot tell whether this chat is open on the computer. If it is, close it there first: written to from two places, a chat loses messages.'}`,
         { reply_markup: { inline_keyboard: [[{ text: open ? 'Close it there and send' : 'It is closed, send now', callback_data: `r:${key}` }]] } }, chat.id);
     },

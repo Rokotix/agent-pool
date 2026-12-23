@@ -68,23 +68,26 @@ export function createPrompts(ui) {
   function finish(p, decision, note) {
     if (!open.delete(p.id)) return;
     for (const [m, x] of byMessage) if (x === p) byMessage.delete(m);
+    p.note = note;
     p.resolve(decision ? { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } } : null);
     if (p.message) ui.edit(p.message, `${p.text}\n\n${note}`, []).catch(() => {});
   }
   async function show(p, text, buttons, note) {
-    if (p.message) { byMessage.delete(p.message); await ui.edit(p.message, `${p.text}\n\n${note}`, []).catch(() => {}); }
+    const was = p.message;
+    if (was && note) { byMessage.delete(was); await ui.edit(p.message, `${p.text}\n\n${note}`, []).catch(() => {}); }
     p.text = text;
-    p.message = await ui.ask(text, buttons, p.chat);
+    p.message = await (p.sent = ui.ask(text, buttons, p.chat));
+    byMessage.delete(was);
     if (open.has(p.id)) byMessage.set(p.message, p);
-    else ui.edit(p.message, `${text}\n\nAnswered on the computer.`, []).catch(() => {});   // while it was being sent
+    else ui.edit(p.message, `${text}\n\n${p.note}`, []).catch(() => {});   // while it was being sent
   }
   const qButtons = (p, q) => [
     ...q.options.map((o, i) => [{ text: `${p.picked.has(i) ? '[x] ' : ''}${o.label}`.slice(0, 100), callback_data: `q:${p.id}:${p.q}:${i}` }]),
     ...(q.multiSelect ? [[{ text: 'Done', callback_data: `q:${p.id}:${p.q}:done` }]] : []),
   ];
-  function askQuestion(p, note) {
+  function askQuestion(p, note, picked = new Set()) {
     const q = p.questions[p.q];
-    p.picked = new Set();
+    p.picked = picked;
     const list = q.options.map(o => `• **${String(o.label).replace(/\*/g, '')}**${o.description ? `: ${prose(o.description)}` : ''}`).join('\n');
     return show(p, `**${p.label}**\n${p.questions.length > 1 ? `Question ${p.q + 1} of ${p.questions.length}` : 'Question'}\n\n${prose(q.question)}\n\n${list}\n\n${q.multiSelect ? 'Tap one or more, then Done. Or type your own answer.' : 'Tap an answer, or type your own.'}`.slice(0, 3900), qButtons(p, q), note);
   }
@@ -104,23 +107,41 @@ export function createPrompts(ui) {
         let sent;
         if (tool === 'AskUserQuestion' && Array.isArray(p.input.questions) && p.input.questions.length) {
           Object.assign(p, { questions: p.input.questions.map(q => ({ ...q, options: Array.isArray(q.options) ? q.options : [] })), q: 0, answers: {} });
-          sent = askQuestion(p);
+          p.again = () => askQuestion(p, '', p.picked);
+          sent = p.again();
         } else {
           const ends = 'Reply to this with text to refuse and say what to do instead.';
-          let text;
+          let text, before;
           if (tool === 'ExitPlanMode') {
             const plan = tables(prose(String(p.input.plan || '')));
-            if (plan.length > SHOWN) ui.say(`**${label}**\n\n${plan}`, chat);
+            if (plan.length > SHOWN) before = `**${label}**\n\n${plan}`;
             text = `**${label}**\n${plan.length > SHOWN ? 'Do you accept the plan above?' : `Do you accept this plan?\n\n${plan}`}\n\n${ends}`;
           } else {
             const uses = risks(p.input.command);
             text = `**${label}**\nAsks to: ${inWords(tool, p.input)}${uses.length ? `\nIt uses ${uses.join(', ')}.` : ''}\n\n${ends}`;
           }
-          sent = show(p, text, [[{ text: 'Accept', callback_data: `p:${p.id}:a` }, { text: 'Refuse', callback_data: `p:${p.id}:d` }],
-            ...(tool === 'ExitPlanMode' ? [] : [[{ text: 'Details', callback_data: `p:${p.id}:v` }]])]);
+          const buttons = [[{ text: 'Accept', callback_data: `p:${p.id}:a` }, { text: 'Refuse', callback_data: `p:${p.id}:d` }],
+            ...(tool === 'ExitPlanMode' ? [] : [[{ text: 'Details', callback_data: `p:${p.id}:v` }]])];
+          p.again = () => {
+            if (before) ui.say(before, chat);
+            return show(p, text, buttons);
+          };
+          sent = p.again();
         }
         sent.catch(() => finish(p, null, ''));    // Telegram cannot be reached: ask on the computer only
       });
+    },
+    /** Before the messages up to `top` are deleted: asks again below what still waits. Returns the ids that could not be, and stay. */
+    async askAgain(top) {
+      const stay = []; let failed = false;
+      for (const p of [...open.values()]) {
+        await p.sent?.catch(() => {});          // on its way: its id is not known before
+        if (!open.has(p.id) || !p.message || p.message > top) continue;
+        const was = p.message;
+        if (!failed) await p.again().catch(() => { failed = true; });
+        if (failed) stay.push(was);
+      }
+      return stay;
     },
     /** A button press. Returns the short notice shown in Telegram. */
     press(data) {
