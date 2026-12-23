@@ -26,10 +26,32 @@ export function inWords(tool, input) {
   return mcp ? `Use ${mcp[2].replace(/_/g, ' ')} (${mcp[1].replace(/_/g, ' ')})` : `Use ${name}`;
 }
 
-/** Programs in a command that delete, send or change what is hard to undo: the agent's own description may not say. */
+const PROGRAMS = new RegExp(String.raw`\b(?:${[
+  'rm', 'rmdir', 'unlink', 'shred', 'dd', String.raw`mkfs\S*`, 'mv', 'truncate', 'del', 'Remove-Item',
+  'sudo', 'chmod', 'chown', 'kill', 'killall', 'pkill', 'curl', 'wget', 'ssh', 'scp', 'rsync',
+  String.raw`(?:npm|pnpm|yarn)\s+publish`, String.raw`gh\s+\w+`, 'docker', 'kubectl', 'terraform', 'aws',
+].join('|')})\b`, 'g');
+// What stands between git and its command: "-C <folder>", "-c <setting>", "--no-pager", ...
+const GIT_NAMED = '(?:[Cc]|-(?:git-dir|work-tree|namespace))', VALUE = String.raw`(?:"[^"]*"|'[^']*'|[^\s"'])+`;
+const GIT_OPTIONS = String.raw`(?:\s+(?:-${GIT_NAMED}\s+${VALUE}|-(?!${GIT_NAMED}\s)${VALUE}))*`;
+const GIT = new RegExp(String.raw`\bgit${GIT_OPTIONS}\s+(push|reset|clean|checkout|restore|rebase)\b`, 'g');
+const FIND_DELETE = /\bfind\b[^|;&\n]{0,400}\s-delete\b/;
+/** Programs that run what is written in the command itself, and how each is told so. */
+const INLINE = [
+  /\b(bash|zsh|sh|dash)(?:\s+-\S+){0,9}?\s+-\w*c\b/g, /\b(python[\d.]*)(?:\s+-\S+){0,9}?\s+-\w*c\b/g,
+  /\b(node|bun)(?:\s+-\S+){0,9}?\s+(?:-[ep]{1,2}|--eval|--print)\b/g, /\b(perl|ruby)(?:\s+-\S+){0,9}?\s+-\w*[eE]\b/g,
+  /\b(php)\s+-r\b/g, /\b(osascript)\s+-e\b/g, /\b(deno)\s+eval\b/g,
+  /\b(bash|zsh|sh|dash|python[\d.]*|node|bun|perl|ruby|php|osascript)(?:\s+-\S*)?\s*<<-?/g,
+];
+
+/** What in a command deletes, sends or changes what is hard to undo: the agent's own description may not say. */
 export function risks(command) {
-  const found = String(command || '').match(/\b(rm|rmdir|unlink|shred|dd|mkfs\S*|sudo|chmod|chown|kill|killall|pkill|curl|wget|ssh|scp|rsync|truncate|del|Remove-Item|git\s+(?:push|reset|clean|checkout|restore|rebase)|(?:npm|pnpm|yarn)\s+publish|gh\s+\w+|docker|kubectl|terraform|aws)\b/g) || [];
-  return [...new Set(found.map(x => x.replace(/\s+/g, ' ')))].slice(0, 6);
+  const text = String(command || ''), found = [...text.matchAll(PROGRAMS)].map(m => [m.index, m[0].replace(/\s+/g, ' ')]);
+  for (const m of text.matchAll(GIT)) found.push([m.index, `git ${m[1]}`]);
+  const search = text.match(FIND_DELETE);
+  if (search) found.push([search.index, 'find -delete']);
+  for (const way of INLINE) for (const m of text.matchAll(way)) found.push([m.index, `a ${m[1]} script`]);
+  return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, name]) => name))].slice(0, 6);
 }
 
 /** Markdown without its blocks of code. One line of code is kept, as plain words. */
