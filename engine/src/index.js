@@ -79,6 +79,7 @@ import { startEventLoopMonitor } from './event-loop-monitor.js';
 import { envVar } from './brand.js';
 import { CALLBACK_PHISHING_WARNING, loginCallback, loadCallbackToken, saveCallbackToken, callbackWhoami, logoutCallback, callbackClientId, getCallbackAuthPath } from './callback-auth.js';
 import { CredentialSync, refreshOutsideProxy } from './credential-sync.js';
+import { replaceable } from './refresh-lock.js';
 import { setRefreshTokenExpiry, createRefreshTokenExpiryWarner } from './refresh-token-expiry.js';
 
 // The server's credential sync, once it runs; a CLI command that changes an
@@ -603,7 +604,7 @@ async function serverCommand() {
 
   // Persist refreshed tokens back to config (re-read from disk to avoid clobbering
   // accounts added externally, e.g. by `teamclaude import` while server is running)
-  accountManager.onTokenRefresh((idx, newTokens) => {
+  accountManager.onTokenRefresh((idx, newTokens, replaced) => {
     const account = accountManager.accounts[idx];
     if (!account) return;
     // Keep config.accounts in sync so the TUI save does not clobber fresh tokens.
@@ -631,6 +632,8 @@ async function serverCommand() {
       // By entry id only — the index may have shifted, and identity is not
       // one-to-one (see findConfigAccount). No row: nothing is written.
       const cfgIdx = findConfigAccount(diskConfig, account);
+      // Agent Pool: the renewal saved them already, under its lock, and somebody may have signed in or renewed since.
+      if (cfgIdx >= 0 && !replaceable(diskConfig.accounts[cfgIdx], replaced)) return;
       if (cfgIdx >= 0) {
         diskConfig.accounts[cfgIdx].accessToken = newTokens.accessToken;
         diskConfig.accounts[cfgIdx].refreshToken = newTokens.refreshToken;
@@ -1331,8 +1334,15 @@ async function serverCommand() {
   // 'close' listener on the server each time (MaxListenersExceededWarning).
   let shuttingDown = false;
   async function shutdown() {
-    if (shuttingDown) process.exit(0); // second ctrl-c: stop waiting, just go
+    if (shuttingDown) {
+      // Agent Pool: Ctrl+C on `npm start` and the end of a session signal the whole group, and the app signals its proxy
+      // too, so a second signal is no wish to drop a renewal. In a terminal of its own it is: just go.
+      if (!process.stdout.isTTY) await accountManager.finishRenewals(10_000);
+      process.exit(0);
+    }
     shuttingDown = true;
+    // Agent Pool: when the app quits, nobody reads this output any more, and a failed write must not end the wait below.
+    for (const out of [process.stdout, process.stderr]) out.on('error', () => {});
     try { tui?.stop(); } catch { /* terminal already restored */ }
     stopTitle();
     if (!tui) console.log('\n[TeamClaude] Shutting down...');
@@ -1365,17 +1375,21 @@ async function serverCommand() {
       // the requests it was serving have finished.
       await localAI.stop().catch(() => {});
       closeUsageStore(usageStore);
+      await accountManager.finishRenewals(10_000);
       process.exit(0);
     }
+    const renewalsDone = accountManager.finishRenewals(10_000);
     closeUsageStore(usageStore);
     // The local oxinfer instance goes with the server that started it.
     await localAI.stop().catch(() => {});
     // Don't linger waiting on keep-alive / streaming connections: actively
     // destroy them so server.close() can complete promptly, and hard-exit after a
     // short grace period in case anything still hangs.
-    setTimeout(() => process.exit(0), 2000).unref?.();
     server.closeAllConnections?.();
-    server.close(() => process.exit(0));
+    server.close();
+    // Agent Pool: a renewal under way has used up the old token; its answer has to reach the config first.
+    await renewalsDone;
+    process.exit(0);
   }
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
@@ -2711,6 +2725,7 @@ async function accountsCommand() {
       // proxy's own refreshes are: another install, or the proxy on this one,
       // may be renewing this same token.
       const routing = accountRouting(a, localListener(config));
+      const replaced = a.refreshToken;
       const newTokens = await refreshOutsideProxy(a, (o) => refreshAccessToken(a.refreshToken, undefined, routing, o));
       if (!newTokens) return; // another install is renewing it, and the current one still serves
       a.accessToken = newTokens.accessToken;
@@ -2719,7 +2734,7 @@ async function accountsCommand() {
       // refreshOutsideProxy hands back the date this token now goes by (the
       // earlier one after a rotation; another install's own after an adoption).
       setRefreshTokenExpiry(a, newTokens.refreshTokenExpiresAt);
-      refreshed.push(a);
+      refreshed.push({ a, replaced });
     } catch {
       // refresh failed — fetchProfile will report the specific error
     }
@@ -2730,9 +2745,11 @@ async function accountsCommand() {
   // and an account lost on its next restart.
   if (refreshed.length > 0) {
     await atomicConfigUpdate(disk => {
-      for (const a of refreshed) {
+      for (const { a, replaced } of refreshed) {
         const i = findConfigAccount(disk, a);
         if (i < 0) continue; // no row of its own; any other row would be another account's
+        // Agent Pool: as in the server's onTokenRefresh. The slowest account decides when this runs.
+        if (!replaceable(disk.accounts[i], replaced)) continue;
         disk.accounts[i].accessToken = a.accessToken;
         disk.accounts[i].refreshToken = a.refreshToken;
         disk.accounts[i].expiresAt = a.expiresAt;

@@ -9,6 +9,7 @@ import { envVar } from './brand.js';
 import { creditCount } from './codex-usage.js';
 import { LOGIN_TIMEOUT_MS, codeRace, openBrowser, pasteFromTerminal } from './login-flow.js';
 import { safeLine } from './safe-text.js';
+import { renewalFailure } from './renewal-failure.js';
 import { resetRetryAt } from './reset-readings.js';
 import { anthropicLink } from './account-refusal.js';
 import { refreshTokenExpiryFromResponse, withFamilyExpiry, signInRefreshTokenExpiry, statesRefreshTokenExpiry } from './refresh-token-expiry.js';
@@ -572,11 +573,11 @@ export async function profileForCredentials(creds, routing = null, { renew = (c)
     return {
       creds,
       profile: rejected
-        ? { ...profile, error: `${profile.error}; token refresh rejected: ${e.message}` }
+        ? { ...profile, error: `${profile.error}; token refresh rejected: ${renewalFailure(e)}` }
         // Not a verdict: the refresh token may well be good, so this is the
         // unreachable shape, carrying the token endpoint's status if it gave
         // one, but a 401 as none: that one isTokenRejection takes for a verdict.
-        : { error: `${profile.error}; token refresh failed: ${e.message}`, status: e.status === 401 ? null : e.status ?? null },
+        : { error: `${profile.error}; token refresh failed: ${renewalFailure(e)}`, status: e.status === 401 ? null : e.status ?? null },
     };
   }
 

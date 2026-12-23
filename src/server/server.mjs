@@ -329,10 +329,10 @@ async function startProxy() {
 }
 
 function stopProxy() {
-  if (!proxy.child) return 'The proxy is not running.';
-  proxy.child.kill('SIGTERM');
   const c = proxy.child;
-  setTimeout(() => { if (proxy.child === c) c.kill('SIGKILL'); }, 8000);
+  if (!c || c.killed) return c ? 'The proxy is already stopping.' : 'The proxy is not running.';      // a second signal ends it at once
+  c.kill('SIGTERM');
+  setTimeout(() => { if (proxy.child === c) c.kill('SIGKILL'); }, 15_000);      // it waits up to 10 s for a sign-in under way
   return null;
 }
 
@@ -342,7 +342,7 @@ function shutdown() {
   telegram?.close();
   deliver.stop({ quit: true });
   hook?.close();
-  if (proxy.child) proxy.child.kill('SIGTERM');
+  if (proxy.child && !proxy.child.killed) proxy.child.kill('SIGTERM');
   for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
   setTimeout(() => process.exit(0), 300);
 }
@@ -467,7 +467,7 @@ async function withLive(list, cfg, status) {
         active: inUse.has(a.name),
         status: row.status ?? null,
         unavailable: row.unavailable ?? null,
-        error: row.errorReason?.message ?? row.errorReason?.reason ?? null,
+        error: row.errorReason?.detail ?? (row.notRenewed ? `Its sign-in has expired and could not be renewed: ${row.notRenewed}.` : null),
         sessions: row.sessions ?? 0,
         requests: u.totalRequests ?? 0,
         tokens: (u.totalInputTokens || 0) + (u.totalOutputTokens || 0) + (u.totalCacheReadTokens || 0) + (u.totalCacheCreationTokens || 0),

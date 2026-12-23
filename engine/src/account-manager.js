@@ -25,6 +25,7 @@ import { knownRefreshTokenExpiry, setRefreshTokenExpiry, withFamilyExpiry, expir
 import { isLongLived } from './long-lived.js';
 import { stopVerdict } from './stop-guard.js';
 import { parseRoutingUrl, describeRouting, routingToUrl, isRoutingFailure } from './account-routing.js';
+import { renewalFailure } from './renewal-failure.js';
 import { isSelfProxy } from './upstream-proxy.js';
 import { stripsAdvisorTool } from './tool-sanitize.js';
 import { envVar } from './brand.js';
@@ -1140,6 +1141,8 @@ export class AccountManager {
     this._refreshFn = refreshFn;
     this._codexRefreshFn = codexRefreshFn;
     this._refreshCoordinator = refreshCoordinator;
+    /** @type {Set<Promise<void>>} */
+    this._renewals = new Set();      // Agent Pool: those under way
     // Kept for accounts added at runtime, which go through the same guard.
     this.listener = listener;
     this.accounts = accounts.map((acct, index) => makeAccount(acct, index, listener));
@@ -8146,8 +8149,9 @@ export class AccountManager {
 
     // Coalesce concurrent refreshes
     if (account._refreshPromise) return account._refreshPromise;
+    if (this._stopping) return;      // Agent Pool: see finishRenewals
 
-    account._refreshPromise = (async () => {
+    const renewal = async () => {
       console.log(`[TeamClaude] Refreshing token for account "${safeLine(account.name, 64)}"...`);
       // The token we SEND, captured before the await. A config reload or
       // `teamclaude import` (updateAccountTokens) can install newer tokens while
@@ -8174,6 +8178,8 @@ export class AccountManager {
         // known good. A coordinator answer taken from the store is not.
         let minted = false;
         const refresh = async (/** @type {{ budgetMs?: number }} */ opts = {}) => {
+          // It waited for a lock meanwhile: nothing has been sent, and the answer might come too late to be saved.
+          if (this._stopping) throw Object.assign(new Error('the proxy is stopping'), { code: 'RENEWAL_STOPPING' });
           const tokens = await (providerOf(account) === 'codex'
             ? this._codexRefreshFn(sent, undefined, account.routing || null, opts)
             : this._refreshFn(sent, undefined, account.routing || null, opts));
@@ -8215,9 +8221,10 @@ export class AccountManager {
         console.log(`[TeamClaude] Token refreshed for account "${safeLine(account.name, 64)}"`);
         // The listeners persist what they are handed, so they are handed the
         // date the account now holds (no key: none, and none is saved).
-        this._onTokenRefresh?.(account.index, setRefreshTokenExpiry({ ...newTokens }, refreshTokenExpiresAt));
+        this._onTokenRefresh?.(account.index, setRefreshTokenExpiry({ ...newTokens }, refreshTokenExpiresAt), sent);
       } catch (/** @type {any} */ err) {
-        console.error(`[TeamClaude] Token refresh failed for "${safeLine(account.name, 64)}": ${err.message}`);
+        // Agent Pool: not the message, which quotes the answer: an address, a name, or the token that was sent.
+        console.error(`[TeamClaude] Token refresh failed for "${safeLine(account.name, 64)}": ${renewalFailure(err)}`);
         // Why, until a refresh succeeds: what the client is told when this
         // account then fails its request (the coordinator's reason, a 429).
         // Only while the account still holds the refresh token that was sent,
@@ -8228,7 +8235,7 @@ export class AccountManager {
         // token's reason: the request in flight among them, which is answered
         // from this when the tokens that arrived have expired too.
         if (account.refreshToken === sent || err?.status === 429 || isRoutingFailure(err)) {
-          account._lastRefreshFailure = { at: Date.now(), reason: safeLine(String(err?.message || err), 300), status: err?.status };
+          account._lastRefreshFailure = { at: Date.now(), reason: renewalFailure(err), status: err?.status };
         }
         // The refresh never reached the token endpoint: the account's own
         // routing proxy is down. The forward that follows would fail the same
@@ -8282,27 +8289,45 @@ export class AccountManager {
             const { detail } = this._needsLogin(account, 'account_on_hold', `Your account is on hold and can't use Claude Code. View details or appeal: ${err.appealUrl}`, err.appealUrl);
             console.error(`[TeamClaude] Account "${safeLine(account.name, 64)}": ${detail}`);
           } else {
-            // The endpoint's own reason tells an expired token (idle too long)
-            // from a revoked or rotated one (a login elsewhere), which need
-            // different follow-ups (#629). Bounded by oauthErrorSummary.
-            const why = typeof err.oauthError === 'string' ? ` ${safeLine(err.oauthError, 140)}` : '';
-            this._needsLogin(account, 'refresh_rejected', `upstream rejected its refresh token (${err.status}${why})`);
+            // Agent Pool: without the endpoint's own reason (#629), which can repeat what was sent.
+            this._needsLogin(account, 'refresh_rejected', `its sign-in was refused (${err.status}), so it needs a new one`);
             console.error(`[TeamClaude] Account "${safeLine(account.name, 64)}" needs re-login (refresh token rejected) — run: teamclaude login`);
           }
           // Unlike markRefused, a hold found on refresh is reported to credential
           // sync: the refresh token itself was refused, as for a dead one.
           this._onAccountError?.(account);
         }
+      }
+    };
+    const underWay = account._refreshPromise = (async () => {
+      const held = account.refreshToken;
+      try {
+        await renewal();
+        // Agent Pool: it took another sign-in from the disk, and that one's token has expired too.
+        if (account.refreshToken !== held && account.status !== 'error' && isTokenExpired(account.expiresAt)) await renewal();
       } finally {
         account._refreshPromise = null;
       }
     })();
-
-    return account._refreshPromise;
+    // Agent Pool: also when the account is removed meanwhile, see finishRenewals.
+    this._renewals.add(underWay);
+    const done = () => { this._renewals.delete(underWay); };
+    underWay.then(done, done);
+    return underWay;
   }
 
   /**
-   * Set a callback to persist refreshed tokens to config.
+   * Agent Pool: before the process ends. Starts no renewal from now on and resolves when none is under way, or after
+   * `ms`: one that has been sent has used up the old token, and only its answer, once saved, keeps the sign-in.
+   * @param {number} ms
+   */
+  async finishRenewals(ms) {
+    this._stopping = true;
+    await Promise.race([Promise.allSettled(this._renewals), new Promise(resolve => setTimeout(resolve, ms))]);
+  }
+
+  /**
+   * Set a callback to persist refreshed tokens to config. Its third argument is the refresh token they replace.
    */
   onTokenRefresh(callback) {
     this._onTokenRefresh = callback;
@@ -8427,6 +8452,7 @@ export class AccountManager {
 
     // A long-lived account holds no refresh token, whatever arrives with the
     // access token, and so no date for one either.
+    const held = account.refreshToken;
     if (account.longLived) { refreshToken = undefined; account.refreshTokenExpiresAt = null; }
     else account.refreshTokenExpiresAt = expiryAfterReplacement(account, { refreshToken, refreshTokenExpiresAt });
     if (accessToken) account.credential = accessToken;
@@ -8466,7 +8492,7 @@ export class AccountManager {
       accessToken: account.credential,
       refreshToken: account.refreshToken,
       expiresAt: account.expiresAt,
-    }, account.refreshTokenExpiresAt));
+    }, account.refreshTokenExpiresAt), held);
   }
 
   /**
@@ -8796,6 +8822,8 @@ export class AccountManager {
         status: a.status,
         // What put it in 'error' and what brings it back; null in every other state.
         errorReason: a.status === 'error' && a.errorReason ? { ...a.errorReason } : null,
+        // Agent Pool: why it serves nothing although its status is not 'error': its token expired and was not renewed.
+        notRenewed: a.type === 'oauth' && isTokenExpired(a.expiresAt) ? a._lastRefreshFailure?.reason ?? null : null,
         // The last refresh that worked, in this process (null until one has):
         // beside a refresh_rejected error it tells a token that died after
         // days idle from one rotated away by another client (#629).
