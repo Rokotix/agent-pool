@@ -1191,6 +1191,8 @@ export class CredentialSync {
     // so it keeps that token's expiry unless the response states an earlier
     // one — before it is stored, so the row carries the date with the token.
     const renew = refresh;
+    // Agent Pool: as it is now, with the token that `refresh` sends. A reload may put other tokens into `account` at any await.
+    const asked = { ...account };
     // Read before the call: a sign-in installed while the grant is in flight
     // brings another token's date, which is not this rotation's to carry.
     const held = { refreshTokenExpiresAt: account.refreshTokenExpiresAt };
@@ -1201,7 +1203,7 @@ export class CredentialSync {
       return tokens;
     };
     // Agent Pool: ordered among the processes of this computer (refresh-lock.js).
-    if (!await this.isSignedIn()) return renewOnce(account, refresh, force);
+    if (!await this.isSignedIn()) return renewOnce(asked, refresh, force);
     const name = safeLine(account.name, 64);
     let row;
     try {

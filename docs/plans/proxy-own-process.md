@@ -145,7 +145,9 @@ proxy (on by default when there is an account). The chats retry.
 | An account signed out by a double renewal | The lock, in place and released before two engines can ever run; cases 1 to 6 |
 | Hung proxy: accepts, answers nothing, ignores SIGTERM (seen) | No answer on the channel for 60 s: SIGKILL, only when id and start time match the record, then a new start |
 | Accepted: the holder is killed, or its answer comes after the 10 s of a quit, when its request has left | The old token is used up and the new one is lost: sign in again. No lock can prevent it |
-| Accepted: the holder is frozen for over 30 s (SIGSTOP, a debugger) after its request has left | Its lock is broken and the old token sent again, which can cost the sign-in. A computer that sleeps freezes both, and that time does not count |
+| Accepted: the holder is frozen for over 30 s (SIGSTOP, a debugger) after its request has left | Its lock is broken, also by the renewal of any other account, and the old token sent again, which can cost the sign-in. A computer that sleeps freezes both, and that time does not count |
+| Later: a drain of over 5 s (`drainTimeoutSeconds`, not set by the app) | The app ends the engine 15 s after Stop, so what the drain leaves for a renewal is short |
+| Later: an account that reads its sign-in from a file (`importFrom`) | Between its row and the file only the end dates decide, as before the lock |
 | Sleep taken for a hang | Checks count only when the app's own timer ran on time |
 | Reused process id, stale file | Proof over the channel; before a kill also the start time |
 | New version broken | The old one goes on, and the app says so. Both broken: the app shows the log and the way back to the older release |

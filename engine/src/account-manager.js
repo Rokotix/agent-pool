@@ -1141,6 +1141,8 @@ export class AccountManager {
     this._refreshFn = refreshFn;
     this._codexRefreshFn = codexRefreshFn;
     this._refreshCoordinator = refreshCoordinator;
+    /** @type {Set<Promise<void>>} */
+    this._renewals = new Set();      // Agent Pool: those under way
     // Kept for accounts added at runtime, which go through the same guard.
     this.listener = listener;
     this.accounts = accounts.map((acct, index) => makeAccount(acct, index, listener));
@@ -8221,7 +8223,8 @@ export class AccountManager {
         // date the account now holds (no key: none, and none is saved).
         this._onTokenRefresh?.(account.index, setRefreshTokenExpiry({ ...newTokens }, refreshTokenExpiresAt), sent);
       } catch (/** @type {any} */ err) {
-        console.error(`[TeamClaude] Token refresh failed for "${safeLine(account.name, 64)}": ${err.message}`);
+        // Agent Pool: not the message, which quotes the answer: an address, a name, or the token that was sent.
+        console.error(`[TeamClaude] Token refresh failed for "${safeLine(account.name, 64)}": ${renewalFailure(err)}`);
         // Why, until a refresh succeeds: what the client is told when this
         // account then fails its request (the coordinator's reason, a 429).
         // Only while the account still holds the refresh token that was sent,
@@ -8286,11 +8289,7 @@ export class AccountManager {
             const { detail } = this._needsLogin(account, 'account_on_hold', `Your account is on hold and can't use Claude Code. View details or appeal: ${err.appealUrl}`, err.appealUrl);
             console.error(`[TeamClaude] Account "${safeLine(account.name, 64)}": ${detail}`);
           } else {
-            // The endpoint's own reason tells an expired token (idle too long)
-            // from a revoked or rotated one (a login elsewhere), which need
-            // different follow-ups (#629). Agent Pool: in the log only, as the page shows the detail.
-            const why = typeof err.oauthError === 'string' ? ` ${safeLine(err.oauthError, 140)}` : '';
-            if (why) console.error(`[TeamClaude] Account "${safeLine(account.name, 64)}": the token endpoint said${why}`);
+            // Agent Pool: without the endpoint's own reason (#629), which can repeat what was sent.
             this._needsLogin(account, 'refresh_rejected', `its sign-in was refused (${err.status}), so it needs a new one`);
             console.error(`[TeamClaude] Account "${safeLine(account.name, 64)}" needs re-login (refresh token rejected) — run: teamclaude login`);
           }
@@ -8300,7 +8299,7 @@ export class AccountManager {
         }
       }
     };
-    account._refreshPromise = (async () => {
+    const underWay = account._refreshPromise = (async () => {
       const held = account.refreshToken;
       try {
         await renewal();
@@ -8310,8 +8309,11 @@ export class AccountManager {
         account._refreshPromise = null;
       }
     })();
-
-    return account._refreshPromise;
+    // Agent Pool: also when the account is removed meanwhile, see finishRenewals.
+    this._renewals.add(underWay);
+    const done = () => { this._renewals.delete(underWay); };
+    underWay.then(done, done);
+    return underWay;
   }
 
   /**
@@ -8321,8 +8323,7 @@ export class AccountManager {
    */
   async finishRenewals(ms) {
     this._stopping = true;
-    const underWay = Promise.allSettled(this.accounts.map(a => a._refreshPromise));
-    await Promise.race([underWay, new Promise(resolve => setTimeout(resolve, ms))]);
+    await Promise.race([Promise.allSettled(this._renewals), new Promise(resolve => setTimeout(resolve, ms))]);
   }
 
   /**

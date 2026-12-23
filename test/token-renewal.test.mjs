@@ -161,3 +161,24 @@ test('what stands in the way of a renewal is not quoted, neither on the page nor
   assert.match(refused.answer.error.message, /the sign-in service refused it \(403\)/);
   assert(!/203\.0|someone|html/.test(JSON.stringify(refused.answer)), 'nothing of the page in the answer');
 });
+
+const echoes = {
+  'a page of a firewall': token => [403, `<html>Your address 203.0.113.9, someone@example.com, is blocked. It sent ${token}</html>`],
+  'the service itself': token => [400, JSON.stringify({ error: 'invalid_grant', error_description: `${token} of someone@example.com` })],
+};
+for (const [provider, path] of [['anthropic', '/v1/messages'], ['codex', '/backend-api/codex/responses']]) {
+  for (const [who, refusal] of Object.entries(echoes)) {
+    test(`${provider}: ${who} repeats the token, and nothing of it is in the log or the answer`, async t => {
+      const world = await signInWorld(t, { left: -60_000 });
+      world.config.change({ provider });
+      const proxy = await world.proxy();
+      world.service.blocked.add('refresh-0');
+      world.service.refusal = refusal;
+      const refused = await ask(world.config.read().proxy.port, 'A', path);
+      assert.deepEqual(world.service.renewals, ['refresh-0']);
+      assert(refused.status >= 400);
+      await world.until('the log', () => /Token refresh failed for "A": the sign-in service refused it \(40[03]\)/.test(proxy.child.said));
+      for (const text of [proxy.child.said, JSON.stringify(refused.answer)]) assert(!/203\.0|someone|html|refresh-0/.test(text), text);
+    });
+  }
+}

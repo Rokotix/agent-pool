@@ -10,7 +10,7 @@ Local changes:
 - `shutdown` in `src/index.js` and `finishRenewals` in `src/account-manager.js`: a stopping server starts no renewal and waits up to 10 s for those under way, whose new tokens would be lost, also after a second signal or when nobody reads its output any more.
 - `onTokenRefresh` and the `accounts` command in `src/index.js`: they write a renewed token only onto a row that still holds the one it replaces (`replaceable` in `src/refresh-lock.js`).
 - `ensureTokenFresh` in `src/account-manager.js`: renews once more when the sign-in it took from the disk has expired too.
-- `src/renewal-failure.js` (new), used in `src/account-manager.js` and `src/oauth.js`: why a renewal failed in plain words, never the body of the answer.
+- `src/renewal-failure.js` (new), used in `src/account-manager.js` and `src/oauth.js`: why a renewal failed in plain words, never the body of the answer, on the page, to the client and in the log.
 - `notRenewed` in `getStatus` in `src/account-manager.js`: why an account with an expired token could not renew it, for the app's page.
 - `src/server.js`: `pathRefusal` lets only request targets that are paths be forwarded, checked before an account is chosen.
 - `src/server.js` (`relayHead` and its two calls, the refusal in `relayUpgrade`) and `serveLocalAIPassthrough` in `src/local-ai.js`: an answer whose status or headers cannot be passed on gives 502.

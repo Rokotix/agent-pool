@@ -16,7 +16,7 @@ const HOUR = 3_600_000;
 export const KEY = 'tc-made-up-pool-key';
 
 /** What stands between the engine and the service may answer: the token never arrived. */
-export const BLOCKED = '<html><body>Your address 203.0.113.9, someone@example.com, is blocked</body></html>';
+const BLOCKED = '<html><body>Your address 203.0.113.9, someone@example.com, is blocked</body></html>';
 
 async function bodyOf(req) {
   let text = '';
@@ -29,7 +29,8 @@ async function answerRenewal(service, req, res) {
   service.renewals.push(token);
   if (service.blocked.has(token)) {
     await service.before(token);
-    return res.writeHead(403, { 'content-type': 'text/html' }).end(BLOCKED);
+    const [status, body] = service.refusal(token);
+    return res.writeHead(status).end(body);
   }
   const good = !service.ended && service.live.delete(token);      // used up on arrival, also when nobody waits for the answer
   if (!good) service.ended = true;
@@ -40,7 +41,7 @@ async function answerRenewal(service, req, res) {
 
 async function signInService() {
   const service = {
-    live: new Set(), blocked: new Set(), renewals: [], issued: 0, ended: false, before: async () => {},
+    live: new Set(), blocked: new Set(), refusal: () => [403, BLOCKED], renewals: [], issued: 0, ended: false, before: async () => {},
     issue(name) {
       service.live.add(`refresh-${name}`);
       return { access_token: `access-${name}`, refresh_token: `refresh-${name}`, expires_in: 8 * 3600 };
@@ -49,7 +50,7 @@ async function signInService() {
     alive: row => !service.ended && service.live.has(row.refreshToken),
   };
   const server = createServer(async (req, res) => {
-    if (req.url === '/v1/oauth/token') return answerRenewal(service, req, res);
+    if (req.url.endsWith('/oauth/token')) return answerRenewal(service, req, res);
     await bodyOf(req);
     const name = (req.headers.authorization || '').replace('Bearer access-', '');
     const known = !service.ended && (service.live.has(`refresh-${name}`) || service.accepts === name);
@@ -76,9 +77,9 @@ function configFile(dir, url) {
 }
 
 /** What a request to the proxy at `port` gets: its status, the sign-in it was served by, and how long it took. */
-export async function ask(port, account) {
+export async function ask(port, account, path = '/v1/messages') {
   const start = Date.now();
-  const response = await fetch(`http://127.0.0.1:${port}${account ? `/tc-acct/${account}` : ''}/v1/messages`, {
+  const response = await fetch(`http://127.0.0.1:${port}${account ? `/tc-acct/${account}` : ''}${path}`, {
     method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json' },
     body: '{"model":"claude-sonnet-5-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}',
   });
@@ -129,6 +130,12 @@ export async function signInWorld(t, { left = 60_000 } = {}) {
         service.live.add(`refresh-${id}`);
         whole.accounts.push({ ...first, id, name: id.toUpperCase(), accessToken: `access-${id}`, refreshToken: `refresh-${id}` });
       }
+      config.write(whole);
+    },
+    /** A second row with the first one's sign-in. */
+    addTwin: () => {
+      const whole = config.read();
+      whole.accounts.push({ ...whole.accounts[0], id: 'z', name: 'Z' });
       config.write(whole);
     },
     signInAgain: () => {

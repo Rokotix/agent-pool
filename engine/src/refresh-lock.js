@@ -137,8 +137,9 @@ const usable = (/** @type {any} */ row) => !!(row?.accessToken && row.refreshTok
 
 function renewedElsewhere(/** @type {any} */ row, /** @type {Record<string, any>} */ account) {
   if (!usable(row)) return false;
-  // Whoever replaced the refresh token on the disk had the last word, whatever end the new access token has.
-  if (row.refreshToken !== account.refreshToken) return true;
+  // Whoever replaced the refresh token on the disk had the last word, whatever end the new access token has. Not so when
+  // the account reads its sign-in from a file (importFrom): that one may be newer than the row, and only the ends tell.
+  if (row.refreshToken !== account.refreshToken && !row.importFrom) return true;
   if (row.accessToken === account.credential) return false;
   return (normalizeExpiresAt(row.expiresAt) ?? 0) > (normalizeExpiresAt(account.expiresAt) ?? 0);
 }
@@ -210,7 +211,7 @@ function notSavable(/** @type {any} */ err, /** @type {boolean} */ needed) {
 /**
  * Renews an account's token, or takes the one another process renewed. Null: keep the current token, it still works
  * and somebody else is renewing it.
- * @param {Record<string, any>} account  its entry id, credential, refreshToken and expiresAt
+ * @param {Record<string, any>} account  its entry id, credential, refreshToken and expiresAt; a copy, not changed meanwhile
  * @param {(opts: { budgetMs: number }) => Promise<Tokens>} renew
  * @param {boolean} force  the token was just rejected, so keeping it is no option
  * @returns {Promise<Tokens|null>}
