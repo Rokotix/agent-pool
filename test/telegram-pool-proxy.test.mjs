@@ -64,13 +64,17 @@ test('an account is put to use while the proxy runs', async () => {
   assert.match(home.text, /The proxy is on, with 0 active sessions\.[\s\S]*(Claude|Codex) uses /);
 });
 
-test('what the running proxy refuses to take over is said to be only saved', async () => {
+test('what the running proxy refuses to take over is said to be only saved', async t => {
   await w.api('/api/proxy/stop', {});
   await w.until('off', async () => !(await w.api('/api/overview')).managed);
   const proxy = createServer((req, res) => {
     req.resume();
     if (/reload/.test(req.url)) res.writeHead(500);
     res.end('{"error":"config not valid","accounts":[]}');
+  });
+  t.after(() => {
+    proxy.closeAllConnections();
+    proxy.close();
   });
   await new Promise(r => { proxy.listen(w.app.port, '127.0.0.1', r); });
   const m = await w.ask('/accounts', /^Accounts/);
@@ -84,8 +88,6 @@ test('what the running proxy refuses to take over is said to be only saved', asy
   await w.pressed(m, 'pool:rule:all');
   assert.match(m.text, /^It is saved, but/);
   assert.deepEqual([w.stored(2).disabled, w.config().switchThreshold, w.config().stopWhenOut.mode], [true, 0.9, 'all']);
-  proxy.closeAllConnections();
-  await new Promise(r => { proxy.close(r); });
 });
 
 test('nothing secret was sent', () => w.nothingSecret());
