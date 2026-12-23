@@ -10,17 +10,14 @@
 //     alias/codex-config --install, callback, attach, ...) are refused.
 // Node built-ins only. Listens on 127.0.0.1 and requires a per-launch token.
 
-import { createServer, request as httpRequest } from 'node:http';
-import { spawn } from 'node:child_process';
-import { readFile, writeFile, mkdir, chmod, rename } from 'node:fs/promises';
-import { existsSync, writeFileSync } from 'node:fs';
-import { createConnection } from 'node:net';
+import { createServer } from 'node:http';
+import { readFile, writeFile, rename } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { basename, join } from 'node:path';
 import { createIde } from './ide.mjs';
 import { createActivity, demoActivity } from './activity.mjs';
-import { createRules, rulesFile } from './rules.mjs';
+import { createRules } from './rules.mjs';
 import { createRemote } from './remote.mjs';
 import { autoOrder } from './auto-order.mjs';
 import { createAwake } from './awake.mjs';
@@ -32,307 +29,27 @@ import { CAN_ROUTE, createRoutes, installWrapper } from './routes.mjs';
 import { hookEntry, hookServer, setHooks } from './approvals.mjs';
 import { createOpenChats, openEntry } from './open-chats.mjs';
 import { createQuotaAlerts } from './quota-alerts.mjs';
+import { createAccountViews, currentNames, stoppedProviders } from './account-views.mjs';
+import { checkArgs } from './command-policy.mjs';
+import { demoChats } from './demo.mjs';
+import { childEnv, loadEngine } from './engine.mjs';
+import { CONFIG_PATH, DATA_DIR, DEMO, ENGINE, ENTRY, PROXY_PORT, ROOT, UI_PORT, checkEnvironment } from './environment.mjs';
+import { createJobs, runCapture } from './jobs.mjs';
+import { stream } from './live-output.mjs';
+import { configuredPort, ensureConfig, readConfig } from './pool-config.mjs';
+import { createProxyProcess } from './proxy-process.mjs';
+import { askIfUp, askProxy, liveStatus, portOpen, proxyStatus } from './proxy-status.mjs';
+import { runLine } from './run-line.mjs';
+import { createSettingsView } from './settings-view.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
-const ENGINE = process.env.AP_ENGINE_DIR || join(ROOT, 'engine');   // vendored teamclaude runtime
-const ENTRY = join(ENGINE, 'src', 'index.js');
-// As a file:// URL: Windows refuses to import a plain path (C:\...).
-const engineModule = file => import(pathToFileURL(join(ENGINE, 'src', file)).href);
-// DEMO=1: a separate data dir with fake accounts and simulated live data, for trying the UI.
-const DEMO = process.env.DEMO === '1';
-// AP_DATA_DIR: where config, state and backups live (the desktop app points it at the OS app-data folder).
-const DATA_DIR = process.env.AP_DATA_DIR || join(ROOT, DEMO ? 'data-demo' : 'data');
-const CONFIG_PATH = join(DATA_DIR, 'agent-pool.json');
-const UI_PORT = Number(process.env.UI_PORT) || 4747;
-const PROXY_PORT = Number(process.env.TC_PORT) || (DEMO ? 3467 : 3466);
-const RESERVED_PORTS = new Set([3456]);                          // the other teamclaude's port
 const TOKEN = randomBytes(24).toString('base64url');
 
-if (!existsSync(ENTRY)) {
-  console.error(`teamclaude not found at ${ENTRY}`);
-  process.exit(1);
-}
-if (RESERVED_PORTS.has(PROXY_PORT) || PROXY_PORT === UI_PORT) {
-  console.error(`TC_PORT=${PROXY_PORT} is not allowed (3456 belongs to the other teamclaude, or it equals UI_PORT).`);
-  process.exit(1);
-}
+checkEnvironment();
+const jobs = createJobs();
+const proxy = createProxyProcess({ onChange: () => syncAwake() });
 
-// ── isolated config ─────────────────────────────────────────
 
-async function ensureConfig() {
-  await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
-  if (existsSync(CONFIG_PATH)) {
-    const cfg = JSON.parse(await readFile(CONFIG_PATH, 'utf8'));
-    const port = cfg?.proxy?.port;
-    if (RESERVED_PORTS.has(port)) {
-      throw new Error(`${CONFIG_PATH} uses port ${port}, which belongs to the other teamclaude. Change proxy.port first.`);
-    }
-    return;
-  }
-  const { createDefaultConfig } = await engineModule('config.js');
-  const cfg = createDefaultConfig();
-  cfg.proxy.port = PROXY_PORT;
-  cfg.autoUpdate = false;
-  if (DEMO) cfg.accounts = demoAccounts();
-  await writeFile(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
-  await chmod(CONFIG_PATH, 0o600);
-}
 
-// ── demo data ──────────────────────────────────────────────
-
-function demoAccounts() {
-  const team = { organizationType: 'claude_team', seatTier: 'team_standard' };
-  return [
-    { name: 'max-01@example.com', hasClaudeMax: true, priority: 0 },
-    { name: 'max-02@example.com', hasClaudeMax: true, priority: 0 },
-    { name: 'max-03@example.com', hasClaudeMax: true, priority: 0 },
-    { name: 'max-04@example.com', hasClaudeMax: true, priority: 1, cordoned: true },
-    { name: 'pro-01@example.com', hasClaudePro: true, priority: 2 },
-    { name: 'pro-02@example.com', hasClaudePro: true, priority: 2, endsAt: '2027-01-15T00:00:00.000Z' },
-    { name: 'pro-03@example.com', hasClaudePro: true, priority: 2, disabled: true },
-    { name: 'team-01@example.com', ...team, orgName: 'Example Co', priority: 1, routing: 'socks5h://demo:***@proxy.example.com:1080' },
-    { name: 'codex-01@example.com', type: 'oauth', provider: 'codex', priority: 0 },
-    { name: 'api-1', type: 'apikey', priority: 100 },
-    { name: 'max-05@example.com', hasClaudeMax: true, priority: 0 },
-    { name: 'max-06@example.com', hasClaudeMax: true, priority: 1 },
-    { name: 'max-07@example.com', hasClaudeMax: true, priority: 1, endsAt: '2027-02-01T00:00:00.000Z' },
-    { name: 'pro-04@example.com', hasClaudePro: true, priority: 2 },
-    { name: 'pro-05@example.com', hasClaudePro: true, priority: 3, cordoned: true },
-    { name: 'team-02@example.com', ...team, orgName: 'Example Co', priority: 1 },
-    { name: 'team-03@example.com', ...team, orgName: 'Acme Labs', priority: 2, disabled: true },
-    { name: 'codex-02@example.com', type: 'oauth', provider: 'codex', priority: 0 },
-    { name: 'codex-03@example.com', type: 'oauth', provider: 'codex', priority: 1 },
-    { name: 'api-2', type: 'apikey', priority: 100 },
-  ].map((a, i) => ({ type: 'oauth', source: 'demo', id: `demo-${i + 1}`, ...a }));
-}
-
-// Deterministic pseudo-random in [0,1) per (seed, salt), so numbers stay put between polls.
-function rnd(seed, salt) {
-  let h = 2166136261;
-  for (const c of `${seed}:${salt}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return ((h >>> 0) % 10000) / 10000;
-}
-
-const demoState = { current: null };
-
-function demoStatus(cfg) {
-  const now = Date.now();
-  const H = 3600_000;
-  const accts = cfg?.accounts || [];
-  const usable = accts.filter(a => !a.disabled && !a.cordoned);
-  if (!usable.some(a => a.name === demoState.current)) demoState.current = usable[0]?.name ?? null;
-  const models = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'];
-  const drift = (now / 60_000) % 60 / 600;   // creeps up ~0.1 per hour, so the bars move a little
-  const codexNow = usable.find(a => a.provider === 'codex')?.name ?? null;
-  return {
-    currentAccount: demoState.current,
-    currentAccounts: { anthropic: demoState.current, codex: codexNow },
-    sessions: { active: 7, known: 23 },
-    modelFallback: [],
-    accounts: accts.map((a, i) => {
-      const off = a.disabled;
-      const isApi = a.type === 'apikey';
-      const codex = a.provider === 'codex';
-      const h5 = isApi ? null : Math.min(1, rnd(a.name, 'h5') * 0.95 + (a.name === demoState.current ? drift : 0) + (i === 2 ? 0.4 : 0));
-      const d7 = isApi ? null : Math.min(1, 0.15 + rnd(a.name, 'd7') * 0.8);
-      const recent = {};
-      if (!off && !isApi) {
-        const n = Math.floor(rnd(a.name, 'n') * 3);
-        for (let k = 0; k < n; k++) recent[codex ? 'gpt-5.5-codex' : models[Math.floor(rnd(a.name, 'm' + k) * models.length)]] = now - Math.floor(rnd(a.name, 't' + k) * 14) * 60_000;
-      }
-      if (a.name === demoState.current) recent['claude-opus-5-5'] = now - 20_000;
-      return {
-        name: a.name,
-        status: off ? 'disabled' : i === 5 ? 'error' : 'active',
-        errorReason: i === 5 ? { message: 'Token refresh failed (demo): sign in again' } : null,
-        unavailable: i === 3 ? 'cordoned' : null,
-        sessions: off ? 0 : Math.floor(rnd(a.name, 's') * 4),
-        usage: {
-          totalRequests: Math.floor(rnd(a.name, 'r') * 4000),
-          totalInputTokens: Math.floor(rnd(a.name, 'ti') * 9e6),
-          totalOutputTokens: Math.floor(rnd(a.name, 'to') * 2e6),
-          lastUsed: off ? null : Math.max(now - Math.floor(rnd(a.name, 'lu') * 90) * 60_000, ...Object.values(recent)),
-          recentModels: recent,
-        },
-        quota: isApi ? {} : {
-          unified5h: h5, unified5hReset: now + (1 + rnd(a.name, 'r5') * 4) * H,
-          unified7d: d7, unified7dReset: now + (12 + rnd(a.name, 'r7') * 140) * H,
-          ...(codex ? {} : { unified7dSonnet: Math.min(1, d7 * 0.7), unified7dSonnetReset: now + (12 + rnd(a.name, 'r7') * 140) * H }),
-          ...(a.hasClaudeMax ? { unified7dFable: Math.min(1, rnd(a.name, 'f') * 0.9), unified7dFableReset: now + 50 * H } : {}),
-          unified7dSeenAt: now - 30_000,
-        },
-      };
-    }),
-  };
-}
-
-// switch / release need a running server; in demo they act on the simulation.
-function demoJob(args) {
-  const id = String(++jobSeq);
-  let out;
-  if (args[0] === 'switch' && args[1]) { demoState.current = args[1]; out = `[demo] Now preferring "${args[1]}"\n`; }
-  else if (args[0] === 'switch') out = '[demo] switch needs an account name\n';
-  else out = `[demo] Released the conversations on "${args[1]}"\n`;
-  const job = { id, args, child: null, out, running: false, code: 0, listeners: new Set(), started: Date.now() };
-  jobs.set(id, job);
-  return job;
-}
-
-async function readConfig() {
-  try { return JSON.parse(await readFile(CONFIG_PATH, 'utf8')); } catch { return null; }
-}
-
-function childEnv() {
-  const env = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (/^(TEAMCLAUDE_|TEAMROUTER_)/.test(k) || k === 'TC_ACCT') continue;
-    env[k] = v;
-  }
-  env.TEAMCLAUDE_CONFIG = CONFIG_PATH;
-  env.TEAMROUTER_CONFIG = CONFIG_PATH;
-  env.AGENT_POOL_RULES = rulesFile(DATA_DIR);
-  env.TEAMCLAUDE_DISABLE_AUTOUPDATE = '1';
-  env.TEAMROUTER_DISABLE_AUTOUPDATE = '1';
-  env.NO_COLOR = '1';
-  env.FORCE_COLOR = '0';
-  return env;
-}
-
-function portOpen(port) {
-  return new Promise(res => {
-    const s = createConnection({ host: '127.0.0.1', port });
-    const done = v => { s.destroy(); res(v); };
-    s.once('connect', () => done(true));
-    s.once('error', () => done(false));
-    s.setTimeout(800, () => done(false));
-  });
-}
-
-// ── command policy ──────────────────────────────────────────
-
-const ALLOWED = new Set([
-  'login', 'import', 'accounts', 'status', 'env', 'alias', 'codex-config', 'switch',
-  'remove', 'disable', 'enable', 'cordon', 'uncordon', 'release', 'priority', 'ends',
-  'rename', 'route', 'routes', 'routing', 'threshold', 'distribute', 'expiry', 'probe',
-  'warmup', 'api', 'encryption', 'local', 'service', 'version', 'help',
-]);
-const REFUSED = {
-  server: 'Use the power button in the header.',
-  run: 'Needs a real terminal. Copy the command from Settings → Connect.',
-  attach: 'Needs a real terminal.',
-  dashboard: 'The browser dashboard is turned off; this app shows the same information.',
-  update: 'Updating the global install would affect the main proxy on this machine (:3456).',
-  callback: 'Syncing tokens between installs could clash with the running proxy.',
-  statusline: 'Only used inside Claude Code.',
-  'stop-hook': 'Only used inside Claude Code.',
-};
-
-function checkArgs(args) {
-  if (!Array.isArray(args) || args.length === 0 || args.length > 40) return 'Empty or too long command.';
-  for (const a of args) {
-    if (typeof a !== 'string' || a.length > 4000 || a.includes('\0')) return 'Invalid argument.';
-  }
-  const [cmd, ...rest] = args;
-  if (REFUSED[cmd]) return `"${cmd}" is blocked: ${REFUSED[cmd]}`;
-  if (!ALLOWED.has(cmd)) return `Command not allowed: ${cmd}`;
-  if ((cmd === 'alias' || cmd === 'codex-config') && rest.some(a => a === '--install' || a === '--uninstall')) {
-    return `${cmd} --install/--uninstall writes outside agent-pool (shell rc / ~/.codex). Only printing is allowed.`;
-  }
-  if (cmd === 'service' && !['status', 'print'].includes(rest[0])) {
-    return 'service install/uninstall would replace the LaunchAgent of the main proxy on this machine (:3456). Only status/print are allowed.';
-  }
-  return null;
-}
-
-// ── jobs (one-shot commands with streamed output and stdin) ─
-
-const jobs = new Map();
-let jobSeq = 0;
-const MAX_OUT = 512 * 1024;
-
-function emit(target, chunk) {
-  target.out += chunk;
-  if (target.out.length > MAX_OUT) target.out = target.out.slice(-MAX_OUT);
-  for (const res of target.listeners) res.write(`data: ${JSON.stringify({ t: chunk })}\n\n`);
-}
-function finish(target, code) {
-  target.code = code;
-  target.running = false;
-  for (const res of target.listeners) { res.write(`data: ${JSON.stringify({ exit: code })}\n\n`); res.end(); }
-  target.listeners.clear();
-}
-
-function startJob(args) {
-  const id = String(++jobSeq);
-  const child = spawn(process.execPath, [ENTRY, ...args], {
-    cwd: DATA_DIR, env: childEnv(), stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  const job = { id, args, child, out: '', running: true, code: null, listeners: new Set(), started: Date.now() };
-  jobs.set(id, job);
-  child.stdout.on('data', d => emit(job, d.toString()));
-  child.stderr.on('data', d => emit(job, d.toString()));
-  child.on('error', e => emit(job, `\n[ui] ${e.message}\n`));
-  child.on('close', code => finish(job, code));
-  child.stdin.on('error', () => {});
-  const timer = setTimeout(() => { if (job.running) { emit(job, '\n[ui] over 15 minutes, stopping the command.\n'); child.kill('SIGTERM'); } }, 15 * 60_000);
-  child.on('close', () => clearTimeout(timer));
-  for (const [k, j] of jobs) if (!j.running && jobs.size > 30) jobs.delete(k);
-  return job;
-}
-
-// Runs a command to completion and returns its output (for data the page renders).
-function runCapture(args, timeoutMs = 20_000) {
-  return new Promise(res => {
-    const child = spawn(process.execPath, [ENTRY, ...args], { cwd: DATA_DIR, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '', err = '';
-    child.stdout.on('data', d => { out += d; });
-    child.stderr.on('data', d => { err += d; });
-    const t = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
-    child.on('close', code => { clearTimeout(t); res({ code, out, err }); });
-    child.on('error', e => { clearTimeout(t); res({ code: -1, out, err: e.message }); });
-  });
-}
-
-// ── managed proxy server ───────────────────────────────────
-
-const proxy = { child: null, out: '', listeners: new Set(), running: false, code: null, startedAt: null };
-
-async function startProxy() {
-  if (DEMO) return 'Demo mode: the fake accounts have no tokens, so the proxy cannot start.';
-  if (proxy.child) return 'The proxy is already running.';
-  const cfg = await readConfig();
-  const port = cfg?.proxy?.port;
-  if (!port) return 'Could not read proxy.port from the config.';
-  if (RESERVED_PORTS.has(port)) return `Port ${port} belongs to the main proxy on this machine (:3456); change proxy.port.`;
-  if (await portOpen(port)) return `Something else is listening on port ${port}. Not starting, to avoid a clash.`;
-  proxy.out = '';
-  proxy.code = null;
-  const child = spawn(process.execPath, [ENTRY, 'server', '--headless'], {
-    cwd: DATA_DIR, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  proxy.child = child;
-  proxy.running = true;
-  proxy.startedAt = Date.now();
-  syncAwake();
-  child.stdout.on('data', d => emit(proxy, d.toString()));
-  child.stderr.on('data', d => emit(proxy, d.toString()));
-  child.on('error', e => emit(proxy, `\n[ui] ${e.message}\n`));
-  child.on('close', code => {
-    emit(proxy, `\n[ui] proxy stopped (exit ${code}).\n`);
-    proxy.child = null; proxy.running = false; proxy.code = code;
-    syncAwake();
-  });
-  return null;
-}
-
-function stopProxy() {
-  if (!proxy.child) return 'The proxy is not running.';
-  proxy.child.kill('SIGTERM');
-  const c = proxy.child;
-  setTimeout(() => { if (proxy.child === c) c.kill('SIGKILL'); }, 8000);
-  return null;
-}
 
 function shutdown() {
   remote?.close();
@@ -340,8 +57,8 @@ function shutdown() {
   telegram?.close();
   runner.close();
   hook?.close();
-  if (proxy.child) proxy.child.kill('SIGTERM');
-  for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
+  proxy.close();
+  jobs.close();
   setTimeout(() => process.exit(0), 300);
 }
 process.on('SIGINT', shutdown);
@@ -353,159 +70,20 @@ if (process.send) {
   process.on('disconnect', shutdown);
 }
 
-// ── data for the page ──────────────────────────────────────
+const engine = await loadEngine();
+const views = createAccountViews(engine);
+const settingsView = createSettingsView(engine);
 
-function maskUrl(u) {
-  if (typeof u !== 'string') return u ?? null;
-  return u.replace(/\/\/([^:@/]+):([^@/]+)@/, '//$1:***@');
-}
-
-const { providerOf } = await engineModule('provider.js');
-
-async function accountsView() {
-  const cfg = await readConfig();
-  const list = (cfg?.accounts || []).map((a, i) => ({
-    index: i,
-    id: a.id ?? null,
-    name: a.name,
-    email: a.email ?? null,
-    type: a.type ?? null,
-    provider: (() => { try { return providerOf(a); } catch { return a.provider ?? null; } })(),
-    tier: a.hasClaudeMax ? 'Max' : a.hasClaudePro ? 'Pro' : a.longLived ? 'long-lived'
-      : a.organizationType === 'claude_team' ? 'Team' : a.organizationType === 'claude_enterprise' ? 'Enterprise'
-      : a.type === 'apikey' ? 'API key' : null,
-    mirrored: a.source === 'agent-pool-mirror' && !a.accessToken && !a.apiKey,
-    priority: a.priority ?? 0,
-    disabled: !!a.disabled,
-    cordoned: !!a.cordoned,
-    endsAt: a.endsAt ?? null,
-    routing: maskUrl(a.routing),
-  }));
-  // Shown top to bottom in rotation order: lower priority first, config order among equals.
-  return list.sort((x, y) => x.priority - y.priority || x.index - y.index);
-}
-
-function httpGetJson(port, path, apiKey) {
-  return new Promise(res => {
-    const req = httpRequest({ host: '127.0.0.1', port, path, headers: { 'x-api-key': apiKey }, timeout: 4000 }, r => {
-      let b = '';
-      r.on('data', d => { b += d; });
-      r.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } });
-    });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => res(null));
-    req.end();
-  });
-}
-
-const { servingRows, recentModelLabels } = await engineModule('dashboard.js');
-const AM = await engineModule('account-manager.js').catch(() => ({}));
-
-function settingsView(cfg) {
-  let distribute = 'off', expiry = false;
-  try { distribute = AM.distributionMode(cfg.distributeSessions); } catch {}
-  if (distribute === 'even') distribute = 'on';
-  try { expiry = !!AM.resolveExpiryRouting(cfg.expiryRouting).enabled; } catch {}
-  const t = Number(cfg.switchThreshold);
-  return {
-    threshold: Number.isFinite(t) ? Math.round(t * 1000) / 10 : 98,
-    distribute,
-    scoring: typeof cfg.adaptiveDistribution?.scoring === 'string' ? cfg.adaptiveDistribution.scoring : '',
-    expiry,
-    probe: Number(cfg.quotaProbeSeconds) || 0,
-    warmup: Number(cfg.warmupSeconds) || 0,
-    warmupSchedule: cfg.warmupSchedule || null,
-    stop: { mode: cfg.stopWhenOut?.accounts?.length ? (cfg.stopWhenOut.mode === 'any' ? 'any' : 'all') : 'off', accounts: cfg.stopWhenOut?.accounts || [] },
-    routes: (Array.isArray(cfg.routes) ? cfg.routes : []).map(r => ({
-      name: r.name,
-      match: Array.isArray(r.match) ? r.match : r.match ? [r.match] : [],
-      accounts: Array.isArray(r.accounts) && r.accounts.length ? r.accounts.map(String) : null,
-    })),
-  };
-}
-
-// Quota fractions (0..1) and reset times (epoch ms) for one account, from a live
-// status row or a saved state entry; both carry the same `quota` object.
-function quotaView(q) {
-  if (!q || typeof q !== 'object') return null;
-  const ms = v => (v == null ? null : Number(v) < 1e12 ? Number(v) * 1000 : Number(v));
-  const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const out = {
-    h5: num(q.unified5h), h5Reset: ms(q.unified5hReset),
-    d7: num(q.unified7d), d7Reset: ms(q.unified7dReset),
-    sonnet: num(q.unified7dSonnet), sonnetReset: ms(q.unified7dSonnetReset),
-    fable: num(q.unified7dFable), fableReset: ms(q.unified7dFableReset),
-    seenAt: ms(q.unified7dSeenAt ?? q.unified5hSeenAt ?? q.unifiedStatusSeenAt),
-  };
-  return Object.values(out).some(v => v != null) ? out : null;
-}
-
-async function savedQuota() {
-  const statePath = CONFIG_PATH.replace(/\.json$/, '.state.json');
-  try {
-    const st = JSON.parse(await readFile(statePath, 'utf8'));
-    return Array.isArray(st.quota) ? st.quota : [];
-  } catch { return []; }
-}
-
-const currentNames = status => [...new Set([status?.currentAccount, ...Object.values(status?.currentAccounts || {})].filter(Boolean))];
-
-async function withLive(list, cfg, status) {
-  const rows = status?.accounts || [];
-  const saved = rows.length ? [] : await savedQuota();
-  // One account in use per provider: Claude and Codex requests run side by side.
-  const inUse = new Set(currentNames(status));
-  return list.map(a => {
-    const row = rows.find(r => r.name === a.name);
-    const st = row ? null : saved.find(e => a.id && e.id === a.id) ?? saved.find(e => e.name === a.name);
-    const u = row?.usage || {};
-    return {
-      ...a,
-      live: row ? {
-        active: inUse.has(a.name),
-        status: row.status ?? null,
-        unavailable: row.unavailable ?? null,
-        error: row.errorReason?.message ?? row.errorReason?.reason ?? null,
-        sessions: row.sessions ?? 0,
-        requests: u.totalRequests ?? 0,
-        tokens: (u.totalInputTokens || 0) + (u.totalOutputTokens || 0) + (u.totalCacheReadTokens || 0) + (u.totalCacheCreationTokens || 0),
-        lastUsed: u.lastUsed ?? null,
-        rateLimitedUntil: row.rateLimitedUntil ?? null,
-        recentModels: (() => { try { return recentModelLabels(u, Date.now()); } catch { return []; } })(),
-      } : null,
-      quota: quotaView(row?.quota ?? st?.quota),
-      quotaSource: row ? 'live' : st?.quota ? 'saved' : null,
-    };
-  });
-}
-
-const WIN = process.platform === 'win32';
-
-// The command that starts the engine's `run` in the user's terminal. In the desktop app the engine runs on
-// the app's own binary in Node mode; on Windows the terminal is PowerShell.
-function runLine() {
-  const q = s => JSON.stringify(s);
-  const vars = { TEAMCLAUDE_CONFIG: CONFIG_PATH, TEAMROUTER_CONFIG: CONFIG_PATH, TEAMCLAUDE_DISABLE_AUTOUPDATE: '1', TEAMROUTER_DISABLE_AUTOUPDATE: '1' };
-  const electron = !!process.versions.electron;
-  if (electron) vars.ELECTRON_RUN_AS_NODE = '1';
-  const node = electron || WIN ? q(process.execPath) : 'node';
-  if (WIN) return Object.entries(vars).map(([k, v]) => `$env:${k}=${q(v)}; `).join('') + `& ${node} ${q(ENTRY)} run`;
-  return Object.entries(vars).map(([k, v]) => `${k}=${v === '1' ? v : q(v)} `).join('') + `${node} ${q(ENTRY)} run`;
-}
 
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
-const ide = createIde({ dataDir: DATA_DIR, port: async () => (await readConfig())?.proxy?.port ?? PROXY_PORT });
+const ide = createIde({ dataDir: DATA_DIR, port: async () => (await configuredPort()) ?? PROXY_PORT });
 // The chats of those devices, for Telegram (see tap.mjs).
 const tap = createTap({ wanted: () => telegram.linked, onAnswer: (chat, a) => telegram.answer(chat, a) });
 // Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
 const remote = createRemote({
   dataDir: DATA_DIR, engineDir: ENGINE, childEnv, demo: DEMO, readConfig, tap,
-  proxyPort: async () => (await readConfig())?.proxy?.port ?? null,
-  getStatus: async () => {
-    const cfg = await readConfig();
-    const port = cfg?.proxy?.port;
-    return port && await portOpen(port) ? httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null;
-  },
+  proxyPort: async () => (await configuredPort()) ?? null,
+  getStatus: async () => proxyStatus(await readConfig()),
 });
 
 // ── app settings: what the engine's config has no place for ──
@@ -523,20 +101,12 @@ async function saveAppSettings(patch) {
 
 // ── Telegram: the pool's chats in the user's own bot ──
 const chats = createChats({
-  getSessions: async () => {
-    const cfg = await readConfig(), port = cfg?.proxy?.port;
-    return port && await portOpen(port) ? (await httpGetJson(port, '/teamclaude/chats', cfg.proxy.apiKey))?.sessions || [] : [];
-  },
+  getSessions: async () => (await askIfUp(await readConfig(), '/teamclaude/chats'))?.sessions || [],
   onUser: (chat, u) => telegram.said(chat, u),
   onAnswer(chat, a) { routed.delete(chat.id); telegram.answer(chat, a); },
   onStep: (chat, s) => telegram.step(chat, s),
   onResult: (id, call) => telegram.prompts.settle(id, call.tool, call.input),
 });
-const demoChats = () => [
-  { id: 'demo-a', agent: 'Claude', where: 'CLI', project: 'shop-api', title: 'Fix the login redirect', active: true, lastSeen: Date.now() - 20_000 },
-  { id: 'demo-b', agent: 'Claude', where: 'IDE', project: 'website', title: 'Pricing page', active: true, lastSeen: Date.now() - 180_000 },
-  { id: 'demo-c', agent: 'Codex', where: 'IDE', project: 'shop-api', title: '', active: false, lastSeen: Date.now() - 1500_000 },
-];
 const telegram = createTelegram({
   dataDir: DATA_DIR, demo: DEMO,
   getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
@@ -608,7 +178,7 @@ async function sendToAgent(chat, msg, sure = false) {
     waiting.set(chat.id, [...(waiting.get(chat.id) || []), msg]);
     return telegram.notice(chat, 'It is still working. This is sent as soon as it has answered.');
   }
-  const port = (await readConfig())?.proxy?.port;
+  const port = await configuredPort();
   if (!port || !(await portOpen(port))) throw new Error('the proxy is off.');
   const state = await openChats.state(chat.id);
   if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) {
@@ -704,8 +274,8 @@ setInterval(async () => {
   if (DEMO || !telegram.options.alerts) return void quotaAlerts(null);
   try {
     const cfg = await readConfig(), status = await liveStatus(cfg);
-    const stopped = Object.entries(status?.stopped || {}).filter(([, v]) => v).map(([provider, v]) => ({ provider, ...v }));
-    const lines = quotaAlerts(status && await withLive(await accountsView(), cfg, status), { threshold: settingsView(cfg).threshold / 100, stopped });
+    const stopped = stoppedProviders(status);
+    const lines = quotaAlerts(status && await views.withLive(status), { threshold: settingsView(cfg).threshold / 100, stopped });
     for (const l of lines) telegram.alert(l);
   } catch { /* the next look tries again */ }
 }, Number(process.env.AP_ALERT_MS) || 30_000).unref();
@@ -717,12 +287,6 @@ function syncAwake() { awake.set(appSettings.keepAwake && proxy.running); }
 let orderQueue = Promise.resolve();
 const orderly = fn => { const run = orderQueue.then(fn); orderQueue = run.catch(() => {}); return run; };
 
-async function liveStatus(cfg) {
-  if (DEMO) return demoStatus(cfg);
-  const port = cfg?.proxy?.port;
-  return port && await portOpen(port) ? httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null;
-}
-
 async function applyAutoOrder() {
   if (!appSettings.autoOrder) return;
   const cfg = await readConfig();
@@ -730,7 +294,7 @@ async function applyAutoOrder() {
   // Accounts added since: remember the priority they came with.
   const fresh = cfg.accounts.filter(a => a.id && !Object.hasOwn(appSettings.manual, a.id));
   if (fresh.length) await saveAppSettings({ manual: { ...appSettings.manual, ...Object.fromEntries(fresh.map(a => [a.id, a.priority ?? null])) } });
-  const list = await withLive(await accountsView(), cfg, await liveStatus(cfg));
+  const list = await views.withLive(await liveStatus(cfg));
   const next = autoOrder(list, { threshold: settingsView(cfg).threshold / 100 });
   if (next.every((a, i) => a === list[i] && a.priority === i)) return;
   await remote.editConfig({ op: 'order', accounts: next.map(a => ({ index: a.index, name: a.name })) });
@@ -754,9 +318,7 @@ const activity = createActivity();
 setInterval(async () => {
   if (DEMO) return;
   try {
-    const cfg = await readConfig();
-    const port = cfg?.proxy?.port;
-    activity.record(port && await portOpen(port) ? await httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null);
+    activity.record(await proxyStatus(await readConfig()));
   } catch { /* the next sample tries again */ }
 }, 15_000).unref();
 
@@ -764,10 +326,10 @@ async function overview() {
   const cfg = await readConfig();
   const port = cfg?.proxy?.port ?? null;
   const up = DEMO ? true : port ? await portOpen(port) : false;
-  const status = DEMO ? demoStatus(cfg) : up ? await httpGetJson(port, '/teamclaude/status', cfg.proxy.apiKey) : null;
+  const status = DEMO ? await liveStatus(cfg) : up ? await askProxy(cfg, '/teamclaude/status') : null;
   return {
     demo: DEMO,
-    serving: status ? servingRows(status).map(r => ({ label: r.label, side: r.side, movedFrom: r.movedFrom, accounts: r.accounts.map(x => ({ name: x.name, at: x.at, moved: !!x.from })) })) : [],
+    serving: views.serving(status),
     configPath: CONFIG_PATH,
     cliEntry: ENTRY,
     runLine: runLine(),
@@ -776,13 +338,13 @@ async function overview() {
     port,
     up,
     managed: proxy.running,
-    pid: proxy.child?.pid ?? null,
+    pid: proxy.pid,
     startedAt: proxy.startedAt,
     settings: cfg ? settingsView(cfg) : null,
-    accounts: await withLive(await accountsView(), cfg, status),
+    accounts: await views.withLive(status),
     current: status?.currentAccount ?? null,
     currents: currentNames(status),
-    stopped: Object.entries(status?.stopped || {}).filter(([, v]) => v).map(([provider, v]) => ({ provider, accounts: v.accounts, until: v.until })),
+    stopped: stoppedProviders(status).map(v => ({ provider: v.provider, accounts: v.accounts, until: v.until })),
     autoOrder: appSettings.autoOrder,
     awake: { wanted: appSettings.keepAwake, active: awake.active, supported: awake.supported },
     sessions: status?.sessions ? { active: status.sessions.active ?? null, known: status.sessions.known ?? null } : null,
@@ -816,17 +378,6 @@ function tokenOk(req, url) {
   const got = req.headers['x-ui-token'] || url.searchParams.get('token') || '';
   const a = Buffer.from(String(got)), b = Buffer.from(TOKEN);
   return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function stream(res, target) {
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-  if (target.out) res.write(`data: ${JSON.stringify({ t: target.out })}\n\n`);
-  if (!target.running && target.code !== undefined && target.code !== null && target.id) {
-    res.write(`data: ${JSON.stringify({ exit: target.code })}\n\n`);
-    return res.end();
-  }
-  target.listeners.add(res);
-  res.on('close', () => target.listeners.delete(res));
 }
 
 const server = createServer(async (req, res) => {
@@ -889,7 +440,7 @@ const server = createServer(async (req, res) => {
       const { args } = await readBody(req);
       const bad = checkArgs(args);
       if (bad) return send(res, 400, { error: bad });
-      const job = DEMO && (args[0] === 'switch' || args[0] === 'release') ? demoJob(args) : startJob(args);
+      const job = jobs.start(args);
       return send(res, 200, { id: job.id });
     }
     // Account order from the list (drag and drop): top is used first.
@@ -949,14 +500,14 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && p === '/api/proxy/start') {
-      const err = await startProxy();
+      const err = await proxy.start();
       return send(res, err ? 409 : 200, err ? { error: err } : { ok: true });
     }
     if (req.method === 'POST' && p === '/api/proxy/stop') {
-      const err = stopProxy();
+      const err = proxy.stop();
       return send(res, err ? 409 : 200, err ? { error: err } : { ok: true });
     }
-    if (req.method === 'GET' && p === '/api/proxy/stream') return stream(res, proxy);
+    if (req.method === 'GET' && p === '/api/proxy/stream') return stream(res, proxy.output);
 
     // Remote access (Cloudflare Tunnel) and the devices allowed through it.
     if (req.method === 'GET' && p === '/api/remote') return send(res, 200, await remote.view());

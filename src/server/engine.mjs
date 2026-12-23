@@ -1,0 +1,44 @@
+// The vendored engine: its modules, and its command line as a child process that sees only this pool's config.
+
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { CONFIG_PATH, DATA_DIR, ENGINE, ENTRY } from './environment.mjs';
+import { rulesFile } from './rules.mjs';
+
+// As a file:// URL: Windows refuses to import a plain path (C:\...).
+export const engineModule = file => import(pathToFileURL(join(ENGINE, 'src', file)).href);
+
+/** The functions of the engine that the page's data needs. */
+export async function loadEngine() {
+  const { providerOf } = await engineModule('provider.js');
+  const { servingRows, recentModelLabels } = await engineModule('dashboard.js');
+  const { distributionMode, resolveExpiryRouting } = await engineModule('account-manager.js').catch(() => ({}));
+  return { providerOf, servingRows, recentModelLabels, distributionMode, resolveExpiryRouting };
+}
+
+/** What a function of the engine returns, or `other` when it is missing or fails. */
+export function attempt(fn, other) {
+  try { return fn(); } catch { return other; }
+}
+
+export function childEnv() {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/^(TEAMCLAUDE_|TEAMROUTER_)/.test(k) || k === 'TC_ACCT') continue;
+    env[k] = v;
+  }
+  env.TEAMCLAUDE_CONFIG = CONFIG_PATH;
+  env.TEAMROUTER_CONFIG = CONFIG_PATH;
+  env.AGENT_POOL_RULES = rulesFile(DATA_DIR);
+  env.TEAMCLAUDE_DISABLE_AUTOUPDATE = '1';
+  env.TEAMROUTER_DISABLE_AUTOUPDATE = '1';
+  env.NO_COLOR = '1';
+  env.FORCE_COLOR = '0';
+  return env;
+}
+
+/** Starts an engine command. @param stdin 'pipe' or 'ignore' */
+export function spawnEngine(args, stdin) {
+  return spawn(process.execPath, [ENTRY, ...args], { cwd: DATA_DIR, env: childEnv(), stdio: [stdin, 'pipe', 'pipe'] });
+}

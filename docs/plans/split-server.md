@@ -35,15 +35,14 @@ is passed in by `server.mjs`. Importing a module starts nothing: no timer, no pr
 | `jobs.mjs` | One-shot commands | the jobs |
 | `proxy-process.mjs` | Starts and stops the proxy | the proxy process |
 | `proxy-status.mjs` | Asks a running proxy over HTTP | none |
-| `account-views.mjs` | Accounts, quota and settings as the page shows them | none |
+| `account-views.mjs`, `settings-view.mjs` | Accounts with their quota, and settings, as the page shows them | none |
 | `run-line.mjs` | The command for the user's terminal | none |
 | `app-settings.mjs` | `app-settings.json` | the settings |
 | `account-order.mjs` | Order by hand and auto order, one change at a time | the queue |
 | `status-watch.mjs` | Timers: quota alerts and the activity chart | none |
 | `overview.mjs` | The answer of `/api/overview` | none |
 | `telegram-service.mjs` | Makes the Telegram parts and joins them | the parts |
-| `agent-messages.mjs` | A message from Telegram to its chat | messages waiting, chats being answered |
-| `background-runs.mjs` | Turns in the background, and giving way to an editor | the runner and its port |
+| `deliver.mjs` | A message from Telegram to its chat, in the editor or in the background | routes, runner, open chats, messages waiting |
 | `agent-prompts.mjs` | Which prompts of agents go to Telegram | none |
 | `telegram-hook.mjs` | Hook listener, Claude Code's settings, editor wrapper | the hook and its queue |
 | `http-server.mjs` | Host check, token check, finding the route | none |
