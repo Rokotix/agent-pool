@@ -74,7 +74,10 @@ on Linux and macOS and without Claude Code; the **Release** workflow builds noth
 failed and 79 passed. The cause is the test harness, not the app. One confirmed root cause is
 `test/support/remote-world.mjs`, which writes its stand-in for cloudflared as a file named `cloudflared` with a
 `#!<node>` first line and mode 755. Windows cannot run that, so every remote test waits out its 15-second timeout.
-Other files fail for their own reasons, as early as `test/api-bad-address.test.mjs`.
+A second confirmed root cause is `test/support/api-world.mjs`, which links the engine into a throwaway folder with
+`symlinkSync`: on Windows that needs Developer Mode or admin rights, so it fails with `EPERM` and takes the eleven
+test files that use `apiWorld()` with it. Other files fail for their own reasons, as early as
+`test/api-bad-address.test.mjs`.
 
 What does run on Windows is `node scripts/try-windows-editor.mjs`: it drives the launcher, a stand-in extension,
 a stand-in Claude Code and a stand-in Telegram through the whole way in a throwaway folder. It needs
