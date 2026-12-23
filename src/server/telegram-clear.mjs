@@ -20,7 +20,8 @@ const why = e => e.code === 429 ? `Telegram limits how fast messages are removed
   : `${e.message.replace(/\.?$/, '.')} Send /clear again.`;
 
 /** The message at the end. */
-function outcome(run) {
+function outcome(run, error) {
+  if (error) return `This window was not ${run.begun ? 'fully ' : ''}emptied. ${why(error)} ${GOES_ON}`;
   if (run.refused) {
     return 'This window was emptied, except for messages Telegram does not let a bot remove, such as those over two days old. '
       + `Remove them in Telegram itself. ${GOES_ON}`;
@@ -30,11 +31,11 @@ function outcome(run) {
 
 /**
  * call(method, body): the Bot API. link(): { chatId, token } now. wait(ms). say(text): in order, retried.
- * askAgain(top): sends what waits for an answer once more, returns the ids that have to stay.
- * emptied(low, top): the messages with these ids are gone.
+ * askAgain(top): sends what waits for an answer once more; nothing is deleted before that is done.
+ * emptied(low, top): the messages with these ids are gone. hint(): async, words for the end of the last message.
  * @returns {(id: number) => Promise<void>} empties the window up to this message
  */
-export function createClear({ call, link, wait, say, askAgain, emptied }) {
+export function createClear({ call, link, wait, say, askAgain, emptied, hint }) {
   let target = 0, running = false;
 
   /** How long to wait before trying again. Throws the error when it is time to give up. */
@@ -47,13 +48,13 @@ export function createClear({ call, link, wait, say, askAgain, emptied }) {
     return ms;
   }
 
-  /** Whether they are gone; false when Telegram refuses one of them. */
-  async function remove(ids, run) {
+  /** Does it, again if need be. False when Telegram refuses to delete one of the messages. */
+  async function attempt(job, run) {
     for (;;) {
       if (!run.linked()) throw new Error('Disconnected.');
       if (Date.now() > run.until) throw new Error('Telegram takes too long.');
       try {
-        await call('deleteMessages', { chat_id: run.chatId, message_ids: ids });
+        await job();
         run.misses = 0;
         return true;
       } catch (e) {
@@ -63,17 +64,23 @@ export function createClear({ call, link, wait, say, askAgain, emptied }) {
     }
   }
 
+  async function remove(ids, run) {
+    const gone = await attempt(() => call('deleteMessages', { chat_id: run.chatId, message_ids: ids }), run);
+    run.begun ||= gone;
+    return gone;
+  }
+
   /** Deletes from `top` down to `floor`, newest first. */
   async function walk(top, floor, run) {
     run.low = top + 1;
-    const stay = new Set(await askAgain(top)), halves = [];
-    const last = Math.max(floor, top - MAX_IDS + 1);
+    await attempt(() => askAgain(top), run);
+    const halves = [], last = Math.max(floor, top - MAX_IDS + 1);
     let next = top;
     while (halves.length || next >= last) {
       const [high, low] = halves.pop() || [next, Math.max(last, next - BATCH + 1)];
       next = Math.min(next, low - 1);
-      const ids = Array.from({ length: high - low + 1 }, (_, i) => high - i).filter(id => !stay.has(id));
-      if (!ids.length || await remove(ids, run)) { run.low = low; continue; }
+      const ids = Array.from({ length: high - low + 1 }, (_, i) => high - i);
+      if (await remove(ids, run)) { run.low = low; continue; }
       if (high === low) {
         if (++run.refused >= MAX_REFUSED) return;
         continue;
@@ -91,7 +98,7 @@ export function createClear({ call, link, wait, say, askAgain, emptied }) {
     running = true;
     const { chatId, token } = link();
     const run = {
-      chatId, until: Date.now() + MAX_MS, misses: 0, refused: 0, cut: false, low: 0,
+      chatId, until: Date.now() + MAX_MS, misses: 0, refused: 0, begun: false, cut: false, low: 0,
       linked: () => link().chatId === chatId && link().token === token,
     };
     let top = 0, error = null;
@@ -102,7 +109,8 @@ export function createClear({ call, link, wait, say, askAgain, emptied }) {
         await walk(top, floor, run).catch(e => { error = e; });
         if (run.linked() && run.low <= top) emptied(run.low, top);
       }
-      if (run.linked()) say(error ? `This window was not fully emptied. ${why(error)} ${GOES_ON}` : outcome(run));
+      const more = await hint().catch(() => '');
+      if (run.linked()) say(outcome(run, error) + more);
     } finally {
       running = false;
       target = 0;

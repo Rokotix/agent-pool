@@ -19,7 +19,7 @@ async function until(what, fn, ms = 12_000) {
 }
 
 // ── the fake ──
-let fake, tg, dir, toAgent;
+let fake, tg, dir, toAgent, agent;
 const fresh = () => ({ messages: new Map(), last: 0, updates: [], update: 1, calls: [], trouble: () => null });
 const add = (text, extra = {}) => {
   const id = ++fake.last;
@@ -71,9 +71,11 @@ process.env.AP_TELEGRAM_API = `http://127.0.0.1:${server.address().port}`;
 const { createTelegram } = await import('../src/server/telegram.mjs');
 
 const make = () => createTelegram({
-  dataDir: dir, getChats: () => [CHAT], getChat: id => id === CHAT.id ? CHAT : null,
-  conversation: async () => ({ turns: [], steps: [] }), sendToAgent: async (chat, msg) => { toAgent.push(msg.text); },
-  cancelRun: async () => false, models: () => ({ models: [], open: false }), setModel: async () => {}, state: async () => ({}),
+  dataDir: dir, getChats: () => [CHAT], getChat: id => id === CHAT.id ? { ...CHAT, active: true } : null,
+  conversation: async () => ({ turns: agent.turns, steps: [] }),
+  sendToAgent: async (chat, msg) => { toAgent.push(msg.text); },
+  cancelRun: async id => { agent.cancelled.push(id); return agent.open; },
+  models: () => ({ models: [], open: false }), setModel: async () => {}, state: async () => ({}),
 });
 const write = (text, extra = {}, from = USER) => {
   const id = from === USER ? add(text) : 1;
@@ -97,6 +99,7 @@ const clear = async (pattern = /^This window was/) => {
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'agent-pool-clear-'));
   fake = fresh(); toAgent = [];
+  agent = { turns: [], open: true, cancelled: [] };
   tg = make();
   const { link } = await tg.connect(TOKEN).then(() => tg.view());
   write(`/start ${link.split('=')[1]}`);
@@ -124,7 +127,7 @@ test('it is in the menu, and needs neither an open chat nor the right to write',
 
 test('over 100 messages, some from before a restart; the chat stays picked and the agent hears nothing', async () => {
   await tg.setOptions({ control: true });
-  tap(1, `o:${(await openButton()).split(':')[1]}`);
+  tap(1, await openButton());
   await until('the chat to open', () => find(/Everything you type goes there/));
   fill(340);
   tg.close();
@@ -191,7 +194,7 @@ test('429: waits as long as told, while answers and commands go on', async () =>
 
 test('429 for longer than is sensible: gives up and says when to try again', async () => {
   fake.trouble = m => m === 'deleteMessages' ? refuse(429, 'Too Many Requests: retry after 600', { retry_after: 600 }) : null;
-  const note = await clear(/not fully emptied/);
+  const note = await clear(/was not emptied/);       // nothing was deleted yet
   assert.match(note.text, /again in 10 min/);
   assert.equal(deletions().length, 1);
   fake.trouble = () => null;
@@ -201,15 +204,40 @@ test('429 for longer than is sensible: gives up and says when to try again', asy
 test('Telegram out of reach: a few tries, nothing lost, and it can be sent again', async () => {
   const asked = tg.ask(CHAT, { tool: 'Bash', input: { command: 'ls', description: 'List files' } });
   const id = (await until('the request', () => find(/List files/))).id;
+  const sends = () => fake.calls.filter(c => c.method === 'sendMessage' && /List files/.test(c.b.text)).length;
   fake.trouble = m => /deleteMessages|sendMessage/.test(m) ? 'down' : null;
   write('/clear');
-  await until('three tries', () => deletions().length === 3);
-  assert(deletions().every(c => !c.b.message_ids.includes(id)), 'what could not be asked again stays');
+  await until('three more tries', () => sends() === 4);
   fake.trouble = () => null;
-  await until('the note', () => find(/not fully emptied\. Could not reach Telegram\. Send \/clear again/));
-  assert.equal(deletions().length, 3);
+  const note = await until('the note', () => find(/not emptied\. Could not reach Telegram\. Send \/clear again/));
+  assert(!/was emptied/.test(note.text));
+  assert.equal(deletions().length, 0);
   tap(id, find(/List files/).markup.inline_keyboard[0][0].callback_data);
   assert.equal((await asked).hookSpecificOutput.decision.behavior, 'allow');
+});
+
+test('out of reach while deleting: a few tries, then it says that not all is gone', async () => {
+  fill(150);
+  fake.trouble = m => m === 'deleteMessages' && deletions().length ? 'down' : null;
+  const note = await clear(/not fully emptied/);
+  assert.match(note.text, /Could not reach Telegram/);
+  assert.equal(deletions().length, 4);
+});
+
+test('a long plan that cannot be asked again keeps all its messages', async () => {
+  tg.ask(CHAT, { tool: 'ExitPlanMode', input: { plan: 'A step of the plan.\n'.repeat(400) } });
+  await until('the plan', () => find(/plan above/) && shown().filter(m => /A step/.test(m.text)).length === 3);
+  const before = shown().map(m => m.id);
+  fake.trouble = (m, b) => m === 'sendMessage' && /plan above/.test(b.text)
+    ? refuse(429, 'Too Many Requests: retry after 600', { retry_after: 600 }) : null;
+  const note = await clear(/^This window was not emptied/);
+  assert.match(note.text, /again in 10 min/);
+  assert.equal(deletions().length, 0);
+  assert(before.every(id => fake.messages.has(id)));
+  fake.trouble = () => null;
+  await clear(/was emptied/);
+  assert.equal(shown().filter(m => /A step/.test(m.text)).length, 3);
+  assert.equal(shown().filter(m => /plan above/.test(m.text)).length, 1);
 });
 
 test('a request, a long plan and a half answered question are asked again below', async () => {
@@ -247,6 +275,67 @@ test('a message of the user that waits for a chat is asked about again', async (
   tap(again.id, again.markup.inline_keyboard[0][0].callback_data);
   await until('the message to the agent', () => toAgent.length);
   assert.deepEqual(toAgent, ['Please fix it']);
+});
+
+test('one that was asked about below /clear is not asked about twice', async () => {
+  await tg.setOptions({ control: true });
+  let refused = false;
+  fake.trouble = m => {
+    if (m !== 'deleteMessages' || refused) return null;
+    refused = true;
+    return refuse(429, 'Too Many Requests: retry after 1', { retry_after: 1 });
+  };
+  write('/clear');
+  await until('the refusal', () => refused);
+  write('Please fix it');
+  await until('the question', () => find(/^Which chat/));
+  await until('the note', () => find(/was emptied/));
+  await sleep(200);
+  assert.equal(shown().filter(m => /^Which chat/.test(m.text)).length, 1);
+});
+
+test('a command is the whole word: longer ones are the agent\'s', async () => {
+  await tg.setOptions({ control: true });
+  tap(1, await openButton());
+  await until('the chat to open', () => find(/Everything you type goes there/));
+  const theirs = ['clear', 'model', 'mode', 'exit', 'stop', 'on', 'off', 'ultracode', 'effort', 'chats', 'last', 'steps', 'start', 'help']
+    .map(c => `/${c}-something now`);
+  theirs.forEach(c => write(c));
+  await until('all of them', () => toAgent.length === theirs.length);
+  assert.deepEqual(toAgent, theirs);
+  assert.equal(deletions().length, 0);
+  write('/clear@pool_bot');
+  await until('the note', () => find(/was emptied/));
+  assert.equal(toAgent.length, theirs.length);
+});
+
+test('/stop: stops the open chat, and says so when there is nothing to stop', async () => {
+  const say = async (text, pattern) => {
+    const from = fake.last;
+    write(text);
+    await until(String(pattern), () => shown().find(m => m.id > from + 1 && pattern.test(m.text)));
+  };
+  await say('/stop', /Writing to agents is off/);
+  await tg.setOptions({ control: true });
+  await say('/stop', /Open a chat first/);
+  tap(1, await openButton());
+  await until('the chat to open', () => find(/Everything you type goes there/));
+  assert.deepEqual(agent.cancelled, []);
+  await say('/stop', /Nothing seems to be running/);
+  agent.turns = [{ user: 'Do it', at: Date.now() }];
+  await say('/stop', /Stopping/);
+  assert.deepEqual(agent.cancelled, [CHAT.id, CHAT.id]);
+  agent.open = false;
+  await say('/stop', /cannot reach it, such as in a terminal/);
+  agent.cancelled.pop();
+  write('/stop', { date: seconds() - 600 });
+  await until('the refusal', () => find(/nothing was stopped/));
+  assert.equal(agent.cancelled.length, 2);
+  await say('/off', /To stop the sounds/);
+  assert(fake.calls.find(c => c.method === 'setMyCommands').b.commands.some(c => c.command === 'stop'));
+  assert.match((await clear()).text, /still at work: \/stop stops it/);
+  agent.turns = [{ user: 'Do it', answer: 'Done', at: Date.now() }];
+  await clear(/go on as before\.$/);
 });
 
 test('a running Working message starts anew, and one that is deleted by hand too', async () => {

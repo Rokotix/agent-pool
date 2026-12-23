@@ -162,6 +162,7 @@ tool calls are put into words (`src/server/words.mjs`).
   name (`setMyName`, which Telegram limits; it is retried when allowed) until `/exit`. What is sent is chosen in
   the app only; sounds are Telegram's own mute. A new link sends the answers of all chats. `/clear` deletes the
   messages in the bot's window only (`src/server/telegram-clear.mjs`), as far as Telegram lets a bot: up to 48 hours back.
+  `/stop` stops the agent of the open chat, if writing to agents is allowed.
 - **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
   sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.

@@ -9,7 +9,7 @@
 // Turning this on adds an entry to ~/.claude/settings.json (a copy is kept first); turning it off
 // removes that entry and nothing else. open-chats.mjs has two more.
 
-import { tables } from './telegram.mjs';
+import { split, tables } from './telegram.mjs';
 import { inWords, prose, risks } from './words.mjs';
 import { readFile, writeFile, rename, mkdir, realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -63,33 +63,59 @@ function whole(tool, input) {
  */
 export function createPrompts(ui) {
   const open = new Map();        // request id -> prompt
-  const byMessage = new Map();   // Telegram message id -> prompt
+  const byMessage = new Map();   // Telegram message id -> { p: prompt, q: number of the question in it }
 
   function finish(p, decision, note) {
     if (!open.delete(p.id)) return;
-    for (const [m, x] of byMessage) if (x === p) byMessage.delete(m);
+    for (const [m, x] of byMessage) if (x.p === p) byMessage.delete(m);
     p.note = note;
     p.resolve(decision ? { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } } : null);
-    if (p.message) ui.edit(p.message, `${p.text}\n\n${note}`, []).catch(() => {});
+    if (p.message) close(p, note);
   }
-  async function show(p, text, buttons, note) {
-    const was = p.message;
-    if (was && note) { byMessage.delete(was); await ui.edit(p.message, `${p.text}\n\n${note}`, []).catch(() => {}); }
-    p.text = text;
-    p.message = await (p.sent = ui.ask(text, buttons, p.chat));
-    byMessage.delete(was);
-    if (open.has(p.id)) byMessage.set(p.message, p);
-    else ui.edit(p.message, `${text}\n\n${p.note}`, []).catch(() => {});   // while it was being sent
+  /** Takes the buttons off the message of a request, and off older ones that /clear could not delete. */
+  function close(p, note) {
+    const ids = [p.message, ...p.older.splice(0)];
+    return Promise.all(ids.map(id => ui.edit(id, `${p.text}\n\n${note}`, []).catch(() => {})));
+  }
+  /**
+   * Sends what p.view() says now. One at a time for a request, so that only one message of it is open.
+   * note: what became of the message before. top: send again what is shown, if that is not after this message.
+   */
+  function show(p, { note, top } = {}) {
+    const run = p.turn.then(async () => {
+      if (!open.has(p.id) || (top && (!(p.message <= top) || p.shown !== p.q))) return;
+      if (note) await close(p, note);
+      if (!open.has(p.id)) return;
+      const q = p.q, { before, text, buttons } = p.view();
+      if (before && !top) ui.say(before, p.chat);
+      else if (before) for (const part of split(before)) await ui.ask(part, [], p.chat);    // the old one goes only once this is there
+      const message = await ui.ask(text, buttons, p.chat);
+      if (top) p.older.push(p.message);
+      Object.assign(p, { message, text, shown: q });
+      if (!open.has(p.id)) return void close(p, p.note);      // answered while it was being sent
+      byMessage.set(message, { p, q });
+      const ticked = p.q === q && p.view().buttons;
+      if (ticked && JSON.stringify(ticked) !== JSON.stringify(buttons)) ui.edit(message, text, ticked).catch(() => {});
+    });
+    p.turn = run.catch(() => {});
+    return run;
   }
   const qButtons = (p, q) => [
     ...q.options.map((o, i) => [{ text: `${p.picked.has(i) ? '[x] ' : ''}${o.label}`.slice(0, 100), callback_data: `q:${p.id}:${p.q}:${i}` }]),
     ...(q.multiSelect ? [[{ text: 'Done', callback_data: `q:${p.id}:${p.q}:done` }]] : []),
   ];
-  function askQuestion(p, note, picked = new Set()) {
+  function questionView(p) {
     const q = p.questions[p.q];
-    p.picked = picked;
     const list = q.options.map(o => `• **${String(o.label).replace(/\*/g, '')}**${o.description ? `: ${prose(o.description)}` : ''}`).join('\n');
-    return show(p, `**${p.label}**\n${p.questions.length > 1 ? `Question ${p.q + 1} of ${p.questions.length}` : 'Question'}\n\n${prose(q.question)}\n\n${list}\n\n${q.multiSelect ? 'Tap one or more, then Done. Or type your own answer.' : 'Tap an answer, or type your own.'}`.slice(0, 3900), qButtons(p, q), note);
+    const text = [
+      `**${p.label}**\n${p.questions.length > 1 ? `Question ${p.q + 1} of ${p.questions.length}` : 'Question'}`, prose(q.question), list,
+      q.multiSelect ? 'Tap one or more, then Done. Or type your own answer.' : 'Tap an answer, or type your own.',
+    ].join('\n\n').slice(0, 3900);
+    return { text, buttons: qButtons(p, q) };
+  }
+  function askQuestion(p, note) {
+    p.picked = new Set();
+    return show(p, { note });
   }
   function answered(p, value) {
     p.answers[p.questions[p.q].question] = value;
@@ -101,14 +127,13 @@ export function createPrompts(ui) {
     /** Resolves with the hook's answer; null leaves the question to the computer. `signal` aborts when it was answered there. */
     ask({ session, tool, input, label, chat, signal }) {
       return new Promise(resolve => {
-        const p = { id: randomBytes(5).toString('hex'), session, tool, input: input || {}, label, chat, resolve, at: Date.now() };
+        const p = { id: randomBytes(5).toString('hex'), session, tool, input: input || {}, label, chat, resolve, at: Date.now(), q: 0, older: [], turn: Promise.resolve() };
         open.set(p.id, p);
         signal?.addEventListener('abort', () => finish(p, null, 'No longer waiting.'), { once: true });
         let sent;
         if (tool === 'AskUserQuestion' && Array.isArray(p.input.questions) && p.input.questions.length) {
-          Object.assign(p, { questions: p.input.questions.map(q => ({ ...q, options: Array.isArray(q.options) ? q.options : [] })), q: 0, answers: {} });
-          p.again = () => askQuestion(p, '', p.picked);
-          sent = p.again();
+          Object.assign(p, { questions: p.input.questions.map(q => ({ ...q, options: Array.isArray(q.options) ? q.options : [] })), answers: {}, view: () => questionView(p) });
+          sent = askQuestion(p);
         } else {
           const ends = 'Reply to this with text to refuse and say what to do instead.';
           let text, before;
@@ -122,27 +147,14 @@ export function createPrompts(ui) {
           }
           const buttons = [[{ text: 'Accept', callback_data: `p:${p.id}:a` }, { text: 'Refuse', callback_data: `p:${p.id}:d` }],
             ...(tool === 'ExitPlanMode' ? [] : [[{ text: 'Details', callback_data: `p:${p.id}:v` }]])];
-          p.again = () => {
-            if (before) ui.say(before, chat);
-            return show(p, text, buttons);
-          };
-          sent = p.again();
+          p.view = () => ({ before, text, buttons });
+          sent = show(p);
         }
         sent.catch(() => finish(p, null, ''));    // Telegram cannot be reached: ask on the computer only
       });
     },
-    /** Before the messages up to `top` are deleted: asks again below what still waits. Returns the ids that could not be, and stay. */
-    async askAgain(top) {
-      const stay = []; let failed = false;
-      for (const p of [...open.values()]) {
-        await p.sent?.catch(() => {});          // on its way: its id is not known before
-        if (!open.has(p.id) || !p.message || p.message > top) continue;
-        const was = p.message;
-        if (!failed) await p.again().catch(() => { failed = true; });
-        if (failed) stay.push(was);
-      }
-      return stay;
-    },
+    /** Before the messages up to `top` are deleted: asks again below what still waits. Throws when that fails; then none may be deleted. */
+    async askAgain(top) { for (const p of [...open.values()]) await show(p, { top }); },
     /** A button press. Returns the short notice shown in Telegram. */
     press(data) {
       const [kind, id, a, b] = data.split(':'), p = open.get(id);
@@ -164,13 +176,15 @@ export function createPrompts(ui) {
       if (!q.options[b]) return '';
       if (!q.multiSelect) { answered(p, q.options[b].label); return ''; }
       const i = Number(b); if (!p.picked.delete(i)) p.picked.add(i);
-      ui.edit(p.message, p.text, qButtons(p, q)).catch(() => {});
+      if (p.shown === p.q) ui.edit(p.message, p.text, qButtons(p, q)).catch(() => {});
       return '';
     },
     /** A text reply to a prompt's message. False when it was not one. */
     reply(messageId, text) {
-      const p = byMessage.get(messageId); if (!p) return false;
-      if (p.questions) answered(p, text);
+      const { p, q } = byMessage.get(messageId) || {};
+      if (!p) return false;
+      if (q !== p.q) ui.say('That question is answered already, so nothing was changed. Answer the newest one.', p.chat);
+      else if (p.questions) answered(p, text);
       else finish(p, { behavior: 'deny', message: `The user refused this and says: ${text}` }, `Refused: ${text.slice(0, 200)}`);
       return true;
     },
@@ -178,7 +192,8 @@ export function createPrompts(ui) {
     typed(session, text) {
       const p = [...open.values()].findLast(x => x.session === session && x.questions && x.message);
       if (!p) return false;
-      answered(p, text);
+      if (p.shown === p.q) answered(p, text);
+      else ui.say('That came before the next question was shown, so it was not used. Answer it below.', p.chat);
       return true;
     },
     /** The transcript shows this call is over: it was answered on the computer (or here, and is gone already). */
