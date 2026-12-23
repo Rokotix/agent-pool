@@ -7,6 +7,7 @@ import { execWait } from '../base/run-command.mjs';
 import { toast } from '../base/toast.mjs';
 import { closeDetails } from '../accounts/account-details.mjs';
 import { addAccountOpen, closeAddAccount } from '../accounts/add-account.mjs';
+import { drawProxyWarning } from './cli-commands.mjs';
 import { openIdes } from './ide-list.mjs';
 import { loadRemote } from './remote-access.mjs';
 import { fillRotation, rotationCommands } from './rotation-form.mjs';
@@ -20,6 +21,7 @@ export const closeSettings = () => $('#settingsModal').classList.remove('on');
 
 const ON_SHOW = {
   connect() {
+    drawProxyWarning();   // the first overview may not have arrived yet
     openIdes();
     loadRemote();
   },
