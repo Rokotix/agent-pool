@@ -5,7 +5,7 @@ it, see the [README](../README.md).
 
 ## Run from source
 
-Requires Node 20 or newer.
+Requires Node 22.15 or newer.
 
 ```bash
 npm install          # once: fonts and desktop tooling
