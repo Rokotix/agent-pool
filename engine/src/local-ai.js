@@ -963,7 +963,8 @@ export async function serveLocalAIPassthrough(req, res, localAI) {
         const value = ures.headers[name];
         if (typeof value === 'string') out[name] = value;
       }
-      res.writeHead(ures.statusCode || 502, out);
+      // A throw in this callback would reach nobody: the 'error' listener answers.
+      try { res.writeHead(ures.statusCode || 502, out); } catch (err) { upstream.destroy(/** @type {Error} */ (err)); return; }
       ures.pipe(res);
       ures.on('error', () => res.destroy());
     });
