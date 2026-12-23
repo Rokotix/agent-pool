@@ -56,7 +56,10 @@ export function createRules({ dataDir, readOnly = false }) {
   async function removeOldBlocks() {
     for (const [id, file] of Object.entries(OLD_FILES)) {
       let path, before;
-      try { path = await realpath(file()); before = await readFile(path, 'utf8'); } catch { continue; }
+      try {
+        path = await realpath(file());
+        before = await readFile(path, 'utf8');
+      } catch { continue; }
       if (!BLOCK.test(before)) continue;
       const dir = join(dataDir, 'rules-backups');
       await mkdir(dir, { recursive: true });
@@ -80,7 +83,10 @@ export function createRules({ dataDir, readOnly = false }) {
       if (readOnly) throw new Error('Rules are disabled in demo mode.');
       const files = checkFiles(input), body = files.length ? joinFiles(files) : '';
       const size = Buffer.byteLength(body);
-      if (size > MAX_RULES) throw new Error(`The rule files are ${Math.ceil(size / 1024)} KB together; ${MAX_RULES / 1024} KB at most, since they go with every request.`);
+      if (size > MAX_RULES) {
+        throw new Error(`The rule files are ${Math.ceil(size / 1024)} KB together; `
+          + `${MAX_RULES / 1024} KB at most, since they go with every request.`);
+      }
       await mkdir(dataDir, { recursive: true });
       await atomicWrite(store, JSON.stringify({ files, text: body, updatedAt: new Date().toISOString() }, null, 2) + '\n');
       await removeOldBlocks();
