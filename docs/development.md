@@ -76,8 +76,12 @@ failed and 79 passed. The cause is the test harness, not the app. One confirmed 
 `#!<node>` first line and mode 755. Windows cannot run that, so every remote test waits out its 15-second timeout.
 A second confirmed root cause is `test/support/api-world.mjs`, which links the engine into a throwaway folder with
 `symlinkSync`: on Windows that needs Developer Mode or admin rights, so it fails with `EPERM` and takes the eleven
-test files that use `apiWorld()` with it. Other files fail for their own reasons, as early as
-`test/api-bad-address.test.mjs`.
+test files that use `apiWorld()` with it. **This one is a setting of the machine, not a fault in the code**: turn
+Windows Developer Mode on (Settings, System, For developers), which sets
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock\AllowDevelopmentWithoutDevLicense` to 1, and those
+eleven files stop failing for this reason. Switching it needs an elevated process. Developer Mode does nothing for
+the `cloudflared` cause above, which has to be fixed in the fixture. Other files fail for their own reasons, as
+early as `test/api-bad-address.test.mjs`.
 
 What does run on Windows is `node scripts/try-windows-editor.mjs`: it drives the launcher, a stand-in extension,
 a stand-in Claude Code and a stand-in Telegram through the whole way in a throwaway folder. It needs
