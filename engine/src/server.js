@@ -1046,6 +1046,15 @@ export function createProxyServer(accountManager, config, hooks = {}, sx = null,
       // handleUsageRoute answers `available: false` rather than failing.
       if (handleUsageRoute(req, res, usageStore)) return;
 
+      // Agent Pool: the client sessions seen lately, by the id their transcripts are kept under. Ids
+      // only, and only here, so the status payload goes on withholding them.
+      if (req.method === 'GET' && req.url === '/teamclaude/chats') {
+        const items = accountManager.sessionTracker.stats(undefined, { detail: true }).items ?? [];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sessions: items.map((/** @type {Record<string, any>} */ s) => ({ session: s.session, active: s.active, lastSeen: s.lastSeen })) }));
+        return;
+      }
+
       // Status endpoint
       if (req.method === 'GET' && req.url === '/teamclaude/status') {
         const status = accountManager.getStatus({ sessionDetail: config.proxy?.sessionDetail === true });

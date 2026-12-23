@@ -139,6 +139,37 @@ Settings → Rotation → **Stop when out of quota** makes the proxy answer 429 
 out, instead of rotating on (`engine/src/stop-guard.js`, `stopWhenOut` in the config). Claude and Codex
 requests are checked separately. Serving resumes when the quota resets.
 
+## Telegram
+
+Settings → Telegram sends the final answer of each turn to the user's own bot, and optionally the steps of
+running turns (one message per turn, edited) and quota alerts.
+
+- **Which chats** (`src/server/chats.mjs`): the proxy lists the session ids it saw in the last hour
+  (`GET /teamclaude/chats`), and each is looked up among the transcripts Claude Code and Codex keep in
+  `~/.claude/projects` and `~/.codex/sessions`. The transcript formats are the CLIs' own and may change
+  with their updates.
+- **Other devices** (`src/server/tap.mjs`): their transcripts are not here, so the remote gateway reads
+  the answers from the responses passing through it. The last five of each chat are kept, in memory only.
+  No steps, no control.
+- **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code, and polled,
+  so no port is opened. The token and the options are in `data/telegram.json`.
+- **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
+
+Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
+
+- **Prompts** (`src/server/approvals.mjs`): a `PermissionRequest` HTTP hook in `~/.claude/settings.json`
+  (copied to `data/claude-backups` first, removed when turned off). It asks only for followed chats in the
+  pool. Claude Code shows its own dialog at the same time and takes the first answer; it does not close
+  the hook's request when that is the dialog's, so the transcript is what tells. With the app closed the
+  hook fails and Claude Code asks as usual.
+- **Messages** (`src/server/runner.mjs`): a reply to a chat's message runs `claude -p --resume`. Two
+  processes on one session lose messages, so a chat from the computer is continued in a copy
+  (`--fork-session`); later replies go on in the copy. The permission mode is `default`, whatever the
+  original's was, and prompts go to Telegram. Commands older than five minutes are not run.
+
+`AP_TELEGRAM_API` points the bot at another Bot API server and `AP_ALERT_MS` sets how often quota is
+looked at, for tests.
+
 ## Keep awake
 
 The cup button in the header keeps the computer from sleeping while the proxy started by the app runs. The

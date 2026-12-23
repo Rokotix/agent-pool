@@ -25,6 +25,7 @@ When an account runs low on quota, new requests move to the next one, so Claude 
 - **Auto order**: quota that is about to reset unused goes first.
 - **Stop when out of quota**: stop on the accounts you choose instead of moving on to the next.
 - **Shared rules**: one set of Markdown files for every agent that uses the pool.
+- **Telegram**: get the answers of the chats you choose in your own Telegram bot, with their steps and quota alerts if you want. Optionally answer permission prompts and write to Claude Code from there.
 - **Keep awake**: the computer does not go to sleep while the proxy runs.
 - **Remote access**: reach the pool from your other devices over your own Cloudflare Tunnel.
 

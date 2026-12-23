@@ -13,10 +13,10 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir, chmod, rename } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIde } from './ide.mjs';
 import { createActivity, demoActivity } from './activity.mjs';
@@ -24,6 +24,12 @@ import { createRules, rulesFile } from './rules.mjs';
 import { createRemote } from './remote.mjs';
 import { autoOrder } from './auto-order.mjs';
 import { createAwake } from './awake.mjs';
+import { createChats } from './chats.mjs';
+import { createTelegram } from './telegram.mjs';
+import { createTap } from './tap.mjs';
+import { createRunner } from './runner.mjs';
+import { hookEntry, hookServer, setHook } from './approvals.mjs';
+import { createQuotaAlerts } from './quota-alerts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
@@ -327,6 +333,9 @@ function stopProxy() {
 function shutdown() {
   remote?.close();
   awake.set(false);
+  telegram?.close();
+  runner.close();
+  hook?.close();
   if (proxy.child) proxy.child.kill('SIGTERM');
   for (const j of jobs.values()) if (j.running) j.child.kill('SIGTERM');
   setTimeout(() => process.exit(0), 300);
@@ -482,9 +491,11 @@ function runLine() {
 
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const ide = createIde({ dataDir: DATA_DIR, port: async () => (await readConfig())?.proxy?.port ?? PROXY_PORT });
+// The chats of those devices, for Telegram (see tap.mjs).
+const tap = createTap({ wanted: () => telegram.linked, onAnswer: (chat, a) => telegram.answer(chat, a) });
 // Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
 const remote = createRemote({
-  dataDir: DATA_DIR, engineDir: ENGINE, childEnv, demo: DEMO, readConfig,
+  dataDir: DATA_DIR, engineDir: ENGINE, childEnv, demo: DEMO, readConfig, tap,
   proxyPort: async () => (await readConfig())?.proxy?.port ?? null,
   getStatus: async () => {
     const cfg = await readConfig();
@@ -505,6 +516,123 @@ async function saveAppSettings(patch) {
   await rename(tmp, APP_SETTINGS);
   appSettings = next;
 }
+
+// ── Telegram: the pool's chats in the user's own bot ──
+const chats = createChats({
+  getSessions: async () => {
+    const cfg = await readConfig(), port = cfg?.proxy?.port;
+    return port && await portOpen(port) ? (await httpGetJson(port, '/teamclaude/chats', cfg.proxy.apiKey))?.sessions || [] : [];
+  },
+  onAnswer: (chat, a) => telegram.answer(chat, a),
+  onStep: (chat, s) => telegram.step(chat, s),
+  onResult: (id, call) => telegram.prompts.settle(id, call.tool, call.input),
+});
+const demoChats = () => [
+  { id: 'demo-a', agent: 'Claude', where: 'CLI', project: 'shop-api', title: 'Fix the login redirect', active: true, lastSeen: Date.now() - 20_000 },
+  { id: 'demo-b', agent: 'Claude', where: 'IDE', project: 'website', title: 'Pricing page', active: true, lastSeen: Date.now() - 180_000 },
+  { id: 'demo-c', agent: 'Codex', where: 'IDE', project: 'shop-api', title: '', active: false, lastSeen: Date.now() - 1500_000 },
+];
+const telegram = createTelegram({
+  dataDir: DATA_DIR, demo: DEMO,
+  getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
+  history: async (id, n) => tap.history(id, n) ?? chats.history(id, n),
+  sendToAgent, cancelRun: id => !!id && runner.cancel(id),
+});
+setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, 3000).unref();
+
+const RUN_SETTINGS = join(DATA_DIR, 'telegram-run.json'), HOOK_STATE = join(DATA_DIR, 'telegram-hook.json');
+let hook = null, runPort = PROXY_PORT;   // hook: { port, secret, close }
+const runner = createRunner({
+  settings() {
+    // Not both this and the installed hook: each prompt would be asked twice.
+    const own = hook && !telegram.options.prompts;
+    writeFileSync(RUN_SETTINGS, JSON.stringify({
+      env: { ANTHROPIC_BASE_URL: `http://localhost:${runPort}` },
+      ...(own ? { hooks: { PermissionRequest: [hookEntry(hook.port, hook.secret)] } } : {}),
+    }), { mode: 0o600 });
+    return RUN_SETTINGS;
+  },
+});
+
+/** A message from Telegram to a chat. Throws with what to tell the user. */
+async function sendToAgent(chat, text) {
+  if (chat.remote) throw new Error('that chat runs on another device.');
+  const src = chats.source(chat.id);
+  if (!src) throw new Error('its transcript is no longer on this computer.');
+  if (src.kind !== 'claude') throw new Error('only Claude Code chats take messages from Telegram, not Codex.');
+  const port = (await readConfig())?.proxy?.port;
+  if (!port || !(await portOpen(port))) throw new Error('the proxy is off.');
+  if (runner.busy(chat.id)) throw new Error('it is still working on your last message. Wait for its answer or press Stop.');
+  runPort = port;
+  // Ours alone, unless it was opened on the computer since.
+  const mine = telegram.isCopy(chat.id) && src.where !== 'CLI' && src.where !== 'IDE';
+  let id = mine ? chat.id : null;
+  runner.run({
+    session: chat.id, fork: !mine, cwd: src.cwd, text,
+    async onSession(copy) {
+      id = copy; chats.expect(copy);
+      await telegram.addCopy(copy);
+      telegram.notice(chat, `▶️ Working in a copy of this chat, with everything said so far. Reply to its answer to go on.\n\nTo open it on the computer:\n\`claude --resume ${copy}\``, copy);
+    },
+    onEnd({ error, cancelled }) {
+      if (error) telegram.notice({ ...chat, id: id || chat.id }, `⚠️ ${error}`);
+      else if (cancelled) telegram.notice({ ...chat, id: id || chat.id }, '⏹ Stopped.');
+      chats.scan().catch(() => {});
+    },
+  });
+  if (mine) telegram.notice(chat, '▶️ Working on it.', chat.id);
+}
+
+/** What Claude Code is about to ask its user. Null: let it ask on the computer only. */
+async function onAsk(j, signal) {
+  const id = String(j.session_id || '');
+  if (!runner.busy(id)) {
+    if (!telegram.options.prompts) return null;
+    let known = chats.list().some(c => c.id === id);
+    if (!known) { await chats.scan(); known = chats.list().some(c => c.id === id); }
+    if (!known || !telegram.follows(id)) return null;       // not in the pool, or not followed
+  }
+  const chat = chats.list().find(c => c.id === id) || { id, agent: 'Claude', project: basename(String(j.cwd || '')), title: '' };
+  return telegram.ask(chat, { tool: String(j.tool_name || ''), input: j.tool_input, signal });
+}
+
+/** Makes the hook's listener and Claude Code's settings match the options. */
+let hookQueue = Promise.resolve();
+function syncHook() {
+  const run = hookQueue.then(async () => {
+    if (DEMO) return;
+    const { prompts, control } = telegram.options;
+    let state = null; try { state = JSON.parse(await readFile(HOOK_STATE, 'utf8')); } catch { /* never on */ }
+    if ((prompts || control) && !hook) {
+      const secret = state?.secret || randomBytes(24).toString('base64url');
+      hook = { secret, ...(await hookServer({ port: state?.port, secret, onAsk })) };
+    }
+    if (hook) {
+      const next = { port: hook.port, secret: hook.secret, installed: prompts };
+      // Noted before the settings are changed, so a crash in between still gets cleaned up.
+      await writeFile(HOOK_STATE, JSON.stringify({ ...next, installed: prompts || !!state?.installed }), { mode: 0o600 });
+      if (prompts || state?.installed) await setHook(prompts ? hookEntry(hook.port, hook.secret) : null, state?.installed ? null : join(DATA_DIR, 'claude-backups'));
+      await writeFile(HOOK_STATE, JSON.stringify(next), { mode: 0o600 });
+    } else if (state?.installed) {
+      await setHook(null);
+      await writeFile(HOOK_STATE, JSON.stringify({ ...state, installed: false }), { mode: 0o600 });
+    }
+    if (hook && !prompts && !control) { telegram.prompts.closeAll(); hook.close(); hook = null; }
+  });
+  hookQueue = run.catch(() => {});
+  return run;
+}
+
+const quotaAlerts = createQuotaAlerts();
+setInterval(async () => {
+  if (DEMO || !telegram.options.alerts) return void quotaAlerts(null);
+  try {
+    const cfg = await readConfig(), status = await liveStatus(cfg);
+    const stopped = Object.entries(status?.stopped || {}).filter(([, v]) => v).map(([provider, v]) => ({ provider, ...v }));
+    const lines = quotaAlerts(status && await withLive(await accountsView(), cfg, status), { threshold: settingsView(cfg).threshold / 100, stopped });
+    for (const l of lines) telegram.alert(l);
+  } catch { /* the next look tries again */ }
+}, Number(process.env.AP_ALERT_MS) || 30_000).unref();
 
 const awake = createAwake();
 function syncAwake() { awake.set(appSettings.keepAwake && proxy.running); }
@@ -780,6 +908,28 @@ const server = createServer(async (req, res) => {
       } catch (e) { return send(res, 409, { error: e.message }); }
     }
 
+    // Telegram: link a bot, choose which chats it reports.
+    if (req.method === 'GET' && p === '/api/telegram') {
+      if (telegram.linked) await chats.scan().catch(() => {});
+      return send(res, 200, telegram.view());
+    }
+    if (req.method === 'POST' && (m = p.match(/^\/api\/telegram\/(connect|disconnect|follow|test|options)$/))) {
+      const body = await readBody(req);
+      try {
+        if (m[1] === 'connect') await telegram.connect(body.token);
+        else if (m[1] === 'disconnect') { await telegram.disconnect(); runner.close(); await syncHook(); }
+        else if (m[1] === 'follow') await telegram.setFollow({ id: body.id, on: body.on, all: body.all });
+        else if (m[1] === 'options') {
+          if (!telegram.linked) throw new Error('Link Telegram first.');
+          await telegram.setOptions(body);
+          if (body.control === false) runner.close();
+          try { await syncHook(); } catch (e) { if (body.prompts) { await telegram.setOptions({ prompts: false }); await syncHook().catch(() => {}); } throw e; }
+        }
+        else telegram.test();
+      } catch (e) { return send(res, 409, { error: e.message }); }
+      return send(res, 200, telegram.view());
+    }
+
     // Global rules: the proxy adds them to every request (engine/src/pool-rules.js).
     if (req.method === 'GET' && p === '/api/rules') return send(res, 200, await rules.get());
     if (req.method === 'POST' && p === '/api/rules') {
@@ -810,6 +960,8 @@ try {
   process.exit(1);
 }
 await remote.init();
+await telegram.init();
+await syncHook().catch(e => console.error(`Telegram prompts: ${e.message}`));
 if (await portOpen(UI_PORT)) {
   console.error(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
   process.exit(1);

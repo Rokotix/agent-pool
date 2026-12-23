@@ -580,6 +580,14 @@
   .dlg-code { max-height: 50vh; overflow: auto; }
   #stopList { padding: 4px 0 10px; border-bottom: 1px solid var(--line); max-height: 180px; overflow-y: auto; }
   .stopped { margin: 0 18px 16px; }
+  .tgsteps { margin: 0 0 14px; padding-left: 20px; color: var(--muted); } .tgsteps li { margin-bottom: 6px; } .tgsteps b { color: var(--ink); font-weight: 500; }
+  .tgrow { display: flex; align-items: center; gap: 8px; } .tgrow input { flex: 1; }
+  .tgchat { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .tgchat > div { flex: 1; min-width: 0; } .tgchat b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tgchat small { color: var(--muted); font-size: 12px; }
+  .tgchat .switch { flex: none; }
+  [data-panel=telegram] button { height: 28px; padding: 0 12px; }
+  [data-panel=telegram] .shead { margin-top: 20px; }
   @media (max-width: 600px) { .stopped { margin: 0 12px 12px; } .qrow { gap: 6px; } }
   #settingsModal .picker-list { height: max(196px, calc(100vh - 532px)); }
   body:has(#drawer.on) #btnAdd, body:has(#settingsModal.on):not(:has(#drawer.on)) #btnSettings { color: var(--accent); background: var(--hover); }
@@ -776,6 +784,7 @@
     <button class="on" data-tab="rotation" role="tab">Rotation</button>
     <button data-tab="routes" role="tab">Routes</button>
     <button data-tab="connect" role="tab" title="Remote access: off">Connect</button>
+    <button data-tab="telegram" role="tab">Telegram</button>
   </div>
   <div class="drawer-body">
     <div class="spanel" data-panel="rotation">
@@ -873,6 +882,7 @@
     </section>
     </div>
 
+    <div class="spanel" data-panel="telegram" id="tgBox" hidden></div>
   </div>
   <div class="drawer-foot">
     <span class="spacer"></span>
@@ -1809,6 +1819,7 @@ function settingsTab(t) {
     $('#ideList').innerHTML = '<div class="rempty">Looking for IDEs…</div>';
     loadIde(); loadRemote();
   }
+  if (t === 'telegram') { tgKey = ''; loadTelegram(); }
   // Routes save as they are added or removed; Save belongs to the rotation tab only.
   $('#settingsModal .drawer-foot').hidden = t !== 'rotation';
 }
@@ -2051,6 +2062,77 @@ $('#btnAwake').onclick = async () => {
   await loadOverview();
   toast(!on ? 'The computer may sleep again' : state.awake.active ? 'The computer stays awake while the proxy runs' : 'The computer will stay awake once the proxy runs');
 };
+
+// ── Telegram ──
+let tg = null, tgTimer = null, tgKey = '';
+async function loadTelegram() {
+  clearTimeout(tgTimer);
+  try { tg = await api('/api/telegram'); renderTelegram(); } catch (e) { if (!tg) $('#tgBox').innerHTML = `<div class="callout warn">${esc(e.message)}</div>`; }
+  if ($('#settingsModal').classList.contains('on') && !$('#tgBox').hidden) tgTimer = setTimeout(loadTelegram, tg?.link ? 1500 : 4000);
+}
+function renderTelegram() {
+  const t = tg, key = JSON.stringify([t, state?.up, Math.floor(Date.now() / 60000)]);
+  if (key === tgKey || (!t.bot && !t.error && $('#tgToken')?.value)) return;     // leave the page alone while the token is typed
+  tgKey = key;
+  const err = t.error ? `<div class="callout warn" style="margin:0 0 12px">${esc(t.error)}</div>` : '';
+  const show = t.linked || t.demo;
+  if (!t.bot && !t.demo) {
+    $('#tgBox').innerHTML = `${err}<ol class="tgsteps"><li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> and send <b>/newbot</b>.</li><li>Copy the token it gives you and paste it here.</li></ol>
+      <div class="tgrow"><input id="tgToken" type="password" placeholder="123456789:AAE…" autocomplete="off" aria-label="Bot token"><button class="primary" data-tg="connect">Connect</button></div>
+      <p class="shint" style="margin-top:12px">Answers from the chats you choose are sent to your own bot. They leave this computer and pass through Telegram's servers, code included.</p>`;
+    return;
+  }
+  if (!show) {
+    $('#tgBox').innerHTML = `${err}<div class="rm-status"><span class="spin"></span><span>Waiting for you to press Start in <b>@${esc(t.bot)}</b></span></div>
+      <div class="tgrow" style="margin-top:12px"><button class="primary" data-tg="open">Open Telegram</button><button data-tg="copy">Copy link</button><span class="spacer"></span><button class="ghost" data-tg="disconnect">Cancel</button></div>
+      <p class="shint" style="margin-top:12px">Telegram on your phone? Send yourself the link and open it there. Only the first person to use it is linked.</p>`;
+    return;
+  }
+  const row = c => `<div class="tgchat"><div><b title="${esc(c.label)}">${esc(c.label)}</b><small>${esc([c.agent, c.where, c.active ? 'active' : fmtAgo(c.lastSeen)].filter(Boolean).join(' · '))}</small></div>
+    <label class="switch"><input type="checkbox" data-tgf="${esc(c.id)}" aria-label="Follow ${esc(c.label)}" ${c.followed ? 'checked' : ''} ${t.all || t.demo ? 'disabled' : ''}><span></span></label></div>`;
+  const opt = (k, name, hint) => `<div class="tgchat"><div><b>${name}</b><small>${hint}</small></div><label class="switch"><input type="checkbox" data-tgo="${k}" aria-label="${name}" ${t[k] ? 'checked' : ''} ${t.demo ? 'disabled' : ''}><span></span></label></div>`;
+  $('#tgBox').innerHTML = `${err}<div class="rm-status"><span class="statusdot ${t.linked ? 'up' : ''}"></span><span>${t.linked ? `@${esc(t.bot)} → ${esc(t.chatName)}` : 'Not linked (demo)'}</span><span class="spacer"></span><button class="ghost" data-tg="test" ${t.demo ? 'disabled' : ''}>Send test</button><button class="danger" data-tg="disconnect" ${t.demo ? 'disabled' : ''}>Disconnect</button></div>
+    <h4 class="shead">Chats in the pool</h4>
+    <div class="tgchat"><div><b>All chats</b><small>New ones too</small></div><label class="switch"><input type="checkbox" data-tgall aria-label="Follow all chats" ${t.all ? 'checked' : ''} ${t.demo ? 'disabled' : ''}><span></span></label></div>
+    ${t.chats.map(row).join('') || `<div class="rempty">${state?.up ? 'No chats yet. A chat shows up after its first message through the pool.' : 'The proxy is off.'}</div>`}
+    <p class="shint" style="margin-top:12px">You get the final answer of each turn. In Telegram, /chats changes this list and /last shows earlier answers. Chats on your other devices show up after their first message through remote access.</p>
+    <h4 class="shead">Also send</h4>
+    ${opt('steps', 'Steps', 'One message per turn, updated as the agent works')}
+    ${opt('alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
+    <h4 class="shead">Control from Telegram</h4>
+    ${opt('prompts', 'Answer permission prompts and questions', 'Claude Code only. Adds a hook to its settings')}
+    ${opt('control', 'Send messages to agents', 'Claude Code on this computer only. Reply to an answer')}
+    <p class="shint" style="margin-top:12px">Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram. A message to a chat goes to a copy of it, which leaves the open chat as it is.</p>`;
+}
+async function tgDo(a, body = {}) {
+  try { tg = await api(`/api/telegram/${a}`, body); if (a === 'test') toast('Test message sent'); } catch (e) { toast(e.message); }
+  tgKey = ''; renderTelegram(); loadTelegram();
+}
+$('#tgBox').addEventListener('click', async e => {
+  const b = e.target.closest('[data-tg]'); if (!b) return;
+  const a = b.dataset.tg;
+  if (a === 'open') return window.open(tg.link, '_blank', 'noopener');
+  if (a === 'copy') return copy(tg.link);
+  if (a === 'connect') { const v = $('#tgToken').value; b.disabled = true; b.textContent = 'Checking…';
+    try { tg = await api('/api/telegram/connect', { token: v }); tgKey = ''; renderTelegram(); loadTelegram(); } catch (err) { toast(err.message); b.disabled = false; b.textContent = 'Connect'; }
+    return; }
+  if (a === 'disconnect' && tg.linked && !(await uiConfirm({ title: 'Disconnect Telegram?', message: 'Answers stop arriving and the bot token is deleted from this computer. The bot itself stays; delete it with @BotFather.', ok: 'Disconnect', danger: true }))) return;
+  tgDo(a);
+});
+const TG_ASK = {
+  prompts: { title: 'Answer prompts from Telegram?', message: 'When a followed Claude Code chat asks for permission or asks you a question, it is sent to Telegram and your answer there counts. Agent Pool adds a hook to ~/.claude/settings.json (a copy is kept) and removes it when you turn this off. Whoever controls your Telegram account can then allow commands on this computer.', ok: 'Turn on' },
+  control: { title: 'Send messages to agents?', message: 'Replying to an answer in Telegram runs Claude Code on this computer, in that chat\'s folder. What your own rules do not already allow is asked for in Telegram first. Whoever controls your Telegram account can do the same.', ok: 'Turn on' },
+};
+$('#tgBox').addEventListener('change', async e => {
+  const k = e.target.dataset.tgo;
+  if (k) {
+    if (e.target.checked && TG_ASK[k] && !(await uiConfirm(TG_ASK[k]))) { tgKey = ''; return renderTelegram(); }
+    return tgDo('options', { [k]: e.target.checked });
+  }
+  if (e.target.matches('[data-tgall]')) tgDo('follow', { all: e.target.checked });
+  else if (e.target.dataset.tgf) tgDo('follow', { id: e.target.dataset.tgf, on: e.target.checked });
+});
+$('#tgBox').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'tgToken') $('[data-tg=connect]').click(); });
 
 // ── proxy ──
 $('#btnProxy').onclick = async () => {

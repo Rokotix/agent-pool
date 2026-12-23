@@ -68,7 +68,7 @@ function refusedPath(url) {
   return /^\/(teamclaude|teamrouter)(\/|$)/i.test(String(url || '').split('?')[0]);
 }
 
-export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatus, readConfig, demo }) {
+export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatus, readConfig, demo, tap }) {
   const DIR = join(dataDir, 'remote');
   const HOME = join(DIR, 'home');
   const BIN = join(DIR, WIN ? 'cloudflared.exe' : 'cloudflared');
@@ -214,6 +214,12 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
   }
 
   // ── gateway ──
+  // Lets tap.mjs look on, for a device whose key is ours.
+  async function watcher(req) {
+    const key = req.headers['x-api-key'];
+    const device = (await readConfig().catch(() => null))?.proxy?.clientKeys?.find?.(k => k?.key === key)?.name;
+    return device ? tap.open({ method: req.method, url: req.url, headers: req.headers, device }) : null;
+  }
   async function ensureGateway() {
     if (s.gateway) return;
     const deny = (res, code, message) => {
@@ -225,12 +231,15 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
       if (refusedPath(req.url)) return deny(res, 403, 'Agent Pool: control routes are only available on the host machine.');
       const port = await proxyPort();
       if (!port || !(await portOpen(port))) return deny(res, 503, 'Agent Pool: the proxy on the host machine is off.');
+      const watch = tap ? await watcher(req) : null;
       const up = httpRequest({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: cleanHeaders(req.headers, port) }, r => {
         res.writeHead(r.statusCode || 502, r.headers);
+        if (watch) { watch.response(r.statusCode, r.headers); r.on('data', watch.data); r.on('end', watch.end); }
         r.pipe(res);
       });
       up.on('error', e => { if (!res.headersSent) deny(res, 502, `Agent Pool: ${e.message}`); else res.destroy(); });
       res.on('close', () => { if (!res.writableFinished) up.destroy(); });
+      if (watch) req.on('data', watch.body);
       req.pipe(up);
     });
     gw.on('upgrade', async (req, socket, head) => {
