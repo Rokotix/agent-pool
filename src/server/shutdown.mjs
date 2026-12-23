@@ -3,7 +3,7 @@
 // Once the end has begun nothing is started any more: whatever starts a process asks isEnding() first.
 
 const LAST_MS = 300;        // for what was just asked to stop
-const MAX_MS = 5000;        // for a step of the start that does not end
+const MAX_MS = 2500;        // for a step of the start that does not end; the desktop app waits 3 s (stopServer in main.cjs)
 
 export const CLOSING = 'Agent Pool is closing.';
 let ending = false;

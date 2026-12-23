@@ -7,7 +7,7 @@ import { configuredPort } from './pool-config.mjs';
 import { portOpen } from './proxy-status.mjs';
 import { CLOSING, isEnding } from './shutdown.mjs';
 
-const STOP_MS = 15_000;      // it waits up to 10 s for a sign-in under way
+const STOP_MS = 15_000;      // it saves, and then gives open requests 2 s, or proxy.drainTimeoutSeconds when that is set
 
 /** @param onChange called when it has started and when it has stopped */
 export function createProxyProcess({ onChange }) {
@@ -40,7 +40,7 @@ export function createProxyProcess({ onChange }) {
     return null;
   }
 
-  /** Null when it was asked to stop, or why not. A second signal would end it at once, so it gets only one. */
+  /** Null when it was asked to stop, or why not. A second signal ends it at once, so this sends only one. */
   function stop() {
     const c = proxy.child;
     if (!c || c.killed) return c ? 'The proxy is already stopping.' : 'The proxy is not running.';

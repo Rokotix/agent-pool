@@ -115,6 +115,21 @@ for (const moment of ['pause', 'cleanup', 'delete']) {
   });
 }
 
+test('a step of the start that hangs does not hold the end longer than the desktop app waits', async () => {
+  const main = readFileSync(join(ROOT, 'src', 'desktop', 'main.cjs'), 'utf8');
+  const waits = Number(main.match(/function stopServer[\s\S]*?\}, (\d+)\);/)[1]);
+  const module = pathToFileURL(join(ROOT, 'src', 'server', 'shutdown.mjs')).href;
+  const script = `import { onShutdown, startUp } from ${JSON.stringify(module)};
+    onShutdown(() => {});
+    startUp([() => { process.send('hanging'); return new Promise(() => {}); }]);`;
+  const child = track(spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] }));
+  await once(child, 'message');
+  const asked = Date.now();
+  child.send({ type: 'shutdown' });
+  assert.deepEqual(await once(child, 'exit'), [0, null]);
+  assert(Date.now() - asked < waits, `ended after ${Date.now() - asked} ms, the app waits ${waits}`);
+});
+
 // Takes its time to end, and says when it was asked and when it is done.
 const SLOW = `
 import { appendFileSync } from 'node:fs';
