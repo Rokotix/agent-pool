@@ -9,13 +9,16 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { createQuotaAlerts } from '../src/server/quota-alerts.mjs';
 import { createQuota, quotaPages } from '../src/server/telegram-quota.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const NOW = new Date(2026, 11, 23, 14, 5).getTime();      // a Wednesday
+const measured = at => ({ h5At: at, d7At: at, sonnetAt: at, fableAt: at, seenAt: at });
 const quota = (x = {}) => ({
-  h5: 0.429, h5Reset: NOW + 130 * MIN, d7: 0.61, d7Reset: NOW + 3 * DAY + 4 * HOUR, sonnet: null, fable: null, seenAt: NOW - 30_000, ...x,
+  h5: 0.429, h5Reset: NOW + 130 * MIN, d7: 0.61, d7Reset: NOW + 3 * DAY + 4 * HOUR, sonnet: null, fable: null,
+  ...measured(NOW - 30_000), ...x,
 });
 const account = (name, x = {}) => ({
   name, type: 'oauth', provider: 'anthropic', live: { active: false, status: 'active', unavailable: null, error: null },
@@ -88,8 +91,8 @@ describe('the text', () => {
   test('proxy off: said so, with the last known figures and their age', () => {
     const saved = { live: null, quotaSource: 'saved' };
     const accounts = [
-      account('a', { ...saved, quota: quota({ seenAt: NOW - 3 * HOUR }) }),
-      account('b', { ...saved, quota: quota({ seenAt: null, d7: 0.99 }) }),
+      account('a', { ...saved, quota: quota(measured(NOW - 3 * HOUR)) }),
+      account('b', { ...saved, quota: quota({ ...measured(null), d7: 0.99 }) }),
       account('c', { ...saved, cordoned: true }), account('d', { live: null, quota: null, quotaSource: null }),
     ];
     const t = text(view(accounts, { up: false }));
@@ -101,8 +104,32 @@ describe('the text', () => {
     assert.match(text(view(accounts)), /The proxy does not answer right now\./);
   });
   test('old figures say so with the proxy on too', () => {
-    assert.match(one('a', { quota: quota({ seenAt: NOW - 2 * DAY }) }), /Measured 2d ago$/);
+    assert.match(one('a', { quota: quota(measured(NOW - 2 * DAY)) }), /Measured 2d ago$/);
     assert.doesNotMatch(one('a'), /[Mm]easured/);
+  });
+  test('the age is that of the oldest figure shown', () => {
+    const saved = x => one('a', { live: null, quotaSource: 'saved', quota: quota(x) });
+    assert.match(one('a', { quota: quota({ h5At: NOW - 3 * HOUR }) }), /Measured 3h ago$/);
+    assert.match(saved({ h5At: NOW - 3 * HOUR }), /measured 3h ago$/);
+    assert.match(saved({ fable: 0.2, fableAt: NOW - 5 * HOUR }), /measured 5h ago$/);
+    assert.match(saved({ fableAt: NOW - 5 * HOUR }), /measured just now$/, 'not shown, so not counted');
+    assert.match(saved({ h5At: NOW - 5 * HOUR, h5Reset: NOW - 1 }), /measured just now$/, 'past its reset');
+    assert.match(saved({ h5At: null }), /of unknown age$/);
+    assert.match(saved({ h5Reset: NOW - 1, d7Reset: NOW - 1 }), /Week: has reset, not measured since$/, 'no figure, no age');
+  });
+  test('every whole percent is shown as it is, here and in the alerts', () => {
+    for (let i = 0; i <= 100; i++) assert.match(one('a', { quota: quota({ h5: i / 100 }) }), new RegExp(`5-hour: ${i}% used`));
+    assert.match(one('a', { quota: quota({ h5: 0.429 }) }), /5-hour: 42% used/);
+    // With a threshold this low each of them is an event of its own.
+    for (let i = 1; i <= 100; i++) {
+      const check = createQuotaAlerts(), at = h5 => check([account('a', { quota: { h5 } })], { threshold: 0.01 });
+      at(0);
+      assert.deepEqual(at(i / 100), [`**a**: 5-hour quota is used up (${i}%).`]);
+    }
+  });
+  test('rounding does not move an alert', () => {
+    const check = createQuotaAlerts(), at = h5 => check([account('a', { quota: { h5 } })]);
+    assert.deepEqual([at(0), at(0.8999), at(0.9), at(0.9799), at(0.98)].map(l => l.length), [0, 0, 1, 0, 1]);
   });
   test('no accounts: what to do', () => {
     assert.equal(text(view([])), 'There are no accounts yet. Add one in Agent Pool: Add account.');
@@ -148,6 +175,20 @@ describe('Refresh', () => {
     assert.match((await q.press('quota:all:0:new', 7)).notice, /a moment ago/);
     assert.deepEqual(await q.press('quota:all:9:page', 8), {}, 'another message, a page that is gone');
     assert.deepEqual([looks, edits], [1, 2]);
+  });
+  test('a failed change does not hold back the next tap, an unchanged one does', async () => {
+    let tries = 0;
+    const failing = (code, message) => setup(() => {
+      tries++;
+      return Promise.reject(Object.assign(new Error(message), { code }));
+    }).quota;
+    const broken = failing(502, 'Bad Gateway');
+    for (let i = 0; i < 2; i++) assert.match((await broken.press('quota:all:0:new', 5)).notice, /^Not updated/);
+    assert.equal(tries, 2);
+    const same = failing(400, 'Bad Request: message is not modified');
+    assert.match((await same.press('quota:all:0:new', 5)).notice, /Nothing has changed/);
+    assert.match((await same.press('quota:all:0:new', 5)).notice, /a moment ago/);
+    assert.equal(tries, 3);
   });
   test('what Telegram may answer', async () => {
     const press = (code, message, x) => setup(() => Promise.reject(Object.assign(new Error(message), { code, ...x }))).quota;
@@ -246,7 +287,7 @@ describe('the bot', () => {
     writeFileSync(join(data, 'agent-pool.json'), JSON.stringify(config));
     const now = Date.now(), figures = {
       unified5h: 0.42, unified5hReset: now + 2 * HOUR, unified5hSeenAt: now - 3 * HOUR,
-      unified7d: 0.61, unified7dReset: now + 2 * DAY, unified7dSeenAt: now - 3 * HOUR,
+      unified7d: 0.61, unified7dReset: now + 2 * DAY, unified7dSeenAt: now - 5 * MIN,
     };
     const saved = { quota: [{ id: 'a', name: 'max-01@example.com', quota: figures }] };
     writeFileSync(join(data, 'agent-pool.state.json'), JSON.stringify(saved));

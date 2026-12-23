@@ -7,6 +7,8 @@ const WINDOWS = [['h5', '5-hour'], ['d7', 'Weekly']];
 
 /** Past its reset a window is empty, whatever was last measured. */
 export const hasReset = (due, now = Date.now()) => !!due && due <= now;
+/** A share as a whole percent, rounded down. The inner rounding undoes that 0.29 * 100 is 28.999… */
+export const percent = share => Math.floor(Math.round(share * 1000) / 10);
 
 export function createQuotaAlerts() {
   let prev = null;   // "account|window" -> ok | near | out
@@ -29,8 +31,8 @@ export function createQuotaAlerts() {
         if (now === 'ok' && was === 'near' && v != null && v >= BACK) now = 'near';
         next.set(key, now);
         if (!was || was === now) continue;
-        if (now === 'out') lines.push(`**${a.name}**: ${name} quota is used up (${Math.floor(v * 100)}%).${at(a.quota[`${k}Reset`])}`);
-        else if (now === 'near' && was === 'ok') lines.push(`**${a.name}**: ${name} quota is at ${Math.floor(v * 100)}%.${at(a.quota[`${k}Reset`])}`);
+        if (now === 'out') lines.push(`**${a.name}**: ${name} quota is used up (${percent(v)}%).${at(a.quota[`${k}Reset`])}`);
+        else if (now === 'near' && was === 'ok') lines.push(`**${a.name}**: ${name} quota is at ${percent(v)}%.${at(a.quota[`${k}Reset`])}`);
         else if (now === 'ok') lines.push(`**${a.name}**: ${name} quota has reset.`);
       }
     }

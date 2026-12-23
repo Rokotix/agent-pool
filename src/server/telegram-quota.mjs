@@ -2,7 +2,7 @@
 // only words what the app's page shows (overview() in server.mjs), so asking for it spends no quota. A long
 // list becomes pages of one message: Refresh then needs to know nothing but its button, also after a restart.
 
-import { hasReset } from './quota-alerts.mjs';
+import { hasReset, percent } from './quota-alerts.mjs';
 
 export const QUOTA_COMMANDS = [
   ['quota', 'Quota of all accounts'], ['claude', 'Quota of the Claude accounts'], ['codex', 'Quota of the Codex accounts'],
@@ -40,12 +40,17 @@ function windowLine(q, key, label, now) {
   const used = q[key], due = q[`${key}Reset`];
   if (hasReset(due, now)) return `${label}: has reset, not measured since`;
   if (used == null) return `${label}: no figure yet`;
-  return `${label}: ${Math.floor(used * 100)}% used${due ? `, resets in ${span(due - now)} (${clock(due, now)})` : ''}`;
+  return `${label}: ${percent(used)}% used${due ? `, resets in ${span(due - now)} (${clock(due, now)})` : ''}`;
 }
+/** How old the oldest of the figures shown is. */
 function age(a, now) {
-  const at = a.quota.seenAt, ago = at && (now - at < 60_000 ? 'just now' : `${span(now - at)} ago`);
-  if (a.quotaSource === 'saved') return `Last known figures, ${ago ? `measured ${ago}` : 'of unknown age'}`;
-  return at && now - at > OLD ? `Measured ${ago}` : '';
+  const q = a.quota, shown = [...WINDOWS, ...OF_MODELS].filter(([k]) => q[k] != null && !hasReset(q[`${k}Reset`], now));
+  const stamps = shown.map(([k]) => q[`${k}At`]);
+  if (!stamps.length) return '';
+  const known = stamps.filter(Boolean), at = Math.min(...known);
+  const ago = now - at < 60_000 ? 'just now' : `${span(now - at)} ago`;
+  if (a.quotaSource === 'saved') return `Last known figures, ${known.length === stamps.length ? `measured ${ago}` : 'of unknown age'}`;
+  return known.length && now - at > OLD ? `Measured ${ago}` : '';
 }
 /** What is to be said of an account besides its figures. */
 function stateOf(a, threshold, now) {
@@ -123,7 +128,6 @@ export function createQuota({ overview, send, edit }) {
     return { text: pages[n], buttons: [...(turn.length ? [turn] : []), [to('Refresh', n, 'new')]] };
   }
   function refused(e) {
-    if (/not modified/.test(e.message)) return 'Nothing has changed.';
     if (e.retryAfter) quietUntil = Date.now() + e.retryAfter * 1000;
     return e.code === 400 ? 'This message can no longer be changed. Send /quota for a new one.'
       : 'Not updated: Telegram did not take it. Try again later.';
@@ -145,9 +149,10 @@ export function createQuota({ overview, send, edit }) {
       if (kind === 'new' && shown.id === id && now - shown.at < HOLD) return { notice: 'Updated a moment ago.' };
       const m = await message(only, Number(page) || 0).catch(() => null);
       if (!m) return { notice: failed };
-      shown = { id, at: Date.now() };
-      try { await edit(id, m.text, m.buttons); } catch (e) { return { notice: refused(e) }; }
-      return {};
+      const failure = await edit(id, m.text, m.buttons).then(() => null, e => e), same = /not modified/.test(failure?.message);
+      if (failure && !same) return { notice: refused(failure) };
+      shown = { id, at: Date.now() };         // only now: after a failure the next tap tries again
+      return same ? { notice: 'Nothing has changed.' } : {};
     },
   };
 }
