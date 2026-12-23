@@ -46,7 +46,8 @@ export function createIde({ dataDir, port: getPort }) {
       if (!cli && !hasDir) continue;
       let cur, error = null;
       try { cur = await readSettings(ide); } catch (e) { error = `settings.json could not be read: ${e.message}`; }
-      const d = cur ? describe(cur.entries, port) : { state: 'none', text: '—' };
+      if (cur?.problem) error = cur.problem;
+      const d = cur && !cur.problem ? describe(cur.entries, port) : { state: 'none', text: '—' };
       out.push({
         id: ide.id, name: ide.name, cli: !!cli,
         running: !!app && ps.includes(app + '/'),
@@ -85,13 +86,14 @@ export function createIde({ dataDir, port: getPort }) {
     await ensureExtension(ide, log);
 
     const cur = await readSettings(ide);
+    if (cur.problem) throw new Error(cur.problem);
     const state = await loadState();
     // Keep the first snapshot: reconnecting must not overwrite the values from before Agent Pool.
     if (!state[ide.id]) {
-      const previous = cur.entries ? cur.entries.filter(e => MANAGED.has(e.name)) : null;
+      const previous = cur.entries ? cur.entries.filter(e => MANAGED.has(e?.name)) : null;
       state[ide.id] = { previous, keyExisted: !!cur.entries, at: new Date().toISOString() };
     }
-    const keep = (cur.entries || []).filter(e => !MANAGED.has(e.name));
+    const keep = (cur.entries || []).filter(e => !MANAGED.has(e?.name));
     const next = [...keep, { name: 'ANTHROPIC_BASE_URL', value: `http://localhost:${port}` }];
     const text = setMember(cur.text, next, KEY);
     parseValue(text);                                            // never write something that no longer parses
@@ -107,9 +109,10 @@ export function createIde({ dataDir, port: getPort }) {
   async function disconnect(id) {
     const ide = byId(id);
     const cur = await readSettings(ide);
+    if (cur.problem) throw new Error(cur.problem);
     const state = await loadState();
     const snap = state[ide.id];
-    const keep = (cur.entries || []).filter(e => !MANAGED.has(e.name));
+    const keep = (cur.entries || []).filter(e => !MANAGED.has(e?.name));
     const restored = [...keep, ...(snap?.previous || [])];
     const next = restored.length || snap?.keyExisted ? restored : null;
     const text = setMember(cur.text, next, KEY);
@@ -135,7 +138,7 @@ export function createIde({ dataDir, port: getPort }) {
       let cur;
       try { cur = await readSettings(ide); } catch { continue; }
       if (!cur.text.trim()) continue;
-      const m = scan(cur.text).members.find(x => x.key === WRAPPER);
+      const m = scan(cur.text).members.findLast(x => x.key === WRAPPER);
       const now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
       const want = program && describe(cur.entries, port).state === 'connected' ? program : null;
       if (now && now !== ours) {
