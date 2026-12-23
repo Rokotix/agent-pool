@@ -19,7 +19,9 @@ export const CLAUDE = process.env.CL ? realpathSync(process.env.CL) : onPath('cl
 
 /** The `skip` option of a test: false when it can run, else the reason. */
 export function needsClaude({ terminal = false } = {}) {
-  if (process.platform === 'win32') return 'chats in an editor or a terminal cannot be written to on Windows';
+  // Two things stand in the way, and Developer Mode alone is not enough: putOnPath() links the program with
+  // symlinkSync, and it links it as `claude`, while findClaude() on Windows looks for `claude.exe`.
+  if (process.platform === 'win32') return 'on Windows this needs symlinkSync, allowed by Developer Mode, and a `claude.exe`';
   if (!CLAUDE) return 'Claude Code is not installed: put `claude` on PATH, or set CL to the program';
   if (terminal && !onPath('python3')) return 'python3 is needed to give Claude Code a terminal';
   return false;

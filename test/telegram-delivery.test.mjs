@@ -4,14 +4,18 @@ import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, sleep, stopAll, until } from './support/telegram-rig.mjs';
 
-const skip = process.platform === 'win32' && 'chats in an editor cannot be written to on Windows';
+// A run in the background starts Claude Code itself (findClaude in src/server/runner.mjs looks for claude.exe).
+// The stand-in here is a .mjs, which Windows cannot run under that name, so these cases wait for a Windows
+// stand-in of its own. See docs/development.md.
+const noBackgroundRun = process.platform === 'win32'
+  && 'a run in the background needs a Windows stand-in for Claude Code';
 after(stopAll);
 async function setUp(options) {
   const tg = await fakeTelegram();
   return { tg, ...await app(tg, options) };
 }
 
-test('messages close together never run two programs in one chat', { skip }, async () => {
+test('messages close together never run two programs in one chat', { skip: noBackgroundRun }, async () => {
   const { tg, runs } = await setUp({ slow: true });
   tg.say(undefined, null, { media_group_id: 'g', caption: 'album SLOW', photo: [{ file_id: 'x', file_size: 10 }] });
   await sleep(900);
@@ -29,7 +33,7 @@ test('messages close together never run two programs in one chat', { skip }, asy
   assert.ok(all.indexOf('one') < all.indexOf('two') && all.indexOf('two') < all.indexOf('three'), all);
 });
 
-test('words of a run in the background are not taken for what is typed later', { skip }, async () => {
+test('words of a run in the background are not taken for what is typed later', { skip: noBackgroundRun }, async () => {
   const { tg, talk } = await setUp();
   tg.say('continue');
   await tg.wait(/ANSWER to continue/);
@@ -39,7 +43,7 @@ test('words of a run in the background are not taken for what is typed later', {
   await tg.wait(/You, on the computer[^]*continue/);
 });
 
-test('a stopped turn ends the wait for an answer', { skip }, async () => {
+test('a stopped turn ends the wait for an answer', async () => {
   const { tg, talk, ask, editor, mute } = await setUp();
   await editor();
   await mute();
@@ -54,7 +58,7 @@ test('a stopped turn ends the wait for an answer', { skip }, async () => {
   assert.equal(tg.all(/not for Telegram/).length, 0);
 });
 
-test('a turn without an answer ends the wait too', { skip }, async () => {
+test('a turn without an answer ends the wait too', async () => {
   const { tg, talk, editor, mute } = await setUp();
   await editor();
   await mute();
@@ -66,7 +70,7 @@ test('a turn without an answer ends the wait too', { skip }, async () => {
   assert.equal(tg.all(/not for Telegram/).length, 0);
 });
 
-test('an answer from just before the message does not end the wait', { skip }, async () => {
+test('an answer from just before the message does not end the wait', async () => {
   const { tg, talk, ask, editor, mute } = await setUp();
   await editor();
   await mute();
@@ -79,7 +83,7 @@ test('an answer from just before the message does not end the wait', { skip }, a
   assert.equal(tg.all(/the one before/).length, 0);
 });
 
-test('a message to a chat that was just closed is refused, and leaves no trace', { skip }, async () => {
+test('a message to a chat that was just closed is refused, and leaves no trace', async () => {
   const { tg, talk, editor, mute } = await setUp();
   const { child } = await editor();
   child.stdin.end();
@@ -96,7 +100,7 @@ test('a message to a chat that was just closed is refused, and leaves no trace',
   assert.equal(tg.all(/not for Telegram/).length, 0);
 });
 
-test('messages that waited together are shown once, and as whose they are', { skip }, async () => {
+test('messages that waited together are shown once, and as whose they are', async () => {
   const { tg, editor } = await setUp({ from: 'claude-vscode' });
   const { type } = await editor();
   type('first SLOW');
@@ -111,7 +115,7 @@ test('messages that waited together are shown once, and as whose they are', { sk
   assert.equal(tg.all(/^<b>You[^]*sent there/).length, 0);
 });
 
-test('plain messages that became one line are shown once each', { skip }, async () => {
+test('plain messages that became one line are shown once each', async () => {
   const { tg, editor } = await setUp({ from: 'claude-vscode' });
   const { type } = await editor();
   type('first SLOW');

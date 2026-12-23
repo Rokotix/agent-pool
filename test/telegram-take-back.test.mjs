@@ -5,8 +5,12 @@ import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, sleep, stopAll } from './support/telegram-rig.mjs';
 
-const skip = process.platform === 'win32' && 'chats in an editor cannot be written to on Windows';
 const FIRST_LINE = '{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}\n';
+// A run in the background starts Claude Code itself (findClaude in src/server/runner.mjs looks for claude.exe).
+// The stand-in here is a .mjs, which Windows cannot run under that name, so these cases wait for a Windows
+// stand-in of its own. See docs/development.md.
+const noBackgroundRun = process.platform === 'win32'
+  && 'a run in the background needs a Windows stand-in for Claude Code';
 after(stopAll);
 async function setUp() {
   const tg = await fakeTelegram();
@@ -30,7 +34,7 @@ async function twoHeldBack() {
   return { ...all, tab };
 }
 
-test('/stop takes back what went to the editor as one, and counts each message', { skip }, async () => {
+test('/stop takes back what went to the editor as one, and counts each message', { skip: noBackgroundRun }, async () => {
   const { tg, runs, tab } = await twoHeldBack();
   tg.say('/stop');
   await tg.wait(/2 messages that were waiting were not sent\./);
@@ -40,7 +44,7 @@ test('/stop takes back what went to the editor as one, and counts each message',
   assert.equal(tg.all(/Not sent/).length, 0, 'told once');
 });
 
-test('turning writing off counts them too', { skip }, async () => {
+test('turning writing off counts them too', { skip: noBackgroundRun }, async () => {
   const { tg, api, runs, tab } = await twoHeldBack();
   await api('/api/telegram/options', { control: false });
   await tg.wait(/turned off, so 2 messages that were waiting were not sent\./);
@@ -50,7 +54,10 @@ test('turning writing off counts them too', { skip }, async () => {
   assert.equal(tg.all(/Not sent/).length, 0, 'told once');
 });
 
-test('/stop does not wait for a program that hangs, and what became of the message is told later', { skip }, async () => {
+// Holding a program still is SIGSTOP and SIGCONT, which Node does not have on Windows.
+const noHolding = process.platform === 'win32' && 'a program cannot be held still with a signal on Windows';
+test('/stop does not wait for a program that hangs, and what became of the message is told later',
+  { skip: noHolding }, async () => {
   const { tg, runs, open } = await setUp();
   const tab = open();
   await sleep(1500);
@@ -67,7 +74,7 @@ test('/stop does not wait for a program that hangs, and what became of the messa
   assert.deepEqual(got(runs), []);
 });
 
-test('/stop counts nothing that Claude Code has already', { skip }, async () => {
+test('/stop counts nothing that Claude Code has already', async () => {
   const { tg, runs, editor } = await setUp();
   await editor();
   tg.say('HANG one');
