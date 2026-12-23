@@ -1,0 +1,60 @@
+// Telegram, the pool's chats in the user's own bot: makes its parts and joins them. They call each other, so
+// each looks the others up when it is called; nothing calls before all of them are made.
+
+import { createAgentPrompts } from './agent-prompts.mjs';
+import { createChats } from './chats.mjs';
+import { createDeliver } from './deliver.mjs';
+import { demoChats } from './demo.mjs';
+import { DATA_DIR, DEMO } from './environment.mjs';
+import { readConfig } from './pool-config.mjs';
+import { askIfUp } from './proxy-status.mjs';
+import { createTap } from './tap.mjs';
+import { createTelegramHook } from './telegram-hook.mjs';
+import { createTelegram } from './telegram.mjs';
+
+const SCAN_MS = 3000;
+const CLAUDE_MODELS = ['Default', 'Opus', 'Sonnet', 'Haiku'].map(name => ({ value: name.toLowerCase(), name }));
+
+export function createTelegramService({ ide }) {
+  // The chats of the user's other devices (see tap.mjs).
+  const tap = createTap({ wanted: () => telegram.linked, onAnswer: (chat, a) => telegram.answer(chat, a) });
+  const chats = createChats({
+    getSessions: async () => (await askIfUp(await readConfig(), '/teamclaude/chats'))?.sessions || [],
+    onUser: (chat, u) => telegram.said(chat, u),
+    onAnswer(chat, a) {
+      deliver.routed.delete(chat.id);
+      telegram.answer(chat, a);
+    },
+    onStep: (chat, s) => telegram.step(chat, s),
+    onResult: (id, call) => telegram.prompts.settle(id, call.tool, call.input),
+  });
+  const telegram = createTelegram({
+    dataDir: DATA_DIR, demo: DEMO,
+    getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
+    conversation: async id => tap.conversation(id) ?? chats.conversation(id),
+    getChat: id => (DEMO ? demoChats() : tap.list()).find(c => c.id === id) ?? chats.get(id),
+    // The models of a chat, and changing it: in the open chat itself, or for its next run in the background.
+    models(chat) {
+      if (chat.remote || chat.agent !== 'Claude') throw new Error('The model can only be changed in Claude Code chats on this computer.');
+      const { models, model } = deliver.routes.models(chat.id);
+      return { models: models || CLAUDE_MODELS, model, open: deliver.routes.has(chat.id) };
+    },
+    setModel: (chat, value) => deliver.routes.setModel(chat.id, value),
+    state: (chat, change) => deliver.routes.state(chat.id, change),
+    folder: chat => chats.source(chat.id)?.cwd || null,
+    sendToAgent: (chat, msg, sure) => deliver.sendToAgent(chat, msg, sure),
+    cancelRun: id => deliver.cancelRun(id),
+  });
+  const deliver = createDeliver({ chats, telegram, wrapTaken: () => hook.wrapTaken() });
+  const hook = createTelegramHook({ telegram, ide, deliver, onAsk: createAgentPrompts({ chats, telegram, deliver }) });
+  setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, SCAN_MS).unref();
+
+  return {
+    telegram, chats, tap, hook, runner: deliver.runner,
+    close() {
+      telegram.close();
+      deliver.runner.close();
+      hook.close();
+    },
+  };
+}
