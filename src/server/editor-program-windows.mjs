@@ -13,8 +13,8 @@ const NODE = /^node-[\d.]+\.exe$/, ASIDE = '.old-';
 const TRIAL_MS = 20_000;       // antivirus may look at a new program first
 const COMPLAINT = /^claude-in-editor: (.+)$/m;      // what the launcher says of itself, see src/windows/claude-in-editor.cs
 
-const findNode = () => existsSync(MADE) ? readdirSync(MADE).find(name => NODE.test(name)) : null;
-export const hasWindowsProgram = () => existsSync(LAUNCHER) && !!findNode();
+const nodeIn = dir => existsSync(dir) ? readdirSync(dir).find(name => NODE.test(name)) : null;
+export const hasWindowsProgram = () => existsSync(LAUNCHER) && !!nodeIn(MADE);
 
 const sizeOf = file => stat(file).then(s => s.size, () => null);
 async function same(a, b) {
@@ -59,13 +59,14 @@ function tryOut(program, node) {
   });
 }
 
-export async function installWindowsProgram({ dir, js, sock, program }) {
-  const name = findNode(), node = join(dir, name);
-  if (await sizeOf(node) !== await sizeOf(join(MADE, name))) await replaceProgram(join(MADE, name), node);
+/** @param made where the launcher and its Node were built; given only by the tests, which build neither. */
+export async function installWindowsProgram({ dir, js, sock, program, made = MADE }) {
+  const name = nodeIn(made), node = join(dir, name);
+  if (await sizeOf(node) !== await sizeOf(join(made, name))) await replaceProgram(join(made, name), node);
   const list = join(dirname(program), `${basename(program, '.exe')}.txt`);
   await writeFile(`${list}.tmp`, `${[node, js, sock].join('\n')}\n`);
   await rename(`${list}.tmp`, list);
-  await replaceProgram(LAUNCHER, program);
+  await replaceProgram(join(made, 'claude-in-editor.exe'), program);
   await tidy(dir, name);
   await tryOut(program, node);
 }

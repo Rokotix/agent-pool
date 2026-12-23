@@ -39,9 +39,16 @@ static class ClaudeInEditor
         return Run(rest, out code) ? code : CannotStart;
     }
 
-    /// <summary>Says on the error output that something is not as it should be. A trial run of this program fails on it.</summary>
+    static bool complained;
+
+    /// <summary>
+    /// Says on the error output that something is not as it should be. A trial run of this program fails on it.
+    /// Once only: Main may start a second program, and one line about the same trouble is enough.
+    /// </summary>
     static void Complain(string what)
     {
+        if (complained) return;
+        complained = true;
         try
         {
             Console.Error.WriteLine(Complaint + what);
@@ -90,7 +97,13 @@ static class ClaudeInEditor
         IntPtr job = JobThatEndsWithUs();
         Win32.Started child;
         if (!Win32.CreateProcessW(null, new StringBuilder(line, 32768), IntPtr.Zero, IntPtr.Zero, true,
-            Win32.SuspendedWithoutWindow, IntPtr.Zero, null, ref info, out child)) return false;
+            Win32.SuspendedWithoutWindow, IntPtr.Zero, null, ref info, out child))
+        {
+            // Nothing was started, so the job is of no use. It is not closed on the way out below: closing it
+            // is what ends the child.
+            if (job != IntPtr.Zero) Win32.CloseHandle(job);
+            return false;
+        }
         TieToUs(job, child.Process);
         Win32.ResumeThread(child.Thread);
         // Only the child holds them now, so that the editor sees when it closes one.
