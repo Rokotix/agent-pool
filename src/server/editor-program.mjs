@@ -22,7 +22,14 @@ case " $* " in *" --input-format stream-json "*) ;; *) exec "$@" ;; esac
 ELECTRON_RUN_AS_NODE=1 exec ${q(process.execPath)} ${q(js)} ${q(sock)} "$@"
 `;
 
-/** Puts the program into `dir`. Rejects when it would not run. @param sock what routes.mjs listens on */
+/**
+ * Puts the program into `dir`. Rejects when it would not run.
+ * @param sock what routes.mjs listens on
+ *
+ * Takes these two and nothing else, on purpose. installWindowsProgram() also knows where the launcher was built,
+ * which only its tests ever pass: leave that out of this signature, so that nothing a request or a settings file
+ * carries can decide which program is put in the editors.
+ */
 export async function installProgram({ dir, sock }) {
   const js = join(dir, 'route-wrapper.mjs'), program = join(dir, PROGRAM);
   await copyFile(SCRIPT, `${js}.tmp`);

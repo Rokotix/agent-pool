@@ -126,12 +126,25 @@ By hand on a real Windows, with the real extension: a chat, a tab closed, VS Cod
 - Is 25 MB more for the Windows installer acceptable? Recommended, so that updates do not end the agents. Without it the launcher can run on
   `Agent Pool.exe`: one path changes, and every update ends the chats that are open in an editor.
 
+## The order the branches of 0.3.1 go in
+
+**This order is not a preference.** `ci/windows-job` names seven test files in the Windows job, four of which exist
+only on the other branches (`windows-launcher.test.mjs`, `editor-pipe.test.mjs`, `editor-pipe-windows.test.mjs`,
+`editor-program-windows.test.mjs`). Pushed or merged on its own it makes `node --test` exit non-zero and the Windows
+job red; and its three `telegram-*` files are still skipped whole on that branch, so even a green run would prove
+nothing. So:
+
+1. `fix/windows-hardening`
+2. `test/windows-editor-unskip`, `test/windows-launcher-args`, `docs/windows-notes` — any order
+3. `ci/windows-job` — last
+
+All five were merged together into a throwaway branch to check this: no conflict at any step, and on the merged tree
+the Windows job's own command gives 41 tests, 34 passed, 0 failed, 7 skipped, with `try-windows-editor.mjs` green.
+
 ## Open
 
-- The owner asked for a release without further tests. The test cases above are not written as tests; what
-  `scripts/try-windows-editor.mjs` tries on `windows-latest` (workflow `windows.yml`) stands in for cases of the whole way:
-  a message arrives, the app is closed and started again, the launcher is killed, the setting is taken out. Not tried
-  there: odd words and very long input, a folder with spaces and accents, missing files beside the launcher, putting it in
-  place while a chat runs, a launcher that does not run, and somebody else at the pipe's name.
+- Written as tests since: odd words and very long input, missing files beside the launcher, putting the launcher in
+  place while it runs, a launcher that does not run, and somebody else at the pipe's name. Still not covered by a
+  test: a folder with spaces and accents, and a job object that Windows refuses, which cannot be made to happen here.
 - Left out: looking every minute whether the launcher is still there.
-- `windows.yml` runs only on `feature/telegram-windows`. Decide at the merge whether it stays.
+- `windows.yml` is gone; its trial is a job of `test.yml`, which Release calls, so every release runs it.

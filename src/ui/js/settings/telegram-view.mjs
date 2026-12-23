@@ -72,8 +72,11 @@ const IN_EDITOR = `A chat open in VS Code or a similar editor gets it right ther
   A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
 const NOT_IN_EDITOR = `On this computer a message cannot get into a chat that is open, in VS Code or in a terminal:
   that chat has to be closed first, and you are asked before it is. Messages to closed chats work.`;
+// Turned on, what a trial run of the program for editors found; turned off, what turning it on would do. Saying
+// a message cannot get into an open chat while nothing has been tried yet would state a negative as a fact.
+const reaches = t => (t.control ? t.reachesEditors : t.setsEditors);
 const aboutControl = t => `Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram.
-  Pick a chat in Telegram and type, or send a picture. ${t.reachesEditors ? IN_EDITOR : NOT_IN_EDITOR}`;
+  Pick a chat in Telegram and type, or send a picture. ${reaches(t) ? IN_EDITOR : NOT_IN_EDITOR}`;
 const HOOK_NOTE = 'Claude Code only. Adds a hook to its settings';
 const HOOKS_NOTE = 'Claude Code on this computer only. Adds hooks to its settings';
 // The program for editors was there but would not run, most often because antivirus took it away.
