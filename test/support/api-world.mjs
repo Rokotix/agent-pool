@@ -1,11 +1,11 @@
-// Shared by the api-*.test.mjs files (it has no tests of its own): the app over HTTP, with made-up accounts.
+// Shared by the api-*.test.mjs files: the app over HTTP, in a throwaway folder, with made-up accounts.
 import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { join } from 'node:path';
-import { isolatedEnv, ROOT, startApp } from './support/app-server.mjs';
-import { stopAll, throwawayFolder } from './support/cleanup.mjs';
-import { until } from './support/wait.mjs';
+import { join, sep } from 'node:path';
+import { isolatedEnv, ROOT, startApp } from './app-server.mjs';
+import { stopAll, throwawayFolder } from './cleanup.mjs';
+import { until } from './wait.mjs';
 
 // Stands in for the engine's command line, so that no command (or one wrongly let through) does anything.
 const STUB = `
@@ -65,17 +65,28 @@ export function assertKeys(object, names, what) {
   assert.equal(keys(object), names.split(' ').sort().join(' '), what);
 }
 
+// Nothing the app writes for "the user" may land outside the throwaway folder.
+function checkThrowaway(env, dir) {
+  for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
+    assert(env[name]?.startsWith(dir + sep), `${name} is not in the throwaway folder`);
+  }
+}
+
+// Nothing listens here, so that the app can never reach the real Telegram.
+const NO_TELEGRAM = 'http://127.0.0.1:9';
+
 /**
  * The app in a throwaway folder; `env` holds its environment, `data` its data folder.
  * Call `close` when done. `real` keeps the engine's own command line.
  */
-export async function apiWorld({ demo = false, real = false, config = {}, prepare } = {}) {
+export async function apiWorld({ demo = false, real = false, config = {}, prepare, telegram = NO_TELEGRAM } = {}) {
   const dir = throwawayFolder(), env = isolatedEnv(dir), data = join(dir, 'data');
   if (demo) env.DEMO = '1';
   if (!real) env.AP_ENGINE_DIR = stubEngine(dir);
   mkdirSync(data, { recursive: true });
+  checkThrowaway(env, dir);
   prepare?.({ dir, env, data });
-  const app = await startApp({ data, env, config: { proxy: { apiKey: 'tc-test-key-123456' }, accounts: ACCOUNTS, ...config } });
+  const app = await startApp({ data, env, telegram, config: { proxy: { apiKey: 'tc-test-key-123456' }, accounts: ACCOUNTS, ...config } });
   const token = (await (await fetch(app.url)).text()).match(/const TOKEN = '([^']+)'/)[1];
   const raw = options => send(app.url, token, options);
   const get = async path => brief(await raw({ path }));
@@ -91,4 +102,16 @@ export async function apiWorld({ demo = false, real = false, config = {}, prepar
     await stopAll();
   };
   return { ...app, dir, env, data, token, raw, get, post, events, stored, close, until };
+}
+
+const TOO_LARGE = `{"x":"${'a'.repeat(64 * 1024)}"}`;
+
+/** A handler that reads its body: too large drops the connection, not JSON is a 500. */
+export async function checkUnreadable(w, path) {
+  assert.deepEqual(await w.post(path, TOO_LARGE), { reset: true }, `${path} too large`);
+  for (const body of ['{', 'on=1']) {
+    const r = await w.post(path, body);
+    assert.equal(r.status, 500, `${path} ${body}`);
+    assert.match(r.body.error, /JSON/, path);
+  }
 }

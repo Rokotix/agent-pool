@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from 'node:http';
 import { ROOT } from './support/app-server.mjs';
-import { apiWorld, assertKeys } from './api-world.test.mjs';
+import { apiWorld, assertKeys } from './support/api-world.mjs';
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 let w;

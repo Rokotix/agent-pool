@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './support/app-server.mjs';
-import { apiWorld } from './api-world.test.mjs';
+import { apiWorld } from './support/api-world.mjs';
 
 let w;
 before(async () => { w = await apiWorld(); });

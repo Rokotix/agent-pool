@@ -1,7 +1,7 @@
 // Bodies that are too large, not JSON, or of the wrong shape, for each POST endpoint.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiWorld } from './api-world.test.mjs';
+import { apiWorld } from './support/api-world.mjs';
 
 const LIMIT = 64 * 1024;
 // Endpoints that read their body. The job ones need a job that is still running.

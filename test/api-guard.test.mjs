@@ -1,7 +1,7 @@
 // Who is let in: token, Host, Origin; and what unknown paths and methods get.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiWorld, brief } from './api-world.test.mjs';
+import { apiWorld, brief } from './support/api-world.mjs';
 
 const NONE = { 'x-ui-token': undefined };
 const READS = ['/api/overview', '/api/rules', '/api/remote', '/api/telegram', '/api/ide', '/api/jobs/1/stream', '/api/proxy/stream'];

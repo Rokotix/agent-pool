@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACCOUNTS, apiWorld } from './api-world.test.mjs';
+import { ACCOUNTS, apiWorld } from './support/api-world.mjs';
 
 const OK = { status: 200, body: { ok: true } };
 const AUTO_ON = 'Auto order is on. Turn it off to set the order by hand.';
