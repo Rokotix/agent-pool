@@ -103,8 +103,10 @@ test('a message to a chat that was just closed is refused, and leaves no trace',
 test('messages that waited together are shown once, and as whose they are', async () => {
   const { tg, editor } = await setUp({ from: 'claude-vscode' });
   const { type } = await editor();
-  type('first SLOW');
-  await tg.wait(/You, on the computer[^]*first SLOW/);
+  // LONG keeps the first turn open for five seconds (fake-claude.mjs). What follows has to be queued while it
+  // runs to come back in one answer, and one second of SLOW was too narrow a window for a loaded machine.
+  type('first LONG');
+  await tg.wait(/You, on the computer[^]*first LONG/);
   type('typed here');
   tg.say('sent there');
   type('typed again');
@@ -118,8 +120,10 @@ test('messages that waited together are shown once, and as whose they are', asyn
 test('plain messages that became one line are shown once each', async () => {
   const { tg, editor } = await setUp({ from: 'claude-vscode' });
   const { type } = await editor();
-  type('first SLOW');
-  await tg.wait(/You, on the computer[^]*first SLOW/);
+  // LONG keeps the first turn open for five seconds (fake-claude.mjs). What follows has to be queued while it
+  // runs to come back in one answer, and one second of SLOW was too narrow a window for a loaded machine.
+  type('first LONG');
+  await tg.wait(/You, on the computer[^]*first LONG/);
   type('red');
   type('blue');
   await tg.wait(/ANSWER to red\nblue/);
