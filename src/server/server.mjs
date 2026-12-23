@@ -32,6 +32,7 @@ import { CAN_ROUTE, createRoutes, installWrapper } from './routes.mjs';
 import { hookEntry, hookServer, setHooks } from './approvals.mjs';
 import { createOpenChats, openEntry } from './open-chats.mjs';
 import { createQuotaAlerts } from './quota-alerts.mjs';
+import { createUiFiles } from './ui-files.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
@@ -829,6 +830,7 @@ function stream(res, target) {
   res.on('close', () => target.listeners.delete(res));
 }
 
+const serveUiFile = createUiFiles({ root: ROOT, token: TOKEN });
 const server = createServer(async (req, res) => {
   // DNS-rebinding guard: only our own host names.
   const host = String(req.headers.host || '');
@@ -837,49 +839,7 @@ const server = createServer(async (req, res) => {
   const p = url.pathname;
 
   try {
-    if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
-      const html = (await readFile(join(ROOT, 'src', 'ui', 'index.html'), 'utf8')).replace('__UI_TOKEN__', TOKEN);
-      return send(res, 200, html, 'text/html; charset=utf-8');
-    }
-    if (req.method === 'GET' && (p === '/favicon.svg' || p === '/favicon.ico')) {
-      const raw = await readFile(join(ROOT, 'assets', 'logo.svg'), 'utf8').catch(() => null);
-      if (!raw) return send(res, 404, { error: 'no logo' });
-      // The source logo is black; tint it so it shows on light and dark tab strips.
-      const svg = raw.replace(/fill:\s*#000000/g, 'fill: #c4643a').replace(/fill="#000000"/g, 'fill="#c4643a"');
-      res.writeHead(200, {
-        'content-type': 'image/svg+xml',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'no-cache',
-      });
-      return res.end(svg);
-    }
-    // Fonts of the Rokotix design system, from node_modules so the app works offline.
-    const FONTS = {
-      '/fonts/questrial-400.woff2': '@fontsource/questrial/files/questrial-latin-400-normal.woff2',
-      '/fonts/plex-sans-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2',
-      '/fonts/plex-sans-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2',
-      '/fonts/plex-sans-ext-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-400-normal.woff2',
-      '/fonts/plex-sans-ext-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-500-normal.woff2',
-      '/fonts/plex-mono-400.woff2': '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2',
-    };
-    if (req.method === 'GET' && FONTS[p]) {
-      const body = await readFile(join(ROOT, 'node_modules', FONTS[p])).catch(() => null);
-      if (!body) return send(res, 404, { error: 'run npm install' });
-      res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'max-age=86400', 'x-content-type-options': 'nosniff' });
-      return res.end(body);
-    }
-    if (req.method === 'GET' && p === '/logo.svg') {
-      const svg = await readFile(join(ROOT, 'assets', 'logo.svg')).catch(() => null);
-      if (!svg) return send(res, 404, { error: 'no logo' });
-      res.writeHead(200, {
-        'content-type': 'image/svg+xml',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'no-cache',
-      });
-      return res.end(svg);
-    }
+    if (await serveUiFile(req, res, p)) return;
     if (!p.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     if (!tokenOk(req, url)) return send(res, 401, { error: 'token' });
 

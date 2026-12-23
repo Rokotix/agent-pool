@@ -1,0 +1,26 @@
+<div class="drawer page" id="settingsModal" role="dialog" aria-label="Settings">
+  <div class="drawer-head">
+    <h3>Settings</h3>
+    <button class="ghost iconbtn" data-close aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M6 6l12 12M18 6L6 18"/>
+      </svg>
+    </button>
+  </div>
+  <div class="stabs" id="settingsTabs" role="tablist">
+    <button class="on" data-tab="rotation" role="tab">Rotation</button>
+    <button data-tab="routes" role="tab">Routes</button>
+    <button data-tab="connect" role="tab" title="Remote access: off">Connect</button>
+    <button data-tab="telegram" role="tab">Telegram</button>
+  </div>
+  <div class="drawer-body">
+<!-- part: settings-rotation.html -->
+<!-- part: settings-routes.html -->
+<!-- part: settings-connect.html -->
+    <div class="spanel" data-panel="telegram" id="tgBox" hidden></div>
+  </div>
+  <div class="drawer-foot">
+    <span class="spacer"></span>
+    <button class="primary" id="btnSaveSettings">Save</button>
+  </div>
+</div>
