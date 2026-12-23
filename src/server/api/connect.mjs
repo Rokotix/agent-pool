@@ -1,0 +1,28 @@
+// API: what the agents on this computer get from the pool: the global rules, and the connection of the IDEs.
+
+import { DEMO } from '../environment.mjs';
+import { readBody, send } from '../http-io.mjs';
+
+const MAX_RULES = 1024 * 1024;   // rules.mjs has the real limit
+const NOT_IN_DEMO = 'Demo mode: connecting an IDE is disabled (it would point the IDE at a proxy that does not run).';
+
+export function connectRoutes({ rules, ide, hook }) {
+  return [
+    // Global rules: the proxy adds them to every request (engine/src/pool-rules.js).
+    ['GET', '/api/rules', async ({ res }) => send(res, 200, await rules.get())],
+    ['POST', '/api/rules', async ({ req, res }) => {
+      const body = await readBody(req, MAX_RULES);
+      try { send(res, 200, await rules.save(body)); } catch (e) { send(res, 400, { error: e.message }); }
+    }],
+    // IDE: point the Claude Code extension of VS Code / Cursor / ... at this pool (writes the IDE's settings.json).
+    ['GET', '/api/ide', async ({ res }) => send(res, 200, { demo: DEMO, ...(await ide.list()) })],
+    ['POST', /^\/api\/ide\/(connect|disconnect)$/, async ({ req, res, match }) => {
+      if (DEMO) return send(res, 409, { error: NOT_IN_DEMO });
+      const { id } = await readBody(req);
+      if (typeof id !== 'string') return send(res, 400, { error: 'id required' });
+      const done = await (match[1] === 'connect' ? ide.connect(id) : ide.disconnect(id));
+      await hook.wrapEditors().catch(e => done.log.push(`Telegram: ${e.message}`));
+      send(res, 200, done);
+    }],
+  ];
+}

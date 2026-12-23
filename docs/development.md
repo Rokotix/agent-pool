@@ -20,7 +20,7 @@ file is created.
 
 | Path | What it is |
 |---|---|
-| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`), automatic account order (`auto-order.mjs`), keep awake (`awake.mjs`) |
+| `src/server/` | Local HTTP server, started by `server.mjs`; see below |
 | `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
@@ -29,6 +29,29 @@ file is created.
 | `assets/` | Logo |
 | `docs/` | This page and the README screenshot |
 | `data/` | Config, state and backups. Holds account tokens: git-ignored |
+
+### The server
+
+`server.mjs` makes the parts, joins them and starts them; it holds no logic. A module that keeps state exports one
+`create...` function, owns that state and gets what it needs passed in. Importing a module starts nothing.
+
+| In `src/server/` | What it is |
+|---|---|
+| `environment.mjs`, `engine.mjs`, `pool-config.mjs` | Paths and ports from the environment, running the engine, its config file |
+| `http-server.mjs`, `http-io.mjs`, `page-token.mjs` | Host and token checks, finding the route, reading and answering |
+| `ui-files.mjs` | The page put together from its parts, its styles, scripts, logo and fonts, from an exact list of files |
+| `api/` | The endpoints, one file per area. Each gives a table of `[method, path, run]` |
+| `overview.mjs`, `account-views.mjs`, `settings-view.mjs`, `run-line.mjs` | What the page shows |
+| `command-policy.mjs`, `jobs.mjs`, `live-output.mjs` | Engine commands from the page, and their output |
+| `proxy-process.mjs`, `proxy-status.mjs`, `status-watch.mjs`, `activity.mjs`, `awake.mjs` | The proxy: start and stop, what it says, looking at it on a timer, requests per minute, keep awake |
+| `app-settings.mjs`, `account-order.mjs`, `auto-order.mjs` | The app's own settings, the order of the accounts |
+| `pool-actions.mjs` | What the window and Telegram can both change in the pool, with one set of checks |
+| `telegram.mjs`, `telegram-pool*.mjs` | The bot, and its commands for the pool |
+| `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
+| `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
+| `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `open-elsewhere.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write |
+| `remote.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs`, `ide.mjs`, `rules.mjs` | Remote access, chats of other devices, IDE setup, global rules |
+| `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
 
 ## Tests
 

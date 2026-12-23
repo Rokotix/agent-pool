@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { CLOSING, isEnding } from './shutdown.mjs';
 
 const WIN = process.platform === 'win32';
 const POLL_MS = 250;
@@ -39,6 +40,7 @@ export function createRunner({ settings }) {
   const running = new Map();   // session id -> child
 
   function run({ session, cwd, text, images = [], model, effort, mode, onEnd }, accountSwitch = false) {
+    if (isEnding()) throw new Error(CLOSING);
     const bin = findClaude();
     if (!bin) throw new Error('Claude Code is not installed on this computer.');
     if (!cwd || !existsSync(cwd)) throw new Error('The folder of that chat is gone.');

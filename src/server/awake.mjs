@@ -5,6 +5,7 @@
 // on macOS, systemd-inhibit on Linux. Both helpers go away with this process.
 
 import { spawn } from 'node:child_process';
+import { tellApp } from './shutdown.mjs';
 
 export function createAwake() {
   const desktop = !!process.env.AP_DESKTOP && !!process.send;
@@ -12,7 +13,7 @@ export function createAwake() {
   let on = false, child = null;
 
   function start() {
-    if (desktop) return void process.send({ type: 'awake', on: true });
+    if (desktop) return void tellApp({ type: 'awake', on: true });
     const [cmd, args] = process.platform === 'darwin'
       ? ['caffeinate', ['-i', '-w', String(process.pid)]]
       // `cat` ends when this process does, since its stdin closes then.
@@ -25,7 +26,7 @@ export function createAwake() {
     c.on('close', gone);
   }
   function stop() {
-    if (desktop) return void (process.connected && process.send({ type: 'awake', on: false }));
+    if (desktop) return void tellApp({ type: 'awake', on: false });
     const c = child; child = null;
     c?.stdin.end(); c?.kill();
   }

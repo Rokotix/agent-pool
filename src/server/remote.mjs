@@ -23,6 +23,8 @@ import { createConnection } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runCloudflared } from './cloudflared-command.mjs';
+import { isEnding } from './shutdown.mjs';
 import { cleanHeaders, deny, fail, headOf, isPath, passHead, refusedPath, UNREACHABLE } from './gateway-headers.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -100,20 +102,16 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     return env;
   }
 
-  // Runs cloudflared to completion, logging its output. Returns { code, out }.
+  // Runs cloudflared to completion, logging its output. Returns { code, out }; throws when the app is closing.
   function cf(args, { onLine, timeoutMs = 120_000 } = {}) {
-    return new Promise(resolve => {
-      const bin = binary();
-      if (!bin) return resolve({ code: -1, out: 'cloudflared is not installed' });
-      const child = spawn(bin, args, { cwd: DIR, env: cfEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-      s.op = child;
-      let out = '';
-      const take = d => { const t = d.toString(); out += t; log(t.replace(/\n$/, '')); if (onLine) for (const l of t.split('\n')) onLine(l); };
-      child.stdout.on('data', take);
-      child.stderr.on('data', take);
-      const timer = setTimeout(() => { log('[agent-pool] timed out, stopping cloudflared'); child.kill(); }, timeoutMs);
-      child.on('error', e => { clearTimeout(timer); s.op = null; resolve({ code: -1, out: e.message }); });
-      child.on('close', code => { clearTimeout(timer); s.op = null; resolve({ code, out }); });
+    return runCloudflared(binary(), args, {
+      cwd: DIR, env: cfEnv(), timeoutMs,
+      onChild: child => { s.op = child; },
+      onTimeout: () => log('[agent-pool] timed out, stopping cloudflared'),
+      onText(t) {
+        log(t.replace(/\n$/, ''));
+        if (onLine) for (const l of t.split('\n')) onLine(l);
+      },
     });
   }
 
@@ -263,7 +261,7 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
   // ── run ──
   function runTunnel() {
     clearTimeout(s.restartTimer); s.restartTimer = null;
-    if (s.tunnel || !saved.enabled) return;
+    if (s.tunnel || !saved.enabled || isEnding()) return;
     const bin = binary();
     if (!bin || !saved.tunnelId || !existsSync(CRED)) { s.error = 'The tunnel is not set up.'; return; }
     s.connected = false; s.stopping = false;

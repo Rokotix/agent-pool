@@ -79,6 +79,7 @@ async function startServer() {
   });
 }
 
+// The server ends within 2.5 s of being asked (MAX_MS in shutdown.mjs), so it is gone before an update begins.
 function stopServer() {
   return new Promise(res => {
     if (!server) return res();

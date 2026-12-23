@@ -37,8 +37,12 @@ const commands = {
     if (behave.route === 'fail') return fail('zone not found');
     console.log(`INF Added CNAME ${behave.added || args.at(-1)} which will route to this tunnel`);
   },
-  cleanup: () => console.log('cleaned'),
-  delete: () => (behave.delete === 'fail' ? fail('cannot delete') : console.log('deleted')),
+  cleanup: () => (behave.cleanup === 'hang' ? stay() : console.log('cleaned')),
+  delete() {
+    if (behave.delete === 'hang') return stay();
+    if (behave.delete === 'fail') return fail('cannot delete');
+    console.log('deleted');
+  },
   run() {
     fs.writeFileSync(path.join(here, 'gateway'), after('--url'));
     if (behave.run === 'exit') { process.exitCode = 3; return; }

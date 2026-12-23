@@ -1,5 +1,5 @@
 // Hands out the page and the files it loads: styles, scripts, fonts and the logo. None of them need the token.
-// The page itself carries the token, so it must only be reached after the Host check in server.mjs.
+// The page itself carries the token, so it must only be reached after the Host check in http-server.mjs.
 
 import { lstatSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
