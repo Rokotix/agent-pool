@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CONFIG_PATH, DATA_DIR, ENGINE, ENTRY } from './environment.mjs';
 import { rulesFile } from './rules.mjs';
+import { CLOSING, isEnding } from './shutdown.mjs';
 
 // As a file:// URL: Windows refuses to import a plain path (C:\...).
 export const engineModule = file => import(pathToFileURL(join(ENGINE, 'src', file)).href);
@@ -22,7 +23,9 @@ export function attempt(fn, other) {
   try { return fn(); } catch { return other; }
 }
 
+/** For every engine process, so none is started once the app is closing. */
 export function childEnv() {
+  if (isEnding()) throw new Error(CLOSING);
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (/^(TEAMCLAUDE_|TEAMROUTER_)/.test(k) || k === 'TC_ACCT') continue;

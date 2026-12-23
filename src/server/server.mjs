@@ -37,7 +37,7 @@ import { portOpen, proxyStatus } from './proxy-status.mjs';
 import { createRemote } from './remote.mjs';
 import { createRules } from './rules.mjs';
 import { createSettingsView } from './settings-view.mjs';
-import { onShutdown } from './shutdown.mjs';
+import { onShutdown, startUp, tellApp } from './shutdown.mjs';
 import { sampleActivity, watchQuota } from './status-watch.mjs';
 import { createTelegramService } from './telegram-service.mjs';
 
@@ -89,24 +89,27 @@ const server = createHttpServer([
   ...connectRoutes({ rules, ide, hook }),
 ]);
 
-try {
-  await ensureConfig();
-  await settings.load();
-} catch (e) {
-  console.error(e.message);
+function failStart(message) {
+  console.error(message);
   process.exit(1);
 }
-await remote.init();
-await telegram.init();
-await hook.sync().catch(e => console.error(`Telegram prompts: ${e.message}`));
-if (await portOpen(UI_PORT)) {
-  console.error(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
-  process.exit(1);
+async function readFiles() {
+  try {
+    await ensureConfig();
+    await settings.load();
+  } catch (e) { failStart(e.message); }
 }
-server.listen(UI_PORT, '127.0.0.1', () => {
-  console.log(`Agent Pool UI:  http://127.0.0.1:${UI_PORT}/${DEMO ? '   (DEMO, simulated data)' : ''}`);
-  console.log(`Config:         ${CONFIG_PATH}`);
-  console.log(`Proxy port:     see the config (default ${PROXY_PORT}); never 3456.`);
-  console.log('Ctrl+C to quit (a proxy started from the UI stops too).');
-  process.send?.({ type: 'ready', url: `http://127.0.0.1:${UI_PORT}/` });
-});
+async function checkPort() {
+  if (await portOpen(UI_PORT)) failStart(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
+}
+function listen() {
+  server.listen(UI_PORT, '127.0.0.1', () => {
+    console.log(`Agent Pool UI:  http://127.0.0.1:${UI_PORT}/${DEMO ? '   (DEMO, simulated data)' : ''}`);
+    console.log(`Config:         ${CONFIG_PATH}`);
+    console.log(`Proxy port:     see the config (default ${PROXY_PORT}); never 3456.`);
+    console.log('Ctrl+C to quit (a proxy started from the UI stops too).');
+    tellApp({ type: 'ready', url: `http://127.0.0.1:${UI_PORT}/` });
+  });
+}
+const syncHook = () => hook.sync().catch(e => console.error(`Telegram prompts: ${e.message}`));
+await startUp([readFiles, remote.init, telegram.init, syncHook, checkPort, listen]);

@@ -23,6 +23,7 @@ import { createConnection } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLOSING, isEnding } from './shutdown.mjs';
 import { cleanHeaders, headOf, isPath, refusedPath } from './gateway-headers.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -103,8 +104,8 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
   // Runs cloudflared to completion, logging its output. Returns { code, out }.
   function cf(args, { onLine, timeoutMs = 120_000 } = {}) {
     return new Promise(resolve => {
-      const bin = binary();
-      if (!bin) return resolve({ code: -1, out: 'cloudflared is not installed' });
+      const bin = !isEnding() && binary();
+      if (!bin) return resolve({ code: -1, out: isEnding() ? CLOSING : 'cloudflared is not installed' });
       const child = spawn(bin, args, { cwd: DIR, env: cfEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       s.op = child;
       let out = '';
@@ -263,7 +264,7 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
   // ── run ──
   function runTunnel() {
     clearTimeout(s.restartTimer); s.restartTimer = null;
-    if (s.tunnel || !saved.enabled) return;
+    if (s.tunnel || !saved.enabled || isEnding()) return;
     const bin = binary();
     if (!bin || !saved.tunnelId || !existsSync(CRED)) { s.error = 'The tunnel is not set up.'; return; }
     s.connected = false; s.stopping = false;

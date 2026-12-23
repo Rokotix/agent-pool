@@ -50,7 +50,7 @@ file is created.
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
 | `remote.mjs`, `gateway-headers.mjs`, `tap.mjs`, `ide.mjs`, `rules.mjs` | Remote access, chats of other devices, IDE setup, global rules |
-| `demo.mjs`, `shutdown.mjs` | Fake data of the demo, ending with the app |
+| `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
 
 ## Tests
 

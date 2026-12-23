@@ -1,5 +1,5 @@
 // Telegram: /quota, /claude and /codex, the quota of the accounts as a message with a Refresh button. It
-// only words what the app's page shows (overview() in server.mjs), so asking for it spends no quota. A long
+// only words what the app's page shows (overview.mjs), so asking for it spends no quota. A long
 // list becomes pages of one message: Refresh then needs to know nothing but its button, also after a restart.
 
 import { hasReset, percent } from './quota-alerts.mjs';

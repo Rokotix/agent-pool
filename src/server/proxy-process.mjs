@@ -5,6 +5,9 @@ import { DEMO, RESERVED_PORTS } from './environment.mjs';
 import { emit } from './live-output.mjs';
 import { configuredPort } from './pool-config.mjs';
 import { portOpen } from './proxy-status.mjs';
+import { CLOSING, isEnding } from './shutdown.mjs';
+
+const STOP_MS = 15_000;      // it waits up to 10 s for a sign-in under way
 
 /** @param onChange called when it has started and when it has stopped */
 export function createProxyProcess({ onChange }) {
@@ -18,6 +21,7 @@ export function createProxyProcess({ onChange }) {
     if (!port) return 'Could not read proxy.port from the config.';
     if (RESERVED_PORTS.has(port)) return `Port ${port} belongs to the main proxy on this machine (:3456); change proxy.port.`;
     if (await portOpen(port)) return `Something else is listening on port ${port}. Not starting, to avoid a clash.`;
+    if (isEnding()) return CLOSING;
     proxy.out = '';
     proxy.code = null;
     const child = spawnEngine(['server', '--headless'], 'ignore');
@@ -36,12 +40,12 @@ export function createProxyProcess({ onChange }) {
     return null;
   }
 
-  /** Null when it was asked to stop, or why not. */
+  /** Null when it was asked to stop, or why not. A second signal would end it at once, so it gets only one. */
   function stop() {
-    if (!proxy.child) return 'The proxy is not running.';
     const c = proxy.child;
+    if (!c || c.killed) return c ? 'The proxy is already stopping.' : 'The proxy is not running.';
     c.kill('SIGTERM');
-    setTimeout(() => { if (proxy.child === c) c.kill('SIGKILL'); }, 8000);
+    setTimeout(() => { if (proxy.child === c) c.kill('SIGKILL'); }, STOP_MS);
     return null;
   }
 
@@ -51,6 +55,7 @@ export function createProxyProcess({ onChange }) {
     get running() { return proxy.running; },
     get pid() { return proxy.child?.pid ?? null; },
     get startedAt() { return proxy.startedAt; },
-    close() { proxy.child?.kill('SIGTERM'); },
+    /** For the end of the app, which does not wait: the engine saves and ends by itself. */
+    close() { stop(); },
   };
 }

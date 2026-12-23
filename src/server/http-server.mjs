@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { ROOT, UI_PORT } from './environment.mjs';
 import { send } from './http-io.mjs';
 import { TOKEN, tokenOk } from './page-token.mjs';
+import { CLOSING, isEnding } from './shutdown.mjs';
 import { createUiFiles } from './ui-files.mjs';
 
 /**
@@ -34,6 +35,7 @@ export function createHttpServer(routes) {
       if (await serveUiFile(req, res, p)) return;
       if (!p.startsWith('/api/')) return send(res, 404, { error: 'not found' });
       if (!tokenOk(req, url)) return send(res, 401, { error: 'token' });
+      if (isEnding() && req.method !== 'GET') return send(res, 503, { error: CLOSING });
       await serveApi(req, res, p);
     } catch (e) {
       send(res, 500, { error: e.message });

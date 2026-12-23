@@ -1,0 +1,107 @@
+// Ending the app: at any moment of its start, and with a proxy that needs a while. Nothing is started any more, and
+// nothing stays behind.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isolatedEnv, ROOT } from './support/app-server.mjs';
+import { freePort, throwawayFolder, track } from './support/cleanup.mjs';
+import { installFake, writeSetUp } from './support/remote-world.mjs';
+import { until } from './support/wait.mjs';
+
+const WATCH = pathToFileURL(join(ROOT, 'test', 'support', 'watch-spawns.mjs')).href;
+const WAYS = {
+  'the app asks': child => child.send({ type: 'shutdown' }),
+  'the app goes away': child => child.disconnect(),
+  'a signal': child => child.kill('SIGTERM'),
+};
+const alive = pid => {
+  try { return process.kill(pid, 0); } catch { return false; }
+};
+
+/** The app with remote access turned on. `engine` is a folder in place of the real engine. */
+async function startApp({ engine } = {}) {
+  const dir = throwawayFolder(), data = join(dir, 'data'), remote = join(data, 'remote'), log = join(dir, 'events');
+  const ui = await freePort(), port = await freePort();
+  mkdirSync(remote, { recursive: true });
+  writeFileSync(join(data, 'agent-pool.json'), JSON.stringify({ proxy: { port, apiKey: 'made-up' }, accounts: [] }));
+  installFake(remote);
+  writeSetUp(remote, { enabled: true });
+  const env = {
+    ...isolatedEnv(dir), EVENTS_LOG: log, AP_DATA_DIR: data, UI_PORT: String(ui), TC_PORT: String(port),
+    AP_TELEGRAM_API: 'http://127.0.0.1:9', ...(engine && { AP_ENGINE_DIR: engine(dir) }),
+  };
+  const child = track(spawn(process.execPath, ['--import', WATCH, join(ROOT, 'src', 'server', 'server.mjs')],
+    { env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }));
+  let said = '';
+  child.stderr.on('data', d => { said += d; });
+  const app = { child, dir, url: `http://127.0.0.1:${ui}`, said: () => said };
+  app.events = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
+  app.tunnels = () => [...app.events().matchAll(/tunnel (\d+)/g)].map(m => Number(m[1]));
+  app.ready = new Promise(r => { child.once('message', r); });
+  app.ended = new Promise(r => { child.once('exit', (code, signal) => r({ code, signal })); });
+  return app;
+}
+
+for (const [way, stop] of Object.entries(WAYS)) {
+  test(`stopped during its start, nothing is started any more (${way})`, async () => {
+    const app = await startApp();
+    await until('stoppable', () => app.events().includes('stoppable'));
+    stop(app.child);
+    assert.deepEqual(await app.ended, { code: 0, signal: null }, app.said());
+    assert.deepEqual(app.tunnels(), []);
+    assert.equal(app.said(), '');
+  });
+
+  test(`stopped once it runs, the tunnel ends with it (${way})`, async () => {
+    const app = await startApp();
+    await until('the tunnel', () => app.tunnels().length);
+    await app.ready;
+    stop(app.child);
+    assert.deepEqual(await app.ended, { code: 0, signal: null }, app.said());
+    await until('the tunnel is gone', () => !app.tunnels().some(alive));
+  });
+}
+
+// Takes its time to end, and says when it was asked and when it is done.
+const SLOW = `
+import { appendFileSync } from 'node:fs';
+const note = x => appendFileSync(process.env.EVENTS_LOG, x + '\\n');
+note('proxy ' + process.pid);
+process.on('SIGTERM', () => { note('asked'); setTimeout(() => { note('done'); process.exit(0); }, 2000); });
+setInterval(() => {}, 1000);
+`;
+function slowEngine(dir) {
+  const engine = join(dir, 'engine'), real = name => JSON.stringify(pathToFileURL(join(ROOT, 'engine', 'src', name)).href);
+  mkdirSync(join(engine, 'src'), { recursive: true });
+  writeFileSync(join(engine, 'package.json'), '{"type":"module"}');
+  for (const name of ['provider.js', 'dashboard.js', 'account-manager.js', 'config.js']) {
+    writeFileSync(join(engine, 'src', name), `export * from ${real(name)};\n`);
+  }
+  writeFileSync(join(engine, 'src', 'index.js'), SLOW);
+  return engine;
+}
+
+test('a proxy that needs a while is asked once, ends by itself, and is not started again meanwhile', async () => {
+  const app = await startApp({ engine: slowEngine });
+  await app.ready;
+  const token = (await (await fetch(app.url)).text()).match(/const TOKEN = '([^']+)'/)[1];
+  const post = async path => {
+    const answer = await fetch(app.url + path, { method: 'POST', headers: { 'x-ui-token': token }, body: '{}' });
+    return { status: answer.status, ...(await answer.json()) };
+  };
+  assert.deepEqual(await post('/api/proxy/start'), { status: 200, ok: true });
+  await until('the proxy', () => app.events().includes('proxy '));
+  assert.deepEqual(await post('/api/proxy/stop'), { status: 200, ok: true });
+  assert.deepEqual(await post('/api/proxy/stop'), { status: 409, error: 'The proxy is already stopping.' });
+  app.child.send({ type: 'shutdown' });
+  let answer = await post('/api/proxy/start');
+  while (answer.status === 409) answer = await post('/api/proxy/start');     // until the app has heard it
+  assert.deepEqual(answer, { status: 503, error: 'Agent Pool is closing.' });
+  app.child.kill('SIGTERM');
+  assert.deepEqual(await app.ended, { code: 0, signal: null }, app.said());
+  await until('ended by itself', () => app.events().includes('done'));
+  assert.equal(app.events().split('\n').filter(e => e === 'asked').length, 1);
+});
