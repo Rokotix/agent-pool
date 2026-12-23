@@ -35,7 +35,10 @@ export function createRemoteState(dataDir) {
     async load() {
       try {
         this.saved = { ...this.saved, ...JSON.parse(await readFile(STATE, 'utf8')) };
-      } catch { /* not there until a tunnel is set up */ }
+      } catch (e) {
+        // Not there until a tunnel is set up. Anything else means that a tunnel may be forgotten: say so.
+        if (e.code !== 'ENOENT') log(`[agent-pool] the saved remote settings could not be read: ${e.message}`);
+      }
     },
     async save() {
       await mkdir(DIR, { recursive: true, mode: 0o700 });
