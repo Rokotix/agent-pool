@@ -842,9 +842,9 @@ const server = createServer(async (req, res) => {
   // DNS-rebinding guard: only our own host names.
   const host = String(req.headers.host || '');
   if (host !== `127.0.0.1:${UI_PORT}` && host !== `localhost:${UI_PORT}`) return send(res, 403, { error: 'bad host' });
-  const url = new URL(req.url, `http://${host}`);
-  const p = url.pathname;
-
+  const base = `http://${host}`;
+  if (!URL.canParse(req.url, base)) return send(res, 400, { error: 'This address cannot be read.' });
+  const url = new URL(req.url, base), p = url.pathname;
   try {
     if (await serveUiFile(req, res, p)) return;
     if (!p.startsWith('/api/')) return send(res, 404, { error: 'not found' });
