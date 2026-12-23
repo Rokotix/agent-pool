@@ -3,7 +3,9 @@
 import { readBody, send } from '../http-io.mjs';
 
 export function telegramRoutes({ telegram, chats, deliver, hook }) {
-  const view = () => ({ ...telegram.view(), reachesEditors: hook.reachesEditors() });
+  const view = () => ({
+    ...telegram.view(), reachesEditors: hook.reachesEditors(), editorProblem: hook.editorProblem(),
+  });
   /** Takes back the option that was just turned on, when it cannot be put in place. */
   async function takeBack(body) {
     if (!body.prompts && !body.control) return;

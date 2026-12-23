@@ -76,6 +76,10 @@ const aboutControl = t => `Whoever controls your Telegram account can use these,
   Pick a chat in Telegram and type, or send a picture. ${t.reachesEditors ? IN_EDITOR : NOT_IN_EDITOR}`;
 const HOOK_NOTE = 'Claude Code only. Adds a hook to its settings';
 const HOOKS_NOTE = 'Claude Code on this computer only. Adds hooks to its settings';
+// The program for editors was there but would not run, most often because antivirus took it away.
+const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="margin:12px 0 0">
+  <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
+  can go into it. Open Agent Pool again to put the program back and try it once more.</div>` : '');
 
 const linkedView = t => `${statusRow(t)}${sendRow(t)}
   <h4 class="shead">Chats in the pool</h4>
@@ -84,7 +88,7 @@ const linkedView = t => `${statusRow(t)}${sendRow(t)}
   ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
   <h4 class="shead">Control from Telegram</h4>
   ${optionRow(t, 'prompts', 'Answer permission prompts and questions', HOOK_NOTE)}
-  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${hint(aboutControl(t))}`;
+  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${editorProblem(t)}${hint(aboutControl(t))}`;
 
 export function telegramHtml(t) {
   if (t.linked || t.demo) return errorBox(t) + linkedView(t);

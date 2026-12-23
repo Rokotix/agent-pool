@@ -107,4 +107,6 @@ async function listen() {
   tellApp({ type: 'ready', url: `http://127.0.0.1:${UI_PORT}/` });
 }
 const syncHook = () => hook.sync().catch(e => console.error(`Telegram prompts: ${e.message}`));
-await startUp([readFiles, checkPort, remote.init, telegram.init, syncHook, deliver.tellUnsent, listen]);
+// listen() before syncHook: putting the program for editors in place ends with a trial run of it, which on
+// Windows may take seconds, and the desktop app shows no window until this says it is ready.
+await startUp([readFiles, checkPort, remote.init, telegram.init, listen, syncHook, deliver.tellUnsent]);

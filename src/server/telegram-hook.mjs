@@ -11,6 +11,7 @@ import { openEntry } from './open-chats.mjs';
 
 const HOOK_STATE = join(DATA_DIR, 'telegram-hook.json');
 const WRAPPER = join(DATA_DIR, PROGRAM);
+const WIN = process.platform === 'win32';
 
 async function readState() {
   try { return JSON.parse(await readFile(HOOK_STATE, 'utf8')); } catch { return null; }   // never on
@@ -32,17 +33,23 @@ async function writeHooks(hook, state, { on, control }) {
 export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
   let hook = null;               // { port, secret, close }
   let wrapTaken = [];            // editors with a process wrapper of the user's own
-  let reaches = HAS_PROGRAM;     // whether the program for editors runs here
+  // Whether the program for editors runs here. On Windows only a trial run of it tells, so until one has
+  // succeeded the answer is no: the page and the bot then say that an open chat has to be closed first.
+  let reaches = HAS_PROGRAM && !WIN;
+  let problem = null;            // why the last trial run failed, in words for the user
   let queue = Promise.resolve();
 
   /** Without the program Claude Code would not start from an editor: then the editors are left as they were. */
   async function putInPlace() {
     try {
       await installProgram({ dir: DATA_DIR, sock: deliver.sock });
+      problem = null;
       return true;
     } catch (e) {
-      if (process.platform !== 'win32') throw e;
+      if (!WIN) throw e;
+      // Antivirus takes the launcher away now and then. Saying so beats a chat that silently cannot be written to.
       console.error(`Telegram: ${e.message}`);
+      problem = `Messages cannot go into a chat that is open in an editor: ${e.message}`;
       return false;
     }
   }
@@ -90,6 +97,8 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     sync, wrapEditors: () => inTurn(wrapEditors),
     /** Whether a message gets into a chat that is open in a connected editor. */
     reachesEditors: () => reaches,
+    /** Why it does not, when the program for editors was there but would not run. Null while nothing is wrong. */
+    editorProblem: () => problem,
     wrapTaken: () => wrapTaken,
     close() { hook?.close(); },
   };

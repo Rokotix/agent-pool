@@ -82,7 +82,8 @@ const BUTTONS = {
 
 const IN_EDITOR = ' and sets claudeCode.claudeProcessWrapper in the editors connected to it, so that messages reach the '
   + 'chat that is open there. Copies are kept, and both are removed when you turn this off. While that setting is in '
-  + 'place, the extension does not let you delete sessions from its list or let Claude read your terminal output. ';
+  + 'place, the extension does not let you delete sessions from its list, let Claude read your terminal output, '
+  + 'or dictate to it. ';
 const NOT_IN_EDITOR = '. A copy is kept, and they are removed when you turn this off. On this computer a chat that is '
   + 'open in an editor has to be closed before a message can go into it. ';
 // Asked before these are turned on.
