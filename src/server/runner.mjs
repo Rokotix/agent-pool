@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 const WIN = process.platform === 'win32';
+const POLL_MS = 250;
 
 export function findClaude() {
   const home = homedir(), bin = WIN ? 'claude.exe' : 'claude';
@@ -61,7 +62,10 @@ export function createRunner({ settings }) {
       const failed = code !== 0 || result?.is_error;
       const why = message || (typeof result?.result === 'string' && result.result) || result?.errors?.join('\n') || err.trim() || `claude exited (${code})`;
       // The pool changes accounts by design, so this check has nothing to protect here.
-      if (failed && !cancelled && !accountSwitch && /This session was started with/i.test(why + err)) return void run({ session, cwd, text, images, model, effort, mode, onEnd }, true);
+      if (failed && !cancelled && !accountSwitch && /This session was started with/i.test(why + err)) {
+        // Nobody above to catch it here: the folder may be gone by now.
+        try { return run({ session, cwd, text, images, model, effort, mode, onEnd }, true); } catch (e) { return onEnd?.({ cancelled, error: e.message }); }
+      }
       onEnd?.({ cancelled, error: failed && !cancelled ? why.slice(0, 600) : null });
     };
     child.on('error', e => end(-1, e.message));
@@ -75,6 +79,11 @@ export function createRunner({ settings }) {
 
   return {
     run, busy: id => running.has(id),
+    /** Waits until nothing runs in this chat, `ms` at most. Resolves with whether that is so. */
+    async ends(id, ms) {
+      for (let left = ms; left > 0 && running.has(id); left -= POLL_MS) await new Promise(ok => { setTimeout(ok, POLL_MS); });
+      return !running.has(id);
+    },
     cancel(id) { const j = running.get(id); j?.cancel(); return !!j; },
     close() { for (const j of running.values()) j.cancel(); },
   };

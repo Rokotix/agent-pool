@@ -5,6 +5,7 @@
 // the two: which chats are in the pool, what they are called, where they run, their steps and the final
 // answer of each turn. Transcripts are only read. A chat on another device has none here: see tap.mjs.
 
+import { createTyped, readUser } from './user-lines.mjs';
 import { inWords } from './words.mjs';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -14,6 +15,7 @@ const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;   // ids come from re
 const TAIL = 512 * 1024;             // read at first sight, for the name and the folder
 const CHUNK = 8 * 1024 * 1024;
 const MISS_MS = 20_000;              // how long "no transcript" is believed
+const PAIR_MS = 150;                 // a queued message and the line that takes it out again are written this close
 const NEW_MS = 60_000;               // but a chat this new may just not have written it yet
 
 const claudeDir = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
@@ -82,33 +84,6 @@ export function readLine(kind, line) {
   return null;
 }
 
-const strip = t => t.replace(/<(ide_[a-z_]+|system-reminder|command-[a-z]+|local-command-[a-z]+|task-notification)>[\s\S]*?<\/\1>/g, '')
-  .replace(/<\/?pasted_content[^>]*>/g, '').trim();
-/** What the user wrote, without what the CLIs put around it; null for any other line. */
-export function readUser(kind, line) {
-  if (kind === 'claude' ? !/"type":"(user|queued_command|queue-operation)"/.test(line) : !/"role":"user"/.test(line)) return null;
-  let o; try { o = JSON.parse(line); } catch { return null; }
-  const at = Date.parse(o.timestamp) || 0;
-  let parts;
-  if (kind === 'claude') {
-    // Typed while the agent was at work: written down at once here, and again when the agent takes it.
-    const queued = o.type === 'queue-operation' && o.operation === 'enqueue' && typeof o.content === 'string';
-    if (queued) { const text = strip(o.content); return text ? { text, at, queued: true } : null; }
-    const w = o.type === 'attachment' && o.attachment;      // written while the agent was at work
-    if (w && w.type === 'queued_command' && w.commandMode === 'prompt' && !w.isMeta) o = { ...o, type: 'user', origin: w.origin, message: { content: w.prompt } };
-    if (o.type !== 'user' || o.isSidechain || o.isMeta || o.isCompactSummary || (o.origin?.kind && o.origin.kind !== 'human')) return null;
-    const c = o.message?.content;
-    parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.map(b => b?.type === 'text' ? b.text : b?.type === 'image' ? '[image]' : '') : [];
-  } else {
-    const p = o.payload || {};
-    if (p.type !== 'message' || p.role !== 'user' || !Array.isArray(p.content)) return null;
-    parts = p.content.map(c => c?.type === 'input_image' ? '[image]' : c?.text || '').filter(t => !/^\s*(<(environment_context|user_instructions|permissions|turn_aborted)|# AGENTS\.md)/.test(t));
-  }
-  const text = strip(parts.join('\n'));
-  if (/^\[Request interrupted by user[^\]]*\]$/.test(text)) return { stopped: true, at };
-  return text ? { text, at, oneOff: o.entrypoint === 'sdk-cli', cwd: o.cwd } : null;
-}
-
 export function createChats({ getSessions, onAnswer, onUser, onStep, onResult }) {
   // session id -> chat. Kept a day after the proxy last knew it, with how far it was read: a chat that
   // comes back (an hour idle, a proxy restart) must not have its old answers reported again.
@@ -127,6 +102,13 @@ export function createChats({ getSessions, onAnswer, onUser, onStep, onResult })
 
   /** Reads what was added to the transcript; only whole lines are taken. */
   async function follow(c) {
+    await read(c);
+    if (!c.typed?.unsure) return;
+    await new Promise(r => setTimeout(r, PAIR_MS));
+    await read(c);
+    c.typed.settle();
+  }
+  async function read(c) {
     const { size } = await stat(c.file);
     const first = c.offset == null;
     if (first && size > TAIL && c.kind === 'codex') {   // its first line says where it runs
@@ -146,14 +128,13 @@ export function createChats({ getSessions, onAnswer, onUser, onStep, onResult })
     }
   }
   function take(c, line) {
-    // Tool results are the user's lines too, and large: not looked into.
-    const u = line && onUser && !line.includes('"tool_use_id"') && readUser(c.kind, line);
-    if (u?.cwd) c.cwd ??= u.cwd;
-    const early = u?.text && !u.queued ? (c.early ??= []).indexOf(u.text) : -1;
-    if (u?.stopped) onUser(view(c), u);
-    if (early >= 0) c.early.splice(early, 1);                 // reported when it was typed
-    else if (u?.queued) { if (!c.oneOff) { (c.early ??= []).push(u.text); if (c.early.length > 20) c.early.shift(); onUser(view(c), u); } }
-    else if (u?.text && !u.oneOff) onUser(view(c), u);
+    if (line && onUser) {
+      // Tool results are the user's lines too, and large: not looked into.
+      const u = line.includes('"tool_use_id"') ? null : readUser(c.kind, line);
+      if (u?.cwd) c.cwd ??= u.cwd;
+      c.typed ??= createTyped(x => onUser(view(c), x));
+      c.typed.line(line, u, c.oneOff);
+    }
     const r = line && readLine(c.kind, line);
     if (!r) return;
     if (r.name) c.name = r.name;

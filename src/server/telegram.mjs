@@ -14,6 +14,9 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createPrompts } from './approvals.mjs';
+import { createClear } from './telegram-clear.mjs';
+import { createSent } from './telegram-sent.mjs';
+import { createUpdates } from './telegram-updates.mjs';
 import { createQuota, QUOTA_COMMANDS } from './telegram-quota.mjs';
 import { prose } from './words.mjs';
 import { POOL_COMMANDS, createPoolPanel } from './telegram-pool.mjs';
@@ -24,7 +27,9 @@ const STALE_S = 300;                      // a command older than this was sent 
 const PAGE = 3;                           // turns shown of a chat at a time
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/, MAX_IMAGE = 3_700_000;   // the API takes 5 MB, as base64
 const STEP_LINES = 12, STEP_EVERY = 5000;
-const COMMANDS = [['chats', 'Open a chat'], ['exit', 'Leave the chat that is open here'], ['model', 'Change the model and effort of this chat'], ['mode', 'Choose what the agent may do without asking'], ...QUOTA_COMMANDS, ...POOL_COMMANDS];
+const COMMANDS = [['chats', 'Open a chat'], ['exit', 'Leave the chat that is open here'], ['model', 'Change the model and effort of this chat'], ['mode', 'Choose what the agent may do without asking'],
+  ['stop', 'Stop the work of the agent in the chat that is open here'], ['clear', 'Empty only this window; the chat with the agent goes on'],
+  ...QUOTA_COMMANDS, ...POOL_COMMANDS];
 const keyOf = id => createHash('sha256').update(id).digest('hex').slice(0, 12);   // buttons carry 64 bytes at most
 const wait = (ms, signal) => new Promise(r => {
   const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
@@ -98,7 +103,7 @@ export function split(text, max = PART) {
   return parts;
 }
 
-export function createTelegram({ dataDir, demo = false, overview, getChats, getChat, conversation, sendToAgent, cancelRun, models, setModel, state, folder = () => null, pool }) {
+export function createTelegram({ dataDir, demo = false, overview, getChats, getChat, conversation, sendToAgent, cancelRun, dropWaiting = () => 0, models, setModel, state, folder = () => null, pool }) {
   const FILE = join(dataDir, 'telegram.json');
   // send: whether answers are sent at all. all: from every chat but the muted; otherwise from those in
   // follow, session id -> when it was turned on.
@@ -151,7 +156,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   }
   const poolPanel = createPoolPanel({ call, chat: () => cfg.chatId, control: () => cfg.control, actions: pool, staleSeconds: STALE_S });
   const prompts = createPrompts({
-    say: (text, chat) => split(tables(text)).forEach(p => push(p, {}, chat)),
+    say: (text, chat) => split(tables(text)).map(p => push(p, {}, chat)).filter(Boolean),
     async file(name, text, chat) {
       const form = new FormData();
       form.set('chat_id', String(cfg.chatId)); form.set('disable_notification', 'true');
@@ -159,7 +164,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
       remember(await call('sendDocument', form), chat);
     },
     async ask(text, buttons, chat) {
-      const m = await now('sendMessage', text, { reply_markup: { inline_keyboard: buttons } });
+      const m = await now('sendMessage', text, buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {});
       remember(m, chat);
       return m.message_id;
     },
@@ -167,11 +172,14 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   });
 
   // ── sending: in order, retried while Telegram cannot be reached ──
+  /** @returns the message; its `id` is there once Telegram has it, `trying` while it is sent. `dropped` takes it back */
   function push(text, extra = {}, chat = null) {
-    if (!cfg.chatId) return;
-    queue.push({ text, extra, chat, chatId: cfg.chatId });
+    if (!cfg.chatId) return null;
+    const m = { text, extra, chat, chatId: cfg.chatId, id: null };
+    queue.push(m);
     if (queue.length > MAX_QUEUE) queue.shift();
     pump();
+    return m;
   }
   async function pump() {
     if (sending) return;
@@ -179,11 +187,16 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     try {
       while (queue.length && cfg.chatId) {
         const m = queue[0], drop = () => { if (queue[0] === m) queue.shift(); };
-        if (m.chatId !== cfg.chatId) { drop(); continue; }
+        if (m.chatId !== cfg.chatId || m.dropped) { drop(); continue; }
         // Every message without buttons of its own brings the ones under the text field, in case they were lost.
         const base = { chat_id: m.chatId, link_preview_options: { is_disabled: true }, ...(m.extra.reply_markup ? {} : menu()), ...m.extra };
         try {
-          const sent = await call('sendMessage', m.plain ? { ...base, text: m.text } : { ...base, text: toHtml(m.text), parse_mode: 'HTML' });
+          m.trying = call('sendMessage', m.plain ? { ...base, text: m.text } : { ...base, text: toHtml(m.text), parse_mode: 'HTML' })
+            .then(x => {
+              m.id = x?.message_id;
+              return x;
+            });
+          const sent = await m.trying;
           remember(sent, m.chat); drop(); error = null;
         } catch (e) {
           if (e.code === 400 && !m.plain) { m.plain = true; continue; }      // formatting it did not take
@@ -206,8 +219,9 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   const heading = c => `**${plainLabel(c)}**\n${[c.agent, where(c)].filter(Boolean).join(' · ')}`;
   const chosenSince = id => !cfg.send ? null
     : cfg.all ? (cfg.mute.includes(id) ? null : activeSince) : Object.hasOwn(cfg.follow, id) ? Math.max(cfg.follow[id], activeSince) : null;
-  const expected = new Map();     // chat id -> when the user wrote to it: that answer is sent, muted or off, and nothing else changes
-  const followedSince = id => chosenSince(id) ?? expected.get(id) ?? null;
+  // The answer to a message from here is sent, muted or off, and nothing else changes.
+  const sent = createSent(), { atWork, works, turnEnded } = sent;
+  const followedSince = id => chosenSince(id) ?? sent.since(id);
 
   // A copy of a chat begins with all of the original's lines, times included: each is reported once.
   const told = new Set();
@@ -219,28 +233,24 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     return false;
   }
   function answer(chat, a) {
-    const since = followedSince(chat.id);
+    const since = followedSince(chat.id);      // before the turn ends, which takes the mark away
+    turnEnded(chat.id, a.at);
     if (!cfg.chatId || since == null || a.at < since || repeated(a.at, a.text)) return;
-    prompts.settleAll(chat.id, a.at); atWork.delete(chat.id);
-    live.delete(chat.id); expected.delete(chat.id);
+    prompts.settleAll(chat.id, a.at); live.delete(chat.id);
     show(chat, a.text);
   }
   // What the user types on the computer is shown here too, so that both sides read the same. What they sent from
   // here is on their screen already.
-  const own = [];                 // { id, text, at }: sent from here, not yet seen in the chat
-  const bare = t => t.replace(/\[image\]/g, '').trim();
   // A bot cannot write in the user's name: their words stand in a frame, so that they are not taken for the agent's.
   const quote = t => '```said\n' + t.trim().replace(/^```/gm, '') + '\n```';
   function said(chat, u) {
     if (!cfg.chatId) return;
-    if (u.stopped) return void atWork.delete(chat.id);
-    if (u.at > Date.now() - 60_000) works(chat.id);
-    const i = own.findIndex(o => o.id === chat.id && o.text === bare(u.text));
-    const since = chosenSince(chat.id);
-    if (i >= 0) own.splice(i, 1);
+    if (u.stopped) return turnEnded(chat.id, u.at);
+    if (u.at > Date.now() - 60_000) works(chat.id, u.at);
+    const typed = sent.foreign(chat.id, u.parts, u.at).join('\n'), since = chosenSince(chat.id);
     if (since == null || u.at < since || repeated(u.at, u.text)) return;
     live.delete(chat.id);         // the steps that follow come below it
-    if (i < 0) split(cut(prose(u.text), 3000)).forEach((p, k) => push(`${k ? '' : `**You, on the computer**${chat.id === cfg.current ? '' : ` · ${plainLabel(chat)}`}\n`}${quote(p)}`, { disable_notification: true }, chat.id));
+    if (typed) split(cut(prose(typed), 3000)).forEach((p, k) => push(`${k ? '' : `**You, on the computer**${chat.id === cfg.current ? '' : ` · ${plainLabel(chat)}`}\n`}${quote(p)}`, { disable_notification: true }, chat.id));
   }
   // ── files an answer names: the user gets one by tapping its button, nothing is sent by itself ──
   const offered = new Map();      // key -> { file, chat }
@@ -262,8 +272,6 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   }
 
   // ── "typing…" while the agent of the open chat is at work ──
-  const atWork = new Map();       // chat id -> when it last did something
-  const works = id => { atWork.delete(id); atWork.set(id, Date.now()); if (atWork.size > 200) atWork.delete(atWork.keys().next().value); };
   let typingAt = 0;
   setInterval(() => {
     const id = cfg.current, at = atWork.get(id);
@@ -287,7 +295,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   function step(chat, s) {
     const since = followedSince(chat.id), open = s.full && chat.id === cfg.current;
     if (!cfg.chatId || since == null || s.at < since || repeated(s.at, s.text)) return;
-    if (s.at > Date.now() - 60_000) works(chat.id);
+    if (s.at > Date.now() - 60_000) works(chat.id, s.at);
     // What the agent writes on the way, in the chat that is open here: a message of its own, whole and at once.
     if (open) {
       const text = prose(s.full).trim();
@@ -311,7 +319,10 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     try {
       if (l.message) await now('editMessageText', text, { message_id: l.message });
       else { const m = await now('sendMessage', text, { disable_notification: true }); l.message = m.message_id; remember(m, l.chat.id); }
-    } catch (e) { if (e.retryAfter) stepsAt = Date.now() + e.retryAfter * 1000; }
+    } catch (e) {
+      if (e.retryAfter) stepsAt = Date.now() + e.retryAfter * 1000;
+      if (/message to edit not found/i.test(e.message)) { l.message = null; l.dirty = true; }    // deleted: a new one
+    }
     l.busy = false;
   }
   setInterval(flushSteps, 1500).unref();
@@ -338,6 +349,8 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     if (held.size > 50) held.delete(held.keys().next().value);
     return key;
   };
+  /** Asks about a message that is held. Kept with it, to be asked again when the window is emptied. */
+  const askHeld = (key, ...question) => { Object.assign(held.get(key), { question, asked: push(...question) }); };
   const MENU = { chats: 'Chats', exit: 'Exit chat', model: 'Model', mode: 'Mode' };
   /** The buttons under the text field; sent again when what they say changes. */
   const menu = () => ({ reply_markup: { keyboard: [
@@ -371,6 +384,12 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     }).finally(() => { naming = null; });
   }
   async function pick(id) { await save({ current: id }); takeName(); }
+  function unanswered(c, talk) {
+    const last = c.active && talk?.turns.at(-1);
+    return !!last && !last.answer && !last.stopped && !sent.isOver(c.id, last.at);
+  }
+  const seenAtWork = id => Date.now() - atWork.get(id) < 10 * 60_000;
+  const isAtWork = async c => seenAtWork(c.id) || unanswered(c, await conversation(c.id));
   /** Shows a chat as it stands: its last turns, the newest answer in full, and what the agent is doing. */
   async function openChat(c, skip = 0) {
     if (!skip) await pick(c.id);     // also one that can only be read: typing must not go to the chat before it
@@ -386,7 +405,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
       shown.forEach((p, k) => push(k ? p : `**${c.agent}**\n${p}`, {}, c.id));
     });
     // Without an answer to the last message the agent is still at it.
-    const working = !skip && c.active && page.length && !page.at(-1).answer && !page.at(-1).stopped;
+    const working = !skip && unanswered(c, talk);
     const status = !page.length ? 'Nothing has been said here yet.' : skip ? 'Earlier messages of this chat.'
       : working ? `Working…${talk.steps.length ? '\n' + talk.steps.map(x => '• ' + x.replace(/[*`]/g, '').slice(0, 160)).join('\n') : ''}` : page.at(-1).stopped ? 'The last turn was stopped.' : 'This is the latest.';
     const older = olderButton(c, skip, talk.turns.length);
@@ -397,13 +416,17 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     const [kind, key, arg] = data.split(':');
     if (kind === 'quota') return quota.press(data, messageId);
     if (kind === 'p' || kind === 'q') return { notice: prompts.press(data) };
-    if (kind === 'x') return { notice: cfg.control && await cancelRun(getChats().find(c => keyOf(c.id) === key)?.id) ? 'Stopping…' : 'It is not running any more.' };
+    if (kind === 'x') {
+      const { asked, dropped } = cfg.control ? await stopRun(getChats().find(c => keyOf(c.id) === key)?.id) : {};
+      return { notice: [asked ? 'Stopping…' : 'It is not running any more.', dropped].filter(Boolean).join(' ') };
+    }
     if (kind === 'r' || kind === 's') {
+      if (!cfg.control) return { notice: 'Writing to agents is off. Turn it on in Agent Pool.' };
       const m = held.get(key), c = kind === 'r' ? m?.chat : getChats().find(x => keyOf(x.id) === arg);
       held.delete(key);
       if (!m || !c || Date.now() - m.at > STALE_S * 1000) return { notice: 'That message is no longer waiting. Send it again.' };
-      if (kind === 's') await pick(c.id);
-      await deliver(c, m.msg, kind === 'r');
+      if (kind === 's' && !m.reply) await pick(c.id);
+      deliver(c, m.msg, kind === 'r');
       return { markup: { inline_keyboard: [] } };
     }
     if (kind === 'm') {
@@ -444,7 +467,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     if (kind === 'e') { await openChat(c, Number(arg) || 0); return {}; }
     return {};
   }
-  /** @param msg { text, images: [{ type, data }] } */
+  /** Not waited for: it can take a minute, and buttons go on meanwhile. @param msg { text, images: [{ type, data }] } */
   async function deliver(chat, msg, closed) {
     try { await sendToAgent(chat, msg, closed); } catch (e) { push(`**${plainLabel(chat)}**\nNot sent: ${e.message}`, {}, chat.id); }
   }
@@ -471,7 +494,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     if (!id) return onText(m, [m]);
     if (albums.has(id)) return void albums.get(id).push(m);
     const all = [m]; albums.set(id, all);
-    setTimeout(() => { albums.delete(id); onText({ ...m, caption: all.map(x => x.caption).filter(Boolean).join('\n') }, all).catch(() => {}); }, 1000);
+    setTimeout(() => { albums.delete(id); updates.inTurn(() => onText({ ...m, caption: all.map(x => x.caption).filter(Boolean).join('\n') }, all)); }, 1000);
   }
   // ── model ──
   const modelName = (list, v) => { const m = list.find(x => x.value === v) || list.find(x => x.id === v && x.value !== 'default') || list.find(x => x.id === v); return m ? m.about?.split(' · ')[0] || m.name : v; };
@@ -561,6 +584,36 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
       push(`**${plainLabel(chat)}**\nThe mode is now ${modeName(v)}: it ${MODES[v][1]}.${open ? '' : ' That holds from your next message on.'}`, menu(), chat.id);
     } catch (e) { push(`**${plainLabel(chat)}**\nThe mode was not changed: ${e.message}`, {}, chat.id); }
   }
+  /** Stops what runs in a chat. What waited for that must not start by itself: it is dropped, and `dropped` says so. */
+  async function stopRun(id) {
+    const back = id ? dropWaiting(id) : 0, asked = !!id && await cancelRun(id), n = await back;
+    return { asked, dropped: n ? `${n} ${n === 1 ? 'message that was' : 'messages that were'} waiting ${n === 1 ? 'was' : 'were'} not sent.` : '' };
+  }
+  async function onStop() {
+    const chat = here(); if (!chat) return;
+    if (!canWrite(chat)) return void push('This chat can only be read here, so its agent cannot be stopped from Telegram.', menu());
+    // Stopped first, and in any case: an agent can be busy without having said so. The rest is only for the words.
+    const seen = seenAtWork(chat.id), { asked, dropped } = await stopRun(chat.id);
+    const working = seen || await isAtWork(chat).catch(() => false);
+    const idle = asked ? 'Nothing seems to be running in this chat. If something was, it is stopped now.' : 'Nothing is running in this chat.';
+    const elsewhere = 'The agent is at work where Telegram cannot reach it, such as in a terminal. Stop it there.';
+    push(`**${plainLabel(chat)}**\n${working ? asked ? 'Stopping…' : elsewhere : idle}${dropped && ` ${dropped}`}`, menu(), chat.id);
+  }
+  const clear = createClear({
+    call, wait, link: () => cfg, say: push, askAgain: prompts.askAgain,
+    emptied(gone) {
+      prompts.deleted(gone);
+      for (const [id, l] of live) {
+        if (!l.message || !gone(l.message)) continue;
+        l.message = null; l.dirty = seenAtWork(id);
+      }
+      for (const [key, h] of held) if (h.asked?.id && gone(h.asked.id) && Date.now() - h.at < STALE_S * 1000) askHeld(key, ...h.question);
+    },
+    async hint() {
+      const c = cfg.current && getChat(cfg.current);
+      return c && canWrite(c) && await isAtWork(c) ? ` The agent of **${plainLabel(c)}** is still at work: /stop stops it.` : '';
+    },
+  });
   async function onText(m, pictures = []) {
     let text = (m.text || m.caption || '').trim();
     const to = m.reply_to_message?.message_id;
@@ -573,24 +626,32 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     else if (/^Steps: (on|off)$/.test(word)) text = '/steps';
     if (poolPanel.wants(text)) return poolPanel.command(text, m.date);
     if (await quota.command(text)) return;
-    if (/^\/exit\b/.test(text)) {
+    // The whole word: /mode-x is a command of the agent's, not ours.
+    const [, name, rest = ''] = text.match(/^\/(\w+)(?:@\w+)?(?=\s|$)\s*([\s\S]*)$/) || [], command = name?.toLowerCase();
+    const old = m.date && Date.now() / 1000 - m.date > STALE_S;
+    if (command === 'exit') {
       const c = cfg.current && getChat(cfg.current), was = cfg.current;
       await pick(null);
       return push(was ? `You left ${c ? `**${plainLabel(c)}**` : 'the chat'}. Tap **Chats** to open one.` : 'No chat is open here. Tap **Chats** to open one.', menu());
     }
-    if (/^\/(on|off|stop)\b/.test(text)) return push('To stop the sounds, mute this chat in Telegram. What is sent here is chosen in Agent Pool: Settings → Telegram.', menu());
-    if (/^\/model\b/.test(text)) return onModel(text.slice(6).trim());
-    if (/^\/mode\b/.test(text)) return onMode(text.slice(5).trim());
-    if (/^\/ultracode\b/.test(text)) { const c = here(); return c && useUltracode(c, !/off/i.test(text)); }
-    if (/^\/effort\b/.test(text)) {
-      const c = cfg.current && getChat(cfg.current), level = text.slice(7).trim();
+    if (command === 'stop') return old ? void push('That /stop was sent a while ago, so nothing was stopped. Send it again if you still want it.', menu()) : onStop();
+    if (command === 'clear') {
+      if (!old) clear(m.message_id).catch(e => { error = e.message; });   // polling goes on
+      return;
+    }
+    if (command === 'on' || command === 'off') return push('To stop the sounds, mute this chat in Telegram. What is sent here is chosen in Agent Pool: Settings → Telegram.', menu());
+    if (command === 'model') return onModel(rest.trim());
+    if (command === 'mode') return onMode(rest.trim());
+    if (command === 'ultracode') { const c = here(); return c && useUltracode(c, !/off/i.test(rest)); }
+    if (command === 'effort') {
+      const c = cfg.current && getChat(cfg.current), level = rest.trim();
       return c && cfg.control && level ? useEffort(c, level) : onModel('');
     }
-    if (/^\/(chats|last)\b/.test(text)) return void await call('sendMessage', { chat_id: cfg.chatId, ...chatsMessage() });
-    if (/^\/steps\b/.test(text)) return push('What agents are doing is always shown while they work.', menu());
-    if (/^\/(start|help)\b/.test(text)) return push(`${sendingText()}${howTo()}`, menu());
+    if (command === 'chats' || command === 'last') return void await call('sendMessage', { chat_id: cfg.chatId, ...chatsMessage() });
+    if (command === 'steps') return push('What agents are doing is always shown while they work.', menu());
+    if (command === 'start' || command === 'help') return push(`${sendingText()}${howTo()}`, menu());
     if (!text && !pictures.length) return push('Only text and pictures can be sent to an agent.');
-    if (m.date && Date.now() / 1000 - m.date > STALE_S) return push('That message was sent a while ago, when Agent Pool was off, so it was not passed on. Send it again if you still want it.');
+    if (old) return push('That message was sent a while ago, when Agent Pool was off, so it was not passed on. Send it again if you still want it.');
     if (to && !pictures.length && prompts.reply(to, text)) return;
     if (!cfg.control) return push('Writing to agents is off. Turn it on in Agent Pool: Settings → Telegram.', menu());
     let images;
@@ -598,13 +659,13 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     const msg = { text, images };
     // What is typed goes to the chat the user picked, until they pick another. Only a reply goes elsewhere, to the
     // chat of its message, and that does not change the pick.
-    const chat = getChat((to && messages.get(to)) || cfg.current);
+    const lost = to && !messages.has(to), chat = lost ? null : getChat(to ? messages.get(to) : cfg.current);   // lost: from before a restart
     if (chat && !images.length && prompts.typed(chat.id, text)) return;
-    if (chat) return deliver(chat, msg);
+    if (chat) { remember(m, chat.id); return void deliver(chat, msg); }
     const choice = getChats().filter(canWrite).slice(0, 30);
     if (!choice.length) return push('No Claude Code chat is running in the pool right now, so there is nothing to write to.', menu());
-    const key = hold({ msg });
-    push(cfg.current ? 'The chat you picked is not in the pool any more. Which chat is this for?' : 'Which chat is this for?', { reply_markup: { inline_keyboard: choice.map(c => [{ text: label(c).slice(0, 120), callback_data: `s:${key}:${keyOf(c.id)}` }]) } });
+    const key = hold({ msg, reply: !!to });
+    askHeld(key, lost ? 'I no longer know which chat that message is from. Which chat is this for?' : cfg.current ? 'The chat you picked is not in the pool any more. Which chat is this for?' : 'Which chat is this for?', { reply_markup: { inline_keyboard: choice.map(c => [{ text: label(c).slice(0, 120), callback_data: `s:${key}:${keyOf(c.id)}` }]) } });
   }
   const howTo = () => `Use the buttons below. Tap **Chats** to open one${cfg.control ? ', then just type to write to it' : ''}.`;
   async function onUpdate(u) {
@@ -632,6 +693,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     await (m.photo || m.document ? onPicture(m) : onText(m));
   }
 
+  const updates = createUpdates({ failed: e => { error = e.message; } });
   async function poll(signal) {
     let offset = cfg.offset ?? undefined;
     while (!signal.aborted) {
@@ -643,7 +705,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
         for (const u of list) {
           if (signal.aborted) return;
           offset = u.update_id + 1;
-          await onUpdate(u).catch(e => { error = e.message; });
+          updates.take(u, async () => { if (!signal.aborted) await onUpdate(u); });
         }
       } catch (e) {
         if (signal.aborted) return;
@@ -687,6 +749,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   async function setOptions(o) {
     const patch = {};
     for (const k of ['alerts', 'prompts', 'control']) if (typeof o[k] === 'boolean') patch[k] = o[k];
+    if (patch.control === false) held.clear();
     await save(patch);
   }
 
@@ -700,21 +763,21 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     notice(chat, text, cancelId) {
       push(`**${plainLabel(chat)}**\n${text}`, cancelId ? { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } } : {}, cancelId || chat.id);
     },
-    /** The user wrote to this chat, so its answer is sent even if it is muted or sending is off. */
-    async expectAnswer(id) { if (!expected.has(id)) expected.set(id, Date.now()); },
+    sending: sent.sending, turnEnded, runOver: sent.runOver, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
+    /** Whether the user waits for an answer to something sent from here. */
+    awaits: id => sent.since(id) != null,
     /** Only one place can write to a chat at a time: the user decides. */
     offer(chat, msg, { open }) {
       // Written while the last question is still open: one question for all of it.
       for (const [k, h] of held) if (h.chat?.id === chat.id && Date.now() - h.at < STALE_S * 1000) { msg = joined([h.msg, msg]); held.delete(k); }
       const key = hold({ chat, msg });
-      push(`**${plainLabel(chat)}**\n${open ? `This chat is open on the computer. A chat can only go on in one place at a time.\n\nClose it there and send your message now? You can open it again on the computer later, with everything said here.`
+      askHeld(key, `**${plainLabel(chat)}**\n${open ? `This chat is open on the computer. A chat can only go on in one place at a time.\n\nClose it there and send your message now? You can open it again on the computer later, with everything said here.`
         : 'I cannot tell whether this chat is open on the computer. If it is, close it there first: written to from two places, a chat loses messages.'}`,
         { reply_markup: { inline_keyboard: [[{ text: open ? 'Close it there and send' : 'It is closed, send now', callback_data: `r:${key}` }]] } }, chat.id);
     },
     get linked() { return !!cfg.chatId; },
     answer, said, setFollow,
     modelOf: id => cfg.models[id] || null, effortOf: id => cfg.efforts[id] || null, modeOf: id => cfg.modes[id] || null,
-    fromHere(id, text) { works(id); own.push({ id, text: bare(text) }); if (own.length > 100) own.shift(); },
     async init() {
       if (demo) return;
       try {
@@ -724,7 +787,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
       } catch { return; }
       if (cfg.token) start();
       setTimeout(takeName, 8000).unref();      // when the chats are known
-      if (cfg.chatId && !cfg.keys) { await save({ keys: true }); push(`Agent Pool was updated. ${howTo()}`, { ...menu(), disable_notification: true }); }
+      if (cfg.chatId && !cfg.keys) { await save({ keys: true }).catch(() => {}); push(`Agent Pool was updated. ${howTo()}`, { ...menu(), disable_notification: true }); }
       if (cfg.chatId) call('setMyCommands', { commands: COMMANDS.map(([command, description]) => ({ command, description })) }).catch(() => {});
     },
     async connect(token) {
@@ -744,7 +807,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
       clearTimeout(nameTimer); await naming;
       if (cfg.ownName && cfg.name && cfg.name !== cfg.ownName) await call('setMyName', { name: cfg.ownName }).catch(() => {});
       abort?.abort(); abort = null; code = null; error = null; queue.length = 0; messages.clear(); live.clear(); prompts.closeAll();
-      cfg = { ...EMPTY };
+      cfg = { ...EMPTY }; held.clear(); sent.clear();
       await saving;
       await rm(FILE, { force: true });
     },
