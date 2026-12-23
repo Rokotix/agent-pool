@@ -6,7 +6,7 @@ Commands:
 
 - run: `npm start`, with fake accounts: `npm run demo`
 - check a file: `node --check <file>`
-- test: `node scripts/smoke.mjs`, and with `--packaged` after a build
+- test: `npm test`; that the app starts: `node scripts/smoke.mjs`, and with `--packaged` after a build
 - build for this Mac: `npx electron-builder --config electron-builder.config.cjs --mac dir --arm64 --publish never`
 - vet: not installed, so keep its limits by hand
 
