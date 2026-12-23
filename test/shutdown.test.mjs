@@ -65,6 +65,36 @@ for (const [way, stop] of Object.entries(WAYS)) {
   });
 }
 
+/** Posts to the API as the page does. */
+async function poster(app) {
+  await app.ready;
+  const token = (await (await fetch(app.url)).text()).match(/const TOKEN = '([^']+)'/)[1];
+  return async path => {
+    const answer = await fetch(app.url + path, { method: 'POST', headers: { 'x-ui-token': token }, body: '{}' });
+    return { status: answer.status, ...(await answer.json()) };
+  };
+}
+
+// Cloudflare may still have the tunnel then, and only what is kept here can remove it.
+for (const moment of ['pause', 'cleanup', 'delete']) {
+  test(`quitting while a tunnel is removed keeps it here, to be removed again (${moment})`, async () => {
+    const app = await startApp(), remote = join(app.dir, 'data', 'remote');
+    const calls = () => readFileSync(join(remote, 'calls.jsonl'), 'utf8');
+    writeFileSync(join(remote, 'behave.json'), JSON.stringify({ [moment === 'delete' ? 'delete' : 'cleanup']: 'hang' }));
+    const post = await poster(app), before = readFileSync(join(remote, 'remote.json'), 'utf8');
+    await until('the tunnel', () => existsSync(join(remote, 'gateway')));
+    assert.deepEqual(await post('/api/remote/remove'), { status: 202, ok: true });
+    // The pause lasts 1.5 s: it has to end between the quit and the exit 0.3 s later.
+    if (moment === 'pause') await new Promise(done => { setTimeout(done, 1350); });
+    else await until(moment, () => calls().includes(`"${moment}"`));
+    app.child.send({ type: 'shutdown' });
+    assert.deepEqual(await app.ended, { code: 0, signal: null }, app.said());
+    assert.equal(readFileSync(join(remote, 'remote.json'), 'utf8'), before);
+    assert(existsSync(join(remote, 'tunnel.json')), 'its credentials are kept');
+    if (moment !== 'delete') assert(!calls().includes('"delete"'), 'nothing was started after the quit');
+  });
+}
+
 // Takes its time to end, and says when it was asked and when it is done.
 const SLOW = `
 import { appendFileSync } from 'node:fs';
@@ -86,12 +116,7 @@ function slowEngine(dir) {
 
 test('a proxy that needs a while is asked once, ends by itself, and is not started again meanwhile', async () => {
   const app = await startApp({ engine: slowEngine });
-  await app.ready;
-  const token = (await (await fetch(app.url)).text()).match(/const TOKEN = '([^']+)'/)[1];
-  const post = async path => {
-    const answer = await fetch(app.url + path, { method: 'POST', headers: { 'x-ui-token': token }, body: '{}' });
-    return { status: answer.status, ...(await answer.json()) };
-  };
+  const post = await poster(app);
   assert.deepEqual(await post('/api/proxy/start'), { status: 200, ok: true });
   await until('the proxy', () => app.events().includes('proxy '));
   assert.deepEqual(await post('/api/proxy/stop'), { status: 200, ok: true });
