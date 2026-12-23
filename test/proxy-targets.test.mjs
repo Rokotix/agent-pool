@@ -1,11 +1,9 @@
 // Whatever the target of a request looks like, the proxy sends the credential of an account to the configured host only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
-import { connect as connectHttp2 } from 'node:http2';
-import { connect as connectTls } from 'node:tls';
 import { ACCOUNT_KEY, CODEX_UPSTREAM, engineWorld, UPSTREAM } from './support/engine-world.mjs';
 import { ask, DEVICE_KEY, raw, upgradeText } from './support/remote-world.mjs';
+import { tunnel } from './support/tunnel.mjs';
 
 const NOT_PATHS = ['other://x/v1/messages', 'other://x/backend-api/codex/responses', 'other://x/api/oauth/profile', '*'];
 // Refused before the proxy sees them on HTTP/1, but not on HTTP/2.
@@ -53,24 +51,6 @@ for (const place of ['port', 'gateway']) {
     }
     assert(w.got.length > ODD_PATHS.length, 'they were tried');
     onlyConfigured(w);
-  });
-}
-
-/** An HTTP/2 connection to the proxy in the place of the upstream, as a program with HTTPS_PROXY has it. */
-async function tunnel(t, port) {
-  const auth = `Basic ${Buffer.from(`${DEVICE_KEY}:`).toString('base64')}`;
-  const req = request({ host: '127.0.0.1', port, method: 'CONNECT', path: `${UPSTREAM}:443`, headers: { 'proxy-authorization': auth } });
-  const [answer, socket] = await new Promise((done, failed) => req.on('connect', (...got) => done(got)).on('error', failed).end());
-  assert.equal(answer.statusCode, 200);
-  // The certificate is one the proxy made for itself a moment ago.
-  const secure = connectTls({ socket, servername: UPSTREAM, ALPNProtocols: ['h2'], rejectUnauthorized: false });
-  const session = connectHttp2(`https://${UPSTREAM}`, { createConnection: () => secure });
-  t.after(() => session.destroy());
-  return path => new Promise((done, failed) => {
-    let status;
-    const stream = session.request({ ':path': path, ':method': 'POST', ':scheme': 'other', 'content-type': 'application/json' });
-    stream.on('response', headers => { status = headers[':status']; });
-    stream.on('error', failed).on('end', () => done(status)).resume().end(BODY.body);
   });
 }
 
