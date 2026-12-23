@@ -3,6 +3,7 @@
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stopAll, throwawayFolder, track } from './support/cleanup.mjs';
@@ -24,16 +25,15 @@ const refuse = () => Promise.reject(Object.assign(new Error('refused'), { status
 let lock, old;
 
 after(stopAll);
-beforeEach(async () => {
-  for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true });
-  old = tokens(`old-${Math.random()}`, -1);
+/** The disk holds `sign`, and `lock` is the lock of its renewal. */
+function begin(sign) {
+  old = sign;
   save(old);
-  const learnName = async () => {
-    lock = join(dir, lockFiles()[0]);
-    throw new Error('only to learn the name');
-  };
-  await assert.rejects(renewOnce(account(old), learnName, false));
-  assert(lock && !existsSync(lock), 'released after a failure');
+  lock = `${config}.${createHash('sha256').update(old.refreshToken).digest('hex').slice(0, 24)}.refresh`;
+}
+beforeEach(() => {
+  for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true });
+  begin(tokens(`old-${Math.random()}`, -1));
 });
 
 const leave = owner => writeFileSync(lock, owner === null ? '' : `${JSON.stringify(owner)}\nfilling`);
@@ -73,7 +73,7 @@ for (const [what, owner] of [['whose process id somebody else has now', { pid: p
 
 test('the clock says nothing about a lock: one dated tomorrow, and one dated a year ago, wait the same', async () => {
   for (const days of [1, -365]) {
-    save(old = tokens(`clock-${days}`, -1));
+    begin(tokens(`clock-${days}`, -1));
     leave({ pid: process.ppid, id: 'x' });
     const date = new Date(Date.now() + days * 24 * HOUR);
     utimesSync(lock, date, date);
@@ -97,7 +97,7 @@ test('a holder that shows signs of life keeps its lock, and what it saves is tak
 });
 
 test('while somebody else renews, a token that still works is kept without a wait, and a dead lock ends all the same', async () => {
-  save(old = tokens('works', 0.05));
+  begin(tokens('works', 0.05));
   leave({ pid: process.ppid, id: 'x' });
   let calls = 0;
   const renew = async () => {
@@ -137,6 +137,24 @@ test('refused, but the disk holds another sign-in: that one is taken, whatever i
   assert.equal((await renewOnce(account(old), refuse, true)).refreshToken, other.refreshToken);
   save(old);
   await assert.rejects(renewOnce(account(old), refuse, true), { status: 400 });
+});
+
+test('another sign-in on disk is taken instead of a renewal, though its token ends earlier', async () => {
+  const other = tokens('other', 1);
+  save(other);
+  const held = account({ ...old, expiresAt: Date.now() + 2 * HOUR });
+  const got = await renewOnce(held, () => assert.fail('renewed a sign-in that was replaced'), true);
+  assert.equal(got.refreshToken, other.refreshToken);
+});
+
+test('the lock of a killed process is removed when any other account renews, and one of a live process is not', async () => {
+  const child = track(spawn(process.execPath, ['-e', '']));
+  await new Promise(resolve => child.on('exit', resolve));
+  const [dead, live] = ['d', 'e'].map(c => `${config}.${c.repeat(24)}.refresh`);
+  writeFileSync(dead, `${JSON.stringify({ pid: child.pid, id: 'x' })}\n`);
+  writeFileSync(live, `${JSON.stringify({ pid: process.ppid, id: 'y' })}\n`);
+  await renewOnce(account(old), async () => tokens('new'), true);
+  assert.deepEqual([existsSync(dead), existsSync(live)], [false, true]);
 });
 
 test('an account that was removed meanwhile is not written back', async () => {

@@ -46,23 +46,21 @@ test('a slow renewal elsewhere: a token that still works is used at once, an exp
   }
 });
 
-test('the holder is killed during its renewal: the other one renews without a wait', async t => {
+test('the holder is killed before its renewal has left: the other one renews without a wait', async t => {
   const world = await signInWorld(t, { left: -60_000 });
   const one = await world.proxy(), two = await world.proxy();
-  let go;
-  world.service.before = () => new Promise(resolve => { go = resolve; });
+  world.cutLine();
   one.ask().catch(() => {});
-  await world.until('a renewal under way', () => go);
-  world.service.before = async () => {};
+  await world.until('the lock', () => locks(world).length);
+  await world.sleep(200);
   const gone = once(one.child, 'exit');
   one.child.kill('SIGKILL');
   await gone;
-  await world.sleep(200);
-  go();
+  world.mendLine();
   const answer = await two.ask();
-  assert.deepEqual([answer.status, answer.by], [200, 'renewed-2']);
+  assert.deepEqual([answer.status, answer.by], [200, 'renewed-1']);
   assert(answer.ms < 5000, `took ${answer.ms} ms`);
-  healthy(world, 2);
+  healthy(world);
 });
 
 test('a command that renews beside the proxy', async t => {
@@ -148,5 +146,18 @@ test('the page says why a sign-in that was refused needs a new one', async t => 
   await app.startProxy();
   world.service.ended = true;
   await ask(world.config.read().proxy.port);
-  assert.match((await app.api('/api/overview')).accounts[0].live.error, /upstream rejected its refresh token/);
+  assert.match((await app.api('/api/overview')).accounts[0].live.error, /^its sign-in was refused \(400\), so it needs a new one$/);
+});
+
+test('what stands in the way of a renewal is not quoted, neither on the page nor to the client', async t => {
+  const world = await signInWorld(t, { left: -60_000 });
+  const env = { ...world.env, NODE_OPTIONS: `--import ${world.preload}` };
+  const app = await startApp({ data: world.dir, config: world.config.read(), env });
+  await app.startProxy();
+  world.service.blocked.add('refresh-0');
+  const refused = await ask(world.config.read().proxy.port);
+  const shown = (await app.api('/api/overview')).accounts[0].live.error;
+  assert.equal(shown, 'Its sign-in has expired and could not be renewed: the sign-in service refused it (403).');
+  assert.match(refused.answer.error.message, /the sign-in service refused it \(403\)/);
+  assert(!/203\.0|someone|html/.test(JSON.stringify(refused.answer)), 'nothing of the page in the answer');
 });

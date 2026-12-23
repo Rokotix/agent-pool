@@ -1,5 +1,5 @@
 // One made-up account, engines that share its config, and a stand-in for Anthropic that treats refresh tokens the
-// strict way: each works once, and one that comes a second time ends the whole sign-in.
+// strict way: each is used up when it arrives, and one that comes a second time ends the whole sign-in.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,6 +15,9 @@ const ENTRY = resolve(SUPPORT, '..', '..', 'engine', 'src', 'index.js');
 const HOUR = 3_600_000;
 export const KEY = 'tc-made-up-pool-key';
 
+/** What stands between the engine and the service may answer: the token never arrived. */
+export const BLOCKED = '<html><body>Your address 203.0.113.9, someone@example.com, is blocked</body></html>';
+
 async function bodyOf(req) {
   let text = '';
   for await (const part of req) text += part;
@@ -24,19 +27,20 @@ async function bodyOf(req) {
 async function answerRenewal(service, req, res) {
   const { refresh_token: token } = JSON.parse(await bodyOf(req));
   service.renewals.push(token);
-  await service.before();
-  if (res.destroyed) return;                       // who asked is gone, so nothing was used up
-  if (service.ended || !service.live.delete(token)) {
-    service.ended = true;
-    res.writeHead(400).end('{"error":"invalid_grant","error_description":"Refresh token not found or invalid"}');
-    return;
+  if (service.blocked.has(token)) {
+    await service.before(token);
+    return res.writeHead(403, { 'content-type': 'text/html' }).end(BLOCKED);
   }
-  res.end(JSON.stringify(service.issue(`renewed-${service.renewals.length}`)));
+  const good = !service.ended && service.live.delete(token);      // used up on arrival, also when nobody waits for the answer
+  if (!good) service.ended = true;
+  await service.before(token);
+  if (good) return res.end(JSON.stringify(service.issue(`renewed-${++service.issued}`)));
+  res.writeHead(400).end('{"error":"invalid_grant","error_description":"Refresh token not found or invalid"}');
 }
 
 async function signInService() {
   const service = {
-    live: new Set(), renewals: [], ended: false, before: async () => {},
+    live: new Set(), blocked: new Set(), renewals: [], issued: 0, ended: false, before: async () => {},
     issue(name) {
       service.live.add(`refresh-${name}`);
       return { access_token: `access-${name}`, refresh_token: `refresh-${name}`, expires_in: 8 * 3600 };
@@ -72,9 +76,9 @@ function configFile(dir, url) {
 }
 
 /** What a request to the proxy at `port` gets: its status, the sign-in it was served by, and how long it took. */
-export async function ask(port) {
+export async function ask(port, account) {
   const start = Date.now();
-  const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+  const response = await fetch(`http://127.0.0.1:${port}${account ? `/tc-acct/${account}` : ''}/v1/messages`, {
     method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json' },
     body: '{"model":"claude-sonnet-5-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}',
   });
@@ -91,10 +95,11 @@ export async function signInWorld(t, { left = 60_000 } = {}) {
   });
   service.live.add('refresh-0');
   config.change({ expiresAt: Date.now() + left });
-  const noRoom = join(dir, 'no-room');
+  const noRoom = join(dir, 'no-room'), noLine = join(dir, 'no-line'), afterSave = join(dir, 'after-save');
   const env = {
     ...isolatedEnv(dir), TEAMCLAUDE_CONFIG: config.file, TEAMCLAUDE_DISABLE_AUTOUPDATE: '1', NO_COLOR: '1',
-    SIGN_IN_URL: service.url, NO_ROOM: noRoom, REFUSED_LOG: join(dir, 'refused'),
+    SIGN_IN_URL: service.url, NO_ROOM: noRoom, NO_LINE: noLine, AFTER_SAVE: afterSave,
+    REFUSED_LOG: join(dir, 'refused'),
   };
   const run = (args, more) => {
     const child = track(spawn(process.execPath, ['--import', PRELOAD, ENTRY, ...args],
@@ -109,11 +114,23 @@ export async function signInWorld(t, { left = 60_000 } = {}) {
     const child = run(['server', '--headless'], more);
     await until('the proxy', () => child.said.includes('Run Claude through proxy'), 30_000, () => child.said);
     const reload = () => fetch(`http://127.0.0.1:${port}/teamclaude/reload`, { method: 'POST', headers: { 'x-api-key': KEY } });
-    return { child, ask: () => ask(port), reload };
+    return { child, ask: account => ask(port, account), reload };
   };
   return {
     dir, env, preload: PRELOAD, service, config, run, proxy, sleep, until,
     fillDisk: () => writeFileSync(noRoom, ''), makeRoom: () => rmSync(noRoom),
+    cutLine: () => writeFileSync(noLine, ''), mendLine: () => rmSync(noLine),
+    /** A sign-in of a person that reaches the disk at once after the engine has saved a renewed one. */
+    signInAfterSave: () => writeFileSync(afterSave, JSON.stringify(
+      { accessToken: 'access-again', refreshToken: service.issue('again').refresh_token, expiresAt: Date.now() + 9 * HOUR })),
+    addAccounts: ids => {
+      const whole = config.read(), [first] = whole.accounts;
+      for (const id of ids) {
+        service.live.add(`refresh-${id}`);
+        whole.accounts.push({ ...first, id, name: id.toUpperCase(), accessToken: `access-${id}`, refreshToken: `refresh-${id}` });
+      }
+      config.write(whole);
+    },
     signInAgain: () => {
       service.issue('again');
       config.change({ accessToken: 'access-again', refreshToken: 'refresh-again', expiresAt: Date.now() + 9 * HOUR });

@@ -91,12 +91,14 @@ In the app, `src/server/proxy-control.mjs` is the client, and `proxy-process.mjs
 `CredentialSync.coordinateRefresh`, which the proxy and the engine's commands both pass; `pool-host.js` (one object) and five places in
 `index.js`: take a socket instead of a port, say when it listens and is ready, no refusals and no state written while handing over.
 
-**The lock** (step 2, `engine/src/refresh-lock.js`). A renewal takes `agent-pool.json.<hash of the account's id>.refresh`, which holds 64 KB
+**The lock** (step 2, `engine/src/refresh-lock.js`). A renewal takes `agent-pool.json.<hash of the refresh token>.refresh`, which holds 64 KB
 or more so that a full disk is noticed before the token is used. It reads the account from the config again: a token somebody else renewed,
-or a new sign-in, is taken over. The new token is saved before the lock goes, never over a sign-in that arrived meanwhile.
+or a new sign-in, is taken over, whatever its end date. The new token is saved before the lock goes, to every row with that sign-in, never
+over one that arrived meanwhile.
 A lock is broken at once when its process is gone, else after 30 s without a sign of life (the holder touches it every 2 s). That is counted
-in time spent looking, not by the clock. A renewal gets 45 s with all its tries (it was up to 91 s), and nobody waits longer than 60 s. A
-token that still works is used meanwhile. A lock that cannot be removed is passed over.
+in time spent looking, not by the clock. A renewal gets 45 s with all its tries (it was up to 91 s), and
+nobody waits longer than 60 s for the lock. Then comes the waiter's own renewal: when the token endpoint never answers, a request with an
+expired token waits about 90 s (measured: 92 s), at worst 105 s. A token that still works is used meanwhile. A lock that cannot be removed is passed over.
 When the config cannot be saved, nothing is renewed: the account works until its token expires, and again from the moment it can be saved.
 
 **Finding and proving.** The proxy listens on `data/proxy.sock` (Windows: a named pipe with a random name). Each side sends a random
@@ -142,6 +144,8 @@ proxy (on by default when there is an account). The chats retry.
 |---|---|
 | An account signed out by a double renewal | The lock, in place and released before two engines can ever run; cases 1 to 6 |
 | Hung proxy: accepts, answers nothing, ignores SIGTERM (seen) | No answer on the channel for 60 s: SIGKILL, only when id and start time match the record, then a new start |
+| Accepted: the holder is killed, or its answer comes after the 10 s of a quit, when its request has left | The old token is used up and the new one is lost: sign in again. No lock can prevent it |
+| Accepted: the holder is frozen for over 30 s (SIGSTOP, a debugger) after its request has left | Its lock is broken and the old token sent again, which can cost the sign-in. A computer that sleeps freezes both, and that time does not count |
 | Sleep taken for a hang | Checks count only when the app's own timer ran on time |
 | Reused process id, stale file | Proof over the channel; before a kill also the start time |
 | New version broken | The old one goes on, and the app says so. Both broken: the app shows the log and the way back to the older release |
@@ -154,8 +158,8 @@ proxy (on by default when there is an account). The chats retry.
 
 With `test/support/` and a fake token endpoint that refuses reused tokens. No real account.
 
-1. Two engines, token due, asked at once: one renewal, both answer. 2. The same 0.8 s apart. 3. The holder of the lock is killed.
-4. An engine command renews beside the proxy. 5. Stop during a renewal: the new token is on disk. 6. Disk full: no renewal, no crash.
+1. Two engines, token due, asked at once: one renewal, both answer. 2. The same 0.8 s apart. 3. The holder of the lock is killed before its request has left.
+4. An engine command renews beside the proxy. 5. Stop during a renewal, also with two signals: the new token is on disk, and no other renewal starts. 6. Disk full: no renewal, no crash.
 7. App quits, crashes, and its folder is replaced, each during an answer: it arrives whole.
 8. App starts again: same process id, status, log, Stop works.
 9. Hand-over under 30 clients: none fail, an open answer arrives whole, the old process is gone afterwards.

@@ -9,11 +9,14 @@
 // - It is broken at once when its process is gone. Otherwise when it has shown no sign of life for STALE_MS: the
 //   holder touches the file every BEAT_MS. That is counted in time this process spent looking, never by comparing
 //   clocks, so neither a moved clock nor a sleep breaks a live lock, and a reused process id cannot keep a dead one.
+// - It is named after the refresh token, as that is what may be sent only once: two rows with one sign-in share a lock,
+//   and the new tokens are written to both. One left by a killed process is removed at the next renewal of any account.
 // - It holds room on the disk. No room, or a folder that cannot be written, means a new token could not be saved:
 //   then the old one is not used up. The account works on until its token expires, and again as soon as there is room.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, unlinkSync } from 'node:fs';
-import { lstat, open, readFile, realpath, stat, truncate, utimes } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, realpath, stat, truncate, utimes } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { envVar } from './brand.js';
 import { atomicConfigUpdate, getConfigPath, loadConfig } from './config.js';
 import { isRefreshRejection, isTokenExpired, normalizeExpiresAt } from './oauth.js';
@@ -133,24 +136,39 @@ const tokensOf = (/** @type {Record<string, any>} */ row) => setRefreshTokenExpi
 const usable = (/** @type {any} */ row) => !!(row?.accessToken && row.refreshToken && !row.longLived && !spent.has(digest(row.refreshToken)));
 
 function renewedElsewhere(/** @type {any} */ row, /** @type {Record<string, any>} */ account) {
-  if (!usable(row) || (row.accessToken === account.credential && row.refreshToken === account.refreshToken)) return false;
+  if (!usable(row)) return false;
+  // Whoever replaced the refresh token on the disk had the last word, whatever end the new access token has.
+  if (row.refreshToken !== account.refreshToken) return true;
+  if (row.accessToken === account.credential) return false;
   return (normalizeExpiresAt(row.expiresAt) ?? 0) > (normalizeExpiresAt(account.expiresAt) ?? 0);
 }
 
-/** Writes the new tokens. A sign-in that reached the disk during the renewal stays, and is what this resolves to. */
+/**
+ * Whether `row` may get tokens that replace the refresh token `replaced`: it still holds that one, or one that is used
+ * up. Else it holds them already, or a newer sign-in.
+ * @param {any} row @param {string|null|undefined} replaced
+ */
+export const replaceable = (row, replaced) => (row.refreshToken || null) === (replaced || null) || spent.has(digest(row.refreshToken || ''));
+
+function put(/** @type {any} */ row, /** @type {Tokens} */ tokens) {
+  Object.assign(row, { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAt: tokens.expiresAt });
+  setRefreshTokenExpiry(row, tokens.refreshTokenExpiresAt);
+}
+
+/** Writes the new tokens, also to other rows with the same sign-in. A sign-in that reached the disk during the renewal stays, and is what this resolves to. */
 async function save(/** @type {Record<string, any>} */ account, /** @type {any} */ before, /** @type {Tokens} */ tokens) {
   /** @type {Tokens|null} */
   let result = tokens;
   try {
     await atomicConfigUpdate((/** @type {any} */ config) => {
       const row = rowIn(config, account);
+      for (const other of config.accounts) if (other !== row && other?.refreshToken === account.refreshToken) put(other, tokens);
       if (!row) return;
       if (before && (row.refreshToken !== before.refreshToken || row.accessToken !== before.accessToken)) {
         result = usable(row) ? tokensOf(row) : null;
         return;
       }
-      Object.assign(row, { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAt: tokens.expiresAt });
-      setRefreshTokenExpiry(row, tokens.refreshTokenExpiresAt);
+      put(row, tokens);
     });
   } catch (/** @type {any} */ err) {
     console.error(`[TeamClaude] The renewed token is in use but not saved yet (${reasonOf(err)})`);
@@ -200,7 +218,8 @@ function notSavable(/** @type {any} */ err, /** @type {boolean} */ needed) {
 export async function renewOnce(account, renew, force) {
   const needed = force || isTokenExpired(account.expiresAt);
   const config = await realpath(getConfigPath()).catch(() => getConfigPath());
-  const path = `${config}.${digest(account.id || account.refreshToken)}.refresh`;
+  const path = `${config}.${digest(account.refreshToken)}.refresh`;
+  await sweep(config, path);
   for (;;) {
     let id, before;
     try {
@@ -224,6 +243,15 @@ export async function renewOnce(account, renew, force) {
       clearInterval(beat);
       release(path, id);
     }
+  }
+}
+
+/** Removes the locks of processes that are gone: their sign-in may have changed, so nobody would look for them again. */
+async function sweep(/** @type {string} */ config, /** @type {string} */ own) {
+  const names = await readdir(dirname(config)).catch(() => []);
+  for (const name of names) {
+    const path = join(dirname(config), name);
+    if (name.startsWith(`${basename(config)}.`) && name.endsWith('.refresh') && path !== own) await lookAt(path);
   }
 }
 

@@ -4,18 +4,14 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { startApp } from './support/app-server.mjs';
 import { exited } from './support/cleanup.mjs';
-import { KEY, signInWorld } from './support/sign-in-world.mjs';
+import { ask, signInWorld } from './support/sign-in-world.mjs';
 
 const windows = process.platform === 'win32' && 'a signal ends a process at once there';
-const saved = (world, row) => !world.service.renewals.includes(row.refreshToken);
+const saved = world => world.config.read().accounts.every(world.service.alive);
 
-/** A request that makes the proxy renew the token of `account`. Its own answer is cut by the quit. */
-function askFor(url, account) {
-  fetch(`${url}/tc-acct/${account}/v1/messages`, {
-    method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json' },
-    body: '{"model":"claude-sonnet-5-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}',
-  }).catch(() => {});
-}
+/** A request that makes the proxy renew a token. Its own answer is cut by the quit. */
+const askFor = (port, account) => { ask(port, account).catch(() => {}); };
+const portOf = world => world.config.read().proxy.port;
 
 async function portFree(world, url) {
   const start = Date.now();
@@ -26,13 +22,12 @@ async function portFree(world, url) {
 /** `renewal`: gives the promise the token endpoint waits for before it answers. */
 async function quitDuring(t, renewal) {
   const world = await signInWorld(t), proxy = await world.proxy();
-  const url = `http://127.0.0.1:${world.config.read().proxy.port}`;
   world.service.before = () => renewal(world);
-  askFor(url, 'A');
+  askFor(portOf(world), 'A');
   await world.until('a renewal under way', () => world.service.renewals.length);
   const start = Date.now(), ended = once(proxy.child, 'exit');
   proxy.child.kill('SIGTERM');
-  const free = await portFree(world, url);
+  const free = await portFree(world, `http://127.0.0.1:${portOf(world)}`);
   assert(free < 1500, `the port was free after ${free} ms`);
   assert(!exited(proxy.child), 'it still waits for the renewal');
   assert.deepEqual(await ended, [0, null], proxy.child.said);
@@ -41,7 +36,7 @@ async function quitDuring(t, renewal) {
 
 test('the engine is stopped during a renewal: the new sign-in is on disk', { skip: windows }, async t => {
   const { world, ms } = await quitDuring(t, world => world.sleep(4000));
-  assert(saved(world, world.config.row()), 'the sign-in on disk is not used up');
+  assert(saved(world), 'the sign-in on disk is not used up');
   assert(ms < 7000, `ended after ${ms} ms`);
 });
 
@@ -59,34 +54,63 @@ async function appOf(world) {
 }
 
 test('the app quits during the renewals of three accounts: all are saved, and the app does not wait', { skip: windows }, async t => {
-  const world = await signInWorld(t), config = world.config.read();
-  for (const id of ['b', 'c']) {
-    world.service.live.add(`refresh-${id}`);
-    config.accounts.push({ ...config.accounts[0], id, name: id.toUpperCase(), accessToken: `access-${id}`, refreshToken: `refresh-${id}` });
-  }
-  world.config.write(config);
+  const world = await signInWorld(t);
+  world.addAccounts(['b', 'c']);
   const app = await appOf(world), asked = world.service.renewals;
   // They end one after the other, so the log lines of the first two meet an output that nobody reads any more.
   world.service.before = () => world.sleep(1000 + 1000 * asked.length);
   for (const [i, name] of ['A', 'B', 'C'].entries()) {
-    askFor(app.proxyUrl, name);
+    askFor(portOf(world), name);
     await world.until(`the renewal of ${name}`, () => asked.length === i + 1);
   }
   const start = Date.now();
   await app.close();
   assert(Date.now() - start < 2000, `the app took ${Date.now() - start} ms`);
   await portFree(world, app.proxyUrl);
-  await world.until('all sign-ins on disk', () => world.config.read().accounts.every(row => saved(world, row)), 8000);
+  await world.until('all sign-ins on disk', () => saved(world), 8000);
 });
 
 test('Stop pressed twice, then the app quits: the renewal is still saved', { skip: windows }, async t => {
   const world = await signInWorld(t);
   const app = await appOf(world);
   world.service.before = () => world.sleep(3000);
-  askFor(app.proxyUrl, 'A');
+  askFor(portOf(world), 'A');
   await world.until('a renewal under way', () => world.service.renewals.length);
   assert.equal((await app.api('/api/proxy/stop', {})).ok, true);
   assert.match((await app.api('/api/proxy/stop', {})).error, /already stopping/);
   await app.close();
-  await world.until('the sign-in on disk', () => saved(world, world.config.row()), 8000);
+  await world.until('the sign-in on disk', () => saved(world), 8000);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  test(`a second signal, ${signal}, does not cut a renewal short`, { skip: windows }, async t => {
+    const world = await signInWorld(t), proxy = await world.proxy();
+    world.service.before = () => world.sleep(1500);
+    askFor(portOf(world), 'A');
+    await world.until('a renewal under way', () => world.service.renewals.length);
+    const ended = once(proxy.child, 'exit');
+    proxy.child.kill('SIGINT');
+    await world.sleep(300);
+    proxy.child.kill(signal);
+    assert.deepEqual(await ended, [0, null], proxy.child.said);
+    assert(saved(world), 'the sign-in on disk is not used up');
+  });
+}
+
+test('no renewal starts once the engine is stopping: not for the next account after a failure', { skip: windows }, async t => {
+  const world = await signInWorld(t, { left: -60_000 });
+  world.addAccounts(['b', 'c']);
+  const proxy = await world.proxy(), asked = world.service.renewals;
+  world.service.blocked.add('refresh-0');
+  // C keeps the engine waiting when A fails and its request goes on to B, whose answer would come too late.
+  world.service.before = token => world.sleep({ 'refresh-0': 1000, 'refresh-c': 3000 }[token] ?? 60_000);
+  askFor(portOf(world));
+  askFor(portOf(world), 'C');
+  await world.until('two renewals under way', () => asked.length === 2);
+  const start = Date.now(), ended = once(proxy.child, 'exit');
+  proxy.child.kill('SIGTERM');
+  await ended;
+  assert.deepEqual([...asked].sort(), ['refresh-0', 'refresh-c']);
+  assert(saved(world), 'no sign-in is used up');
+  assert(Date.now() - start < 5000, 'it does not wait for more');
 });
