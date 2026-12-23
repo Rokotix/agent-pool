@@ -5,6 +5,9 @@
 const NEAR = 0.9, BACK = 0.8;
 const WINDOWS = [['h5', '5-hour'], ['d7', 'Weekly']];
 
+/** Past its reset a window is empty, whatever was last measured. */
+export const hasReset = (due, now = Date.now()) => !!due && due <= now;
+
 export function createQuotaAlerts() {
   let prev = null;   // "account|window" -> ok | near | out
   const resets = new Map();   // the same key -> when that window resets
@@ -20,8 +23,8 @@ export function createQuotaAlerts() {
         const key = `${a.name}|${k}`, v = a.quota?.[k], was = prev?.get(key);
         const due = a.quota?.[`${k}Reset`] ?? resets.get(key);
         if (due) resets.set(key, due);
-        // Past its reset a window is empty, whatever was last measured; not measured yet says nothing new.
-        let now = due && due <= Date.now() ? 'ok' : v == null ? was ?? 'ok' : v >= threshold ? 'out' : v >= NEAR ? 'near' : 'ok';
+        // Not measured yet says nothing new.
+        let now = hasReset(due) ? 'ok' : v == null ? was ?? 'ok' : v >= threshold ? 'out' : v >= NEAR ? 'near' : 'ok';
         // Hovering around 90% is one event, not several.
         if (now === 'ok' && was === 'near' && v != null && v >= BACK) now = 'near';
         next.set(key, now);

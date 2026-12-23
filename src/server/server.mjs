@@ -538,7 +538,7 @@ const demoChats = () => [
   { id: 'demo-c', agent: 'Codex', where: 'IDE', project: 'shop-api', title: '', active: false, lastSeen: Date.now() - 1500_000 },
 ];
 const telegram = createTelegram({
-  dataDir: DATA_DIR, demo: DEMO,
+  dataDir: DATA_DIR, demo: DEMO, overview,
   getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
   conversation: async id => tap.conversation(id) ?? chats.conversation(id),
   getChat: id => (DEMO ? demoChats() : tap.list()).find(c => c.id === id) ?? chats.get(id),
