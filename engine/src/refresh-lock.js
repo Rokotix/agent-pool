@@ -180,11 +180,11 @@ const reasonOf = (/** @type {any} */ err) => err.code || err.name;
 
 /** Not renewed, because the new token could not be saved: null while the token works, else a passing error. */
 function notSavable(/** @type {any} */ err, /** @type {boolean} */ needed) {
-  const why = `the config cannot be read and saved (${reasonOf(err)}), and a new token would be lost`;
-  if (needed) throw Object.assign(new Error(`not renewed: ${why}`), { code: 'RENEWAL_NOT_SAVABLE' });
+  const why = `agent-pool.json cannot be read and saved (${reasonOf(err)}). Check for free disk space and write access to its folder`;
+  if (needed) throw Object.assign(new Error(why), { code: 'RENEWAL_NOT_SAVABLE' });
   if (performance.now() - warnedAt > WARN_EVERY_MS) {
     warnedAt = performance.now();
-    console.error(`[TeamClaude] Tokens are not renewed: ${why}. Accounts stop when theirs expires`);
+    console.error(`[TeamClaude] Tokens are not renewed, and accounts stop when theirs expires: ${why}`);
   }
   return null;
 }
@@ -212,7 +212,7 @@ export async function renewOnce(account, renew, force) {
     }
     if (id === 'held') {
       if (!needed) return null;
-      throw Object.assign(new Error('not renewed: another process on this computer is still renewing it'), { code: 'RENEWAL_BUSY' });
+      throw Object.assign(new Error('another process on this computer is still renewing it'), { code: 'RENEWAL_BUSY' });
     }
     const beat = setInterval(() => { utimes(path, new Date(), new Date()).catch(() => {}); }, BEAT_MS);
     try {

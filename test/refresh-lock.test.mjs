@@ -151,7 +151,8 @@ test('an account that was removed meanwhile is not written back', async () => {
 test('a config that cannot be read: not renewed, and the reason quotes nothing of it', async () => {
   writeFileSync(config, '{"accounts":[{"refreshToken":"secret-secret" oops');
   const renew = () => assert.fail('renewed');
-  await assert.rejects(renewOnce(account(old), renew, true), err => /not renewed/.test(err.message) && !/secret/.test(err.message));
+  const plain = err => /cannot be read and saved/.test(err.message) && !/secret/.test(err.message);
+  await assert.rejects(renewOnce(account(old), renew, true), plain);
 });
 
 test('the lock is for this user only, names no token, and sets room aside', async () => {

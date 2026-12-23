@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmodSync, readdirSync } from 'node:fs';
-import { signInWorld } from './support/sign-in-world.mjs';
+import { startApp } from './support/app-server.mjs';
+import { ask, signInWorld } from './support/sign-in-world.mjs';
 
 const locks = world => readdirSync(world.dir).filter(name => name.endsWith('.refresh'));
 const unlimited = process.platform === 'win32' || process.getuid() === 0;
@@ -123,3 +124,29 @@ for (const reload of [true, false]) {
     healthy(world);
   });
 }
+
+test('the page says why an account stopped when its sign-in cannot be saved, and no longer once it can', async t => {
+  const world = await signInWorld(t, { left: -60_000 });
+  const env = { ...world.env, NODE_OPTIONS: `--import ${world.preload}` };
+  const app = await startApp({ data: world.dir, config: world.config.read(), env });
+  await app.startProxy();
+  const port = world.config.read().proxy.port, shown = async () => (await app.api('/api/overview')).accounts[0].live.error;
+  world.fillDisk();
+  const refused = await ask(port);
+  assert.equal(refused.status, 503);
+  assert.match(refused.answer.error.message, /cannot be read and saved \(ENOSPC\)/);
+  assert.match(await shown(), /^Its sign-in has expired and could not be renewed: .*\(ENOSPC\)\. Check for free disk space/);
+  world.makeRoom();
+  assert.equal((await ask(port)).status, 200);
+  assert.equal(await shown(), null);
+});
+
+test('the page says why a sign-in that was refused needs a new one', async t => {
+  const world = await signInWorld(t, { left: -60_000 });
+  const env = { ...world.env, NODE_OPTIONS: `--import ${world.preload}` };
+  const app = await startApp({ data: world.dir, config: world.config.read(), env });
+  await app.startProxy();
+  world.service.ended = true;
+  await ask(world.config.read().proxy.port);
+  assert.match((await app.api('/api/overview')).accounts[0].live.error, /upstream rejected its refresh token/);
+});

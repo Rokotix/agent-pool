@@ -8796,6 +8796,8 @@ export class AccountManager {
         status: a.status,
         // What put it in 'error' and what brings it back; null in every other state.
         errorReason: a.status === 'error' && a.errorReason ? { ...a.errorReason } : null,
+        // Agent Pool: why it serves nothing although its status is not 'error': its token expired and was not renewed.
+        notRenewed: a.type === 'oauth' && isTokenExpired(a.expiresAt) ? a._lastRefreshFailure?.reason ?? null : null,
         // The last refresh that worked, in this process (null until one has):
         // beside a refresh_rejected error it tells a token that died after
         // days idle from one rotated away by another client (#629).

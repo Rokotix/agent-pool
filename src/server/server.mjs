@@ -465,7 +465,7 @@ async function withLive(list, cfg, status) {
         active: inUse.has(a.name),
         status: row.status ?? null,
         unavailable: row.unavailable ?? null,
-        error: row.errorReason?.message ?? row.errorReason?.reason ?? null,
+        error: row.errorReason?.detail ?? (row.notRenewed ? `Its sign-in has expired and could not be renewed: ${row.notRenewed}.` : null),
         sessions: row.sessions ?? 0,
         requests: u.totalRequests ?? 0,
         tokens: (u.totalInputTokens || 0) + (u.totalOutputTokens || 0) + (u.totalCacheReadTokens || 0) + (u.totalCacheCreationTokens || 0),

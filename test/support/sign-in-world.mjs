@@ -72,7 +72,7 @@ function configFile(dir, url) {
 }
 
 /** What a request to the proxy at `port` gets: its status, the sign-in it was served by, and how long it took. */
-async function ask(port) {
+export async function ask(port) {
   const start = Date.now();
   const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
     method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json' },
