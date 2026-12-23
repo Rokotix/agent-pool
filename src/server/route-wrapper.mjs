@@ -69,7 +69,8 @@ function dial(first) {
   const s = connect(sock);
   let buf = '';
   s.setEncoding('utf8');
-  s.on('connect', () => { link = s; tell({ hello: 1, session, pid: process.pid, starting: !child, models, model }); });
+  // `turns`: this says when a turn begins and ends. A tab may run an older copy that does not.
+  s.on('connect', () => { link = s; tell({ hello: 1, turns: 1, session, pid: process.pid, starting: !child, models, model }); });
   s.on('data', d => { buf += d; const ls = buf.split('\n'); buf = ls.pop(); for (const l of ls) { try { command(JSON.parse(l)); } catch { /* not for us */ } } });
   s.on('error', () => {});
   s.on('close', () => { if (link === s) link = null; if (first) go?.(); setTimeout(dial, 3000).unref(); });

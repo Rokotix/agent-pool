@@ -58,7 +58,7 @@ test('a message that waits for the editor to finish a line is refused when it cl
 
 test('a message that still waits is taken back, one that was handed over is not', { skip }, async () => {
   const c = await wrapped();
-  assert.deepEqual(await c.routes.send(SESSION, { text: 'before' }), { busy: false });
+  assert.deepEqual(await c.routes.send(SESSION, { text: 'before' }), { busy: false, turns: true });
   c.child.stdin.write('{"type":"half');
   await sleep(200);
   const sent = assert.rejects(c.routes.send(SESSION, { text: 'taken back' }), /not wanted/);

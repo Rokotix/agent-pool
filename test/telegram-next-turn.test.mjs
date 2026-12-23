@@ -1,7 +1,7 @@
 // A message sent while the agent is at work gets a turn of its own, which may begin the moment the one before is over.
 // Until that turn has ended its answer and questions go to Telegram, also when the chat is muted or that is turned off.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, fromApp, SESSION, sleep, stopAll, until } from './support/telegram-rig.mjs';
@@ -31,6 +31,28 @@ for (const [kind, text] of [['words', 'plain LONG'], ['a command', '/review LONG
     assert.equal(tg.all(/You, on the computer/).length, 0);
     await sleep(3000);
     assert.equal(await Promise.race([ask('one more'), sleep(1500)]), '', 'then the wait is over');
+  });
+}
+
+// A tab keeps the program it was opened with. `hides` is what an older one did not say.
+for (const [age, hides] of [['neither the beginning nor the end', ['begun', 'ended', 'turns']], ['only the end', ['begun', 'turns']]]) {
+  test(`a tab whose program reports ${age} of turns: a command does not hold the wait`, { skip }, async () => {
+    const { tg, at, talk, editor, mute, ask } = await setUp(), file = at('data/route-wrapper.mjs');
+    const own = readFileSync(file, 'utf8'), start = 'const tell = o => {';
+    assert.ok(own.includes(start));
+    writeFileSync(file, own.replace(start, `${start} for (const k of ${JSON.stringify(hides)}) delete o[k];`));
+    await editor();
+    await mute();
+    tg.say('SLOW one');
+    await tg.wait(/Working on it/);
+    tg.say('/review SLOW');
+    await tg.wait(/Sent\. The agent is at work/);
+    await sleep(5000);         // both turns are over
+    talk.user('typed later', 'claude-vscode');
+    talk.answer('for the computer', 'claude-vscode');
+    await sleep(4000);
+    assert.equal(tg.all(/for the computer/).length, 0);
+    assert.equal(await Promise.race([ask('a question'), sleep(1500)]), '');
   });
 }
 

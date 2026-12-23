@@ -84,10 +84,10 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     const going = entering.begin(chat.id, way.n);
     way.arrived();
     const undo = telegram.sending(chat.id, msg);
-    let busy;
+    let busy, turns;
     try {
-      ({ busy } = await routes.send(chat.id, msg));
-      if (busy) telegram.queued(chat.id);
+      ({ busy, turns } = await routes.send(chat.id, msg));
+      if (busy && turns) telegram.queued(chat.id);       // otherwise nothing would say when its turn comes
       going.end(0);
       if (quitting) unsent.quit(chat, -going.n);
     } catch (e) {

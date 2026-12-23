@@ -56,7 +56,7 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
       for (const x of ls) {
         let m; try { m = JSON.parse(x) || {}; } catch { continue; }
         if (m.hello) {
-          l.session = m.session || null; links.add(l); keep(l, m);
+          l.session = m.session || null; l.turns = !!m.turns; links.add(l); keep(l, m);
           if (m.starting) Promise.resolve(l.session && before(l.session)).catch(() => {}).then(() => l.write({ go: 1 }));
         } else if (m.models) keep(l, m);
         else if (m.begun) l.turn++;
@@ -86,7 +86,7 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
       server = s;
     },
     has: id => !!find(id),
-    /** Puts a message into the open chat. Resolves with { busy }: whether the agent was at work. */
+    /** Puts a message into the open chat. Resolves with { busy, turns }: whether the agent was at work, and its turns are reported. */
     send(id, { text, images = [] }) {
       const l = find(id), k = nextKey();
       const content = [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), ...(text ? [{ type: 'text', text }] : [])];
@@ -107,7 +107,7 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
           if (!m || m.error) return fail(m);
           clearTimeout(t);
           sends.delete(k);
-          ok({ busy: !!m.busy });
+          ok({ busy: !!m.busy, turns: l.turns });
         });
         sends.set(k, l);
         l.write({ send: k, content });
