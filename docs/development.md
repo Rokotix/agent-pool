@@ -81,7 +81,9 @@ Windows Developer Mode on (Settings, System, For developers), which sets
 `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock\AllowDevelopmentWithoutDevLicense` to 1, and those
 eleven files stop failing for this reason. Switching it needs an elevated process. Developer Mode does nothing for
 the `cloudflared` cause above, which has to be fixed in the fixture. Other files fail for their own reasons, as
-early as `test/api-bad-address.test.mjs`.
+early as `test/api-bad-address.test.mjs`. A whole run there does not even end: after the last file the runner
+hangs instead of printing its totals, and has to be stopped by hand, so the figures above were counted from what
+it had printed by then.
 
 What does run on Windows is `node scripts/try-windows-editor.mjs`: it drives the launcher, a stand-in extension,
 a stand-in Claude Code and a stand-in Telegram through the whole way in a throwaway folder. It needs
