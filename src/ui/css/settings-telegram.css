@@ -1,0 +1,34 @@
+/* Settings, Telegram. */
+
+.tgsteps {
+  margin: 0 0 14px;
+  padding-left: 20px;
+  color: var(--muted);
+}
+.tgsteps li { margin-bottom: 6px; }
+.tgsteps b { color: var(--ink); font-weight: 500; }
+.tgrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tgrow input { flex: 1; }
+.tgchat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.tgchat > div { flex: 1; min-width: 0; }
+.tgchat b {
+  display: block;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tgchat small { color: var(--muted); font-size: var(--text-small); }
+.tgchat .switch { flex: none; }
+[data-panel=telegram] button { height: 28px; padding: 0 12px; }
+[data-panel=telegram] .shead { margin-top: 20px; }

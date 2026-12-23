@@ -1,0 +1,56 @@
+/* Settings, Connect: setting up remote access, step by step. */
+
+.rm-sect { margin-top: 18px; }
+#rmSetup { margin-top: 0; }
+.rm-sect > h4 { margin: 0 0 6px; }
+.rm-step {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rm-step:last-child { border-bottom: 0; }
+#rmStep1, #rmStep2 { align-items: center; }
+.rm-step[hidden], .rm-step small:empty { display: none; }
+.rm-step b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.rm-step small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin-top: 2px;
+  line-height: 1.5;
+}
+.rm-step .acts { display: flex; gap: 6px; }
+.rm-n {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font: 400 var(--text-small) var(--mono);
+  color: var(--muted);
+  background: var(--bg);
+}
+.rm-n.done { color: var(--on-accent); background: var(--ok); }
+.rm-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: center;
+}
+.rm-row input { flex: 1; min-width: 0; }
+.rm-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+  font-size: var(--text-field);
+}
+.rm-status code { font-family: var(--mono); }

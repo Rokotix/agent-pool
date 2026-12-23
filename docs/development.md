@@ -5,7 +5,7 @@ it, see the [README](../README.md).
 
 ## Run from source
 
-Requires Node 20 or newer.
+Requires Node 22.15 or newer.
 
 ```bash
 npm install          # once: fonts and desktop tooling
@@ -21,7 +21,7 @@ file is created.
 | Path | What it is |
 |---|---|
 | `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`), automatic account order (`auto-order.mjs`), keep awake (`awake.mjs`) |
-| `src/ui/` | The single-page UI (`index.html`) |
+| `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
@@ -29,6 +29,23 @@ file is created.
 | `assets/` | Logo |
 | `docs/` | This page and the README screenshot |
 | `data/` | Config, state and backups. Holds account tokens: git-ignored |
+
+## Tests
+
+```bash
+npm test                          # test/: the Telegram side, about a minute
+node scripts/smoke.mjs            # the app starts; --packaged after a build
+```
+
+The tests start the app from the source tree in throwaway folders, with a home of their own and free ports, so
+they can run next to a running Agent Pool. Telegram and the Messages API are fakes in `test/support/`.
+
+The `test/agent-*.test.mjs` files drive the real Claude Code program against the fake API. It is taken from
+`PATH`, or from `CL=/path/to/claude`. Those that open a terminal need `python3` as well. Without them, and on
+Windows, these tests are skipped and say why.
+
+GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
+on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
 
 ## Desktop app
 
@@ -133,7 +150,8 @@ survive. The previous proxy variables are saved in `data/ide-state.json` and a c
 ## Automatic order
 
 Accounts → **Auto order** sorts the accounts every minute so that quota about to expire unused goes first
-(scoring in `src/server/auto-order.mjs`). It works by writing each account's `priority`. The priorities
+(`src/server/auto-order.mjs`): a window that resets within 30 minutes with at least 3 % left up to the stop
+rule, the earliest reset first, then by how far the weekly quota is behind its pace. It works by writing each account's `priority`. The priorities
 from before are kept in `data/app-settings.json` and put back when it is turned off.
 
 ## Stop when out of quota
@@ -166,6 +184,9 @@ tool calls are put into words (`src/server/words.mjs`).
 - **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
   sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
+- **Quota on request** (`src/server/telegram-quota.mjs`): `/quota`, `/claude` and `/codex` word what the app's
+  own page shows (`overview()`), so nothing is asked of Anthropic or OpenAI. A long list is one message in pages,
+  and Refresh changes it in place.
 
 Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
 
@@ -195,6 +216,12 @@ Two options let Telegram act on this computer. They are off by default and can o
   lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
   asks, and ends it (SIGTERM) before going on, but never while the agent is at work. Waking the open session
   from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
+- **The pool itself** (`src/server/telegram-pool*.mjs`): `/pool`, `/accounts`, `/proxy` and `/settings` show what the
+  window shows, each in one message that is edited. Reading always works; a change needs the second option and goes
+  through `src/server/pool-actions.mjs`, as the window's endpoints do. Buttons (`pool:…`) carry the value to set and
+  a hash of the account's id. A tap has no time in it, so it is answered first: when Telegram refuses that as too
+  old, or cannot be reached, nothing is done. What is stored but not taken over by the running proxy is reported as
+  that. Adding and signing in, keys, remote access and what Telegram may do stay in the app.
 - **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
   message and does not change the pick; when the bot no longer knows that message (after a restart, or beyond the last
   1000) it asks which chat is meant. Messages older than five minutes are not run. Messages are handled one after the

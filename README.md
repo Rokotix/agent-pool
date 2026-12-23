@@ -65,7 +65,7 @@ The app's server listens on `127.0.0.1` only, and account tokens stay in the app
 
 ## Run from source
 
-Requires Node 20 or newer.
+Requires Node 22.15 or newer.
 
 ```bash
 npm install

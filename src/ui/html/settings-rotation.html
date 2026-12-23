@@ -1,0 +1,64 @@
+<div class="spanel" data-panel="rotation">
+  <div class="sfield" title="Usage at which rotation moves on to another account">
+    <div><b>Switch threshold</b></div>
+    <div class="ctl"><label class="igrp"><input id="thr" type="number" min="1" max="100" step="0.1"><span>%</span></label></div>
+  </div>
+  <div class="sfield" title="Spread new sessions across accounts of equal priority">
+    <div><b>Session distribution</b></div>
+    <div class="ctl">
+      <select id="dist">
+        <option value="off">Off</option>
+        <option value="on">Even</option>
+        <option value="adaptive">Adaptive</option>
+        <option value="load">By load</option>
+      </select>
+      <select id="distScoring" title="Adaptive scoring">
+        <option value="burndown">Scoring: burndown</option>
+        <option value="pressure">Scoring: pressure</option>
+      </select>
+    </div>
+  </div>
+  <div class="sfield" title="Send small periodic requests to keep the quota window open">
+    <div><b>Keep-warm</b><small style="color:var(--warn)">Spends quota</small></div>
+    <div class="ctl">
+      <select id="warmMode">
+        <option value="off">Off</option>
+        <option value="interval">Every N seconds</option>
+        <option value="reset">Daily reset at</option>
+        <option value="rolling">Rolling 5h from</option>
+      </select>
+      <label class="igrp" id="warmGrp"><input id="warm" type="number" min="60" placeholder="600"><span>sec</span></label>
+      <label class="igrp" id="warmTimeGrp"><input id="warmTime" placeholder="15:30"><span>HH:MM</span></label>
+      <input id="warmTz" placeholder="Timezone">
+    </div>
+  </div>
+  <div class="sfield" title="Read quota periodically (spends no quota)">
+    <div><b>Auto-refresh quota</b></div>
+    <div class="ctl row">
+      <label class="igrp unit"><input id="probe" type="number" min="30"><span>sec</span></label>
+      <label class="switch"><input type="checkbox" id="probeOn"><span></span></label>
+    </div>
+  </div>
+  <div class="sfield" title="Use accounts whose weekly quota resets soonest first">
+    <div><b>Prefer expiring quota</b></div>
+    <div class="ctl"><label class="switch"><input type="checkbox" id="expiry"><span></span></label></div>
+  </div>
+  <div class="sfield"
+    title="Stop answering requests instead of moving on to accounts you did not choose. Claude and Codex are checked separately. Serving resumes when the quota resets.">
+    <div><b>Stop when out of quota</b><small id="stopHint"></small></div>
+    <div class="ctl">
+      <select id="stopMode">
+        <option value="off">Off</option>
+        <option value="all">All chosen are out</option>
+        <option value="any">Any chosen is out</option>
+      </select>
+    </div>
+  </div>
+  <div id="stopList" hidden></div>
+  <div class="srules">
+    <div class="srules-head"><b>Rules</b><button id="rulesAdd">Add files</button></div>
+    <input type="file" id="rulesFiles" accept=".md,.markdown,.mdx,.txt,text/markdown,text/plain" multiple hidden>
+    <div id="rulesList"></div>
+    <p class="shint">Markdown files every agent in the pool follows. Contents are copied; add a file again after you edit it.</p>
+  </div>
+</div>

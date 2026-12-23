@@ -49,7 +49,7 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
     s.on('data', d => {
       buf += d; const ls = buf.split('\n'); buf = ls.pop();
       for (const x of ls) {
-        let m; try { m = JSON.parse(x); } catch { continue; }
+        let m; try { m = JSON.parse(x) || {}; } catch { continue; }
         if (m.hello) {
           l.session = m.session || null; links.add(l); keep(l, m);
           if (m.starting) Promise.resolve(l.session && before(l.session)).catch(() => {}).then(() => l.write({ go: 1 }));
