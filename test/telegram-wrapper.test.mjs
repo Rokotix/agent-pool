@@ -103,33 +103,81 @@ async function withClaude(script, check) {
   }
 }
 
-test('messages that wait can be dropped until the next run begins', { skip }, () => withClaude(
-  () => '#!/bin/sh\necho x >> runs\nsleep 0.3\n', async work => {
-    const { createDeliver } = await fromApp('deliver.mjs');
-    const looked = [], over = [], none = () => null;
-    const telegram = {
-      options: { control: true }, linked: true, notice: none, sending: () => none, runEnded: id => over.push(id),
-      modelOf: none, effortOf: none, modeOf: none,
-    };
-    const chats = {
-      source: () => ({ kind: 'claude', cwd: work, oneOff: true }),
-      scan: () => new Promise(done => { looked.push(done); }),
-    };
-    const deliver = createDeliver({ dataDir: folder(), chats, telegram, wrapTaken: () => [], proxyPort: async () => 1 });
-    const chat = { id: SESSION };
-    await deliver.sendToAgent(chat, { text: 'one' });
-    await deliver.sendToAgent(chat, { text: 'two' });
-    await until('the run is over', () => looked.length);
-    assert.equal(deliver.runner.busy(SESSION), false);
-    assert.equal(deliver.dropWaiting(SESSION), 1);
-    assert.equal(deliver.dropWaiting(SESSION), 0);
-    looked.shift()();
-    await until('the second look', () => looked.length);
-    looked.shift()();
-    await until('told that it is over', () => over.length);
-    await sleep(300);
-    assert.equal(readFileSync(join(work, 'runs'), 'utf8'), 'x\n');
-  }));
+/** deliver.mjs with a real program for `claude`, and what it needs of the app; `over` replaces some of that. */
+async function delivering(work, over = {}) {
+  const { createDeliver } = await fromApp('deliver.mjs'), { createSent } = await fromApp('telegram-sent.mjs');
+  const none = () => null, sent = createSent(), ended = [];
+  const telegram = {
+    options: { control: true }, linked: true, notice: none, sending: sent.sending, modelOf: none, effortOf: none, modeOf: none,
+    runEnded(id, at) {
+      sent.runEnded(id, at);
+      ended.push(id);
+    },
+  };
+  const chats = { source: () => ({ kind: 'claude', cwd: work, oneOff: true }), scan: async () => {}, ...over.chats };
+  const deliver = createDeliver({
+    dataDir: folder(), chats, telegram, wrapTaken: () => [], proxyPort: over.proxyPort || (async () => 1),
+  });
+  return { deliver, sent, over: ended, chat: { id: SESSION } };
+}
+const RUNS = () => '#!/bin/sh\necho x >> runs\nsleep 0.3\n';
+const runsIn = work => existsSync(join(work, 'runs')) ? readFileSync(join(work, 'runs'), 'utf8').length / 2 : 0;
+/** Something that waits until it is let go. */
+function gate() {
+  const held = [];
+  return { held, wait: () => new Promise(done => { held.push(done); }), open: value => held.splice(0).forEach(f => f(value)) };
+}
+
+test('messages that wait can be dropped before their run is looked for', { skip }, () => withClaude(RUNS, async work => {
+  const look = gate(), { deliver, over, chat } = await delivering(work, { chats: { scan: look.wait } });
+  await deliver.sendToAgent(chat, { text: 'one' });
+  await deliver.sendToAgent(chat, { text: 'two' });
+  await until('the run is over', () => look.held.length);
+  assert.equal(deliver.dropWaiting(SESSION), 1);
+  assert.equal(deliver.dropWaiting(SESSION), 0);
+  look.open();
+  await until('the second look', () => look.held.length);
+  look.open();
+  await until('told that it is over', () => over.length);
+  await sleep(300);
+  assert.equal(runsIn(work), 1);
+}));
+
+test('they can still be dropped while the app looks where the chat is open', { skip }, () => withClaude(RUNS, async work => {
+  const ports = gate(), { deliver, chat } = await delivering(work, { proxyPort: ports.wait });
+  const first = deliver.sendToAgent(chat, { text: 'one' });
+  await until('looking', () => ports.held.length);
+  ports.open(1);
+  await first;
+  await deliver.sendToAgent(chat, { text: 'two' });
+  await deliver.sendToAgent(chat, { text: 'three' });
+  await until('looking for the next run', () => ports.held.length);
+  assert.equal(deliver.runner.busy(SESSION), false);
+  assert.equal(deliver.dropWaiting(SESSION), 2);
+  ports.open(1);
+  await sleep(400);
+  assert.equal(runsIn(work), 1);
+  const fresh = deliver.sendToAgent(chat, { text: 'just sent' });
+  await until('looking again', () => ports.held.length);
+  assert.equal(deliver.dropWaiting(SESSION), 1);
+  ports.open(1);
+  await fresh;
+  const last = deliver.sendToAgent(chat, { text: 'after the stop' });
+  await until('and again', () => ports.held.length);
+  ports.open(1);
+  await last;
+  await until('it runs', () => runsIn(work) === 2);
+}));
+
+test('a run that cannot start leaves nothing at work, but what was sent before stays', { skip }, async () => {
+  const { deliver, sent, chat } = await delivering(join(folder(), 'gone'));
+  await withClaude(RUNS, () => assert.rejects(deliver.sendToAgent(chat, { text: 'x' }), /folder of that chat is gone/));
+  assert.equal(sent.atWork.has(SESSION), false);
+  assert.equal(sent.since(SESSION), null);
+  sent.sending(SESSION, null);
+  await withClaude(RUNS, () => assert.rejects(deliver.sendToAgent(chat, { text: 'x' }), /folder of that chat is gone/));
+  assert.equal(sent.atWork.has(SESSION), true);
+});
 
 test('a second start that fails is reported, and does not end the app', { skip }, () => withClaude(
   work => `#!/bin/sh\nrmdir '${work}'\necho 'This session was started with another account' >&2\nexit 1\n`, async work => {

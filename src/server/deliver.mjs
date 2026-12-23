@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createOpenChats } from './open-chats.mjs';
 import { CAN_ROUTE, createRoutes } from './routes.mjs';
 import { createRunner } from './runner.mjs';
+import { createWaiting } from './telegram-waiting.mjs';
 import { joined } from './telegram.mjs';
 
 const MOVED_MS = 400;          // Claude Code writes down what was said a moment after saying it
@@ -24,7 +25,7 @@ const OFF = 'writing to agents is off. Turn it on in Agent Pool: Settings → Te
 export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }) {
   const RUN_SETTINGS = join(dataDir, 'telegram-run.json'), sock = join(dataDir, 'route.sock');
   const lines = new Map();     // chat id -> the last thing to do in it
-  const waiting = new Map();   // chat id -> messages sent while it ran in the background, for its next turn
+  const waiting = createWaiting();
   let runPort = null, movedAt = null, era = 0;
 
   const runner = createRunner({
@@ -64,19 +65,20 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
   });
   const openChats = createOpenChats({ dataDir });
 
-  /** Does things in a chat one after the other. Rejects as `run` does. */
-  function inLine(id, run) {
-    const started = era;
+  /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */
+  function inLine(id, n, run) {
+    const started = era, way = waiting.setOut(id, n);
     const mine = (lines.get(id) || Promise.resolve()).then(() => {
       if (started !== era || !telegram.options.control) throw new Error(OFF);
-      return run();
-    });
+      return run(way);
+    }).finally(way.arrived);
     const settled = mine.catch(() => {}).then(() => { if (lines.get(id) === settled) lines.delete(id); });
     lines.set(id, settled);
     return mine;
   }
 
-  async function intoEditor(chat, msg) {
+  async function intoEditor(chat, msg, way) {
+    way.arrived();
     const undo = telegram.sending(chat.id, msg);
     let busy;
     try {
@@ -88,13 +90,14 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     telegram.notice(chat, busy ? 'Sent. The agent is at work and reads it at its next step.' : 'Working on it.', chat.id);
   }
 
-  function later(chat, msg) {
-    waiting.set(chat.id, [...(waiting.get(chat.id) || []), msg]);
+  function later(chat, msg, way) {
+    way.arrived();
+    waiting.keep(chat.id, msg);
     telegram.notice(chat, 'It is still working. This is sent as soon as it has answered.');
   }
 
   /** The chat is open, or may be, where Telegram cannot reach it: the user decides, unless it is at work. */
-  async function askFirst(chat, msg, state) {
+  async function askFirst(chat, msg, state, way) {
     if (state === 'open' && chat.where === 'IDE' && CAN_ROUTE && !wrapTaken().length) {
       throw new Error('this chat was opened in the editor before Telegram could reach it. Close its tab and open it again, '
         + 'or reload the window, then send this again. That is needed only once.');
@@ -104,7 +107,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
       throw new Error('the agent is at work in this chat on the computer, where Telegram cannot write to it. '
         + 'Nothing was stopped. Send this again when it has answered.');
     }
-    telegram.offer(chat, msg, { open: state === 'open' });
+    if (!way.dropped) telegram.offer(chat, msg, { open: state === 'open' });
   }
 
   function inBackground(chat, msg, cwd) {
@@ -128,33 +131,36 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     // The answer goes out before the next turn begins.
     const answered = scanAfresh().then(() => telegram.runEnded(chat.id, at));
     if (!waiting.has(chat.id)) return;
-    inLine(chat.id, async () => {
+    inLine(chat.id, 0, async way => {
       await answered;
-      const next = waiting.get(chat.id);      // only now: they may have been dropped meanwhile
-      waiting.delete(chat.id);
-      if (next) await pass(chat, joined(next), false);
+      const next = waiting.take(chat.id, way);      // only now: they may have been dropped meanwhile
+      if (next.length) await pass(chat, joined(next), false, way);
     }).catch(e => telegram.notice(chat, `Not sent: ${e.message}`));
   }
 
-  async function pass(chat, msg, sure) {
+  async function pass(chat, msg, sure, way) {
+    if (way.dropped) return;
     if (chat.remote) throw new Error('that chat runs on another device, so it can only be read here.');
     const src = chats.source(chat.id);
     if (!src) throw new Error('its transcript is no longer on this computer.');
     if (src.kind !== 'claude') throw new Error('Codex chats can only be read here. Claude Code chats take messages.');
-    if (routes.has(chat.id)) return intoEditor(chat, msg);
-    if (runner.busy(chat.id)) return later(chat, msg);
+    if (routes.has(chat.id)) return intoEditor(chat, msg, way);
+    if (runner.busy(chat.id)) return later(chat, msg, way);
     const port = await proxyPort();
     if (!port) throw new Error('the proxy is off.');
     const state = await openChats.state(chat.id);
-    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return askFirst(chat, msg, state);
+    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return askFirst(chat, msg, state, way);
+    if (way.dropped) return;
     if (state === 'open' && !(await openChats.close(chat.id))) {
       throw new Error('it could not be closed on the computer. Close it there and send this again.');
     }
-    // Looked at again, with nothing in between: it may have been opened, or turned off, while this waited.
-    if (routes.has(chat.id)) return intoEditor(chat, msg);
+    // Looked at again, with nothing in between: it may have been opened, or turned off or dropped, while this waited.
+    if (way.dropped) return;
+    if (routes.has(chat.id)) return intoEditor(chat, msg, way);
     if (!telegram.options.control) throw new Error(OFF);
-    if (runner.busy(chat.id)) return later(chat, msg);
+    if (runner.busy(chat.id)) return later(chat, msg, way);
     runPort = port;
+    way.arrived();
     inBackground(chat, msg, src.cwd);
     const history = chat.where === 'IDE' ? ' from the chat history of your editor, or' : '';
     const back = `\n\nBack at the computer, open this chat again${history} with:\n\`claude --resume ${chat.id}\``;
@@ -169,19 +175,15 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
      */
     async sendToAgent(chat, msg, sure = false) {
       if (!telegram.options.control) throw new Error(OFF);
-      return inLine(chat.id, () => pass(chat, msg, sure));
+      return inLine(chat.id, 1, way => pass(chat, msg, sure, way));
     },
     cancelRun: id => !!id && (runner.cancel(id) || routes.interrupt(id)),
-    /** Forgets the messages that wait for the run in this chat to end. Returns how many there were. */
-    dropWaiting(id) {
-      const n = waiting.get(id)?.length || 0;
-      waiting.delete(id);
-      return n;
-    },
+    /** Forgets the messages for this chat that no agent has yet. Returns how many there were. */
+    dropWaiting: waiting.drop,
     /** Writing to agents was turned off, or the bot disconnected: what runs is stopped, what waits is dropped. */
     stop() {
       era++;
-      waiting.clear();
+      waiting.dropAll();
       runner.close();
     },
     routes, runner, openChats, sock,

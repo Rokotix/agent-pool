@@ -198,7 +198,8 @@ Two options let Telegram act on this computer. They are off by default and can o
   1000) it asks which chat is meant. Messages older than five minutes are not run. Messages are handled one after the
   other, but buttons at once (`src/server/telegram-updates.mjs`).
 - **On the way** (`src/server/deliver.mjs`): one message at a time for each chat, in order, so that two programs never
-  write one session. Turning the option off, or disconnecting, drops all that still waits.
+  write one session. Turning the option off, or disconnecting, drops all that still waits. A message can be dropped until
+  it is handed over (`src/server/telegram-waiting.mjs`).
 - **Waiting for the answer** (`src/server/telegram-sent.mjs`): a chat written to from Telegram is marked until its turn is
   over, also when it was stopped or ended without an answer. Until then its answer and prompts go to Telegram whatever
   the options say. Times are compared, as an answer from just before the message is not its answer.
