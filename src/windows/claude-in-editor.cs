@@ -7,7 +7,8 @@
 // that tells where the app listens, a line each. Anything else, or when something of that is missing, is started directly:
 // Claude Code must start whatever became of Agent Pool. No byte of the chat passes through here.
 //
-// Built by scripts/build-windows-launcher.mjs with the compiler that is part of Windows, which knows C# 5.
+// The Windows calls it makes are in win32-calls.cs. Built by scripts/build-windows-launcher.mjs with the compiler that is
+// part of Windows, which knows C# 5.
 
 using System;
 using System.IO;
@@ -24,16 +25,32 @@ static class ClaudeInEditor
     const string Chat = " --input-format stream-json ";
     const int LongestLine = 32000;                      // Windows takes 32,767 characters
     const int CannotStart = 127;
+    /// <summary>What a trial run of this program looks for on the error output. Never written when all is well.</summary>
+    const string Complaint = "claude-in-editor: ";
 
     static int Main()
     {
-        SetErrorMode(0x8003);                           // no message boxes, here and in what is started
-        string rest = AfterProgram(Marshal.PtrToStringUni(GetCommandLineW()));
+        Win32.SetErrorMode(Win32.NoMessageBoxes);       // no message boxes, here and in what is started
+        string rest = AfterProgram(Marshal.PtrToStringUni(Win32.GetCommandLineW()));
         if (rest.Length == 0) return CannotStart;
         int code;
         string line = (" " + rest + " ").Contains(Chat) ? ThroughNode(rest) : null;
         if (line != null && Run(line, out code)) return code;
         return Run(rest, out code) ? code : CannotStart;
+    }
+
+    /// <summary>Says on the error output that something is not as it should be. A trial run of this program fails on it.</summary>
+    static void Complain(string what)
+    {
+        try
+        {
+            Console.Error.WriteLine(Complaint + what);
+            Console.Error.Flush();
+        }
+        catch (Exception)
+        {
+            // No error output to write to: the editor shows nothing either way, and the work goes on.
+        }
     }
 
     /// <summary>The command line without its first word, exactly as it was written.</summary>
@@ -64,105 +81,63 @@ static class ClaudeInEditor
     static bool Run(string line, out int code)
     {
         code = 0;
-        var info = new StartupInfo();
-        info.Size = Marshal.SizeOf(typeof(StartupInfo));
-        info.Flags = 0x100;                             // STARTF_USESTDHANDLES
-        info.Input = Inheritable(-10);
-        info.Output = Inheritable(-11);
-        info.Error = Inheritable(-12);
+        var info = new Win32.StartupInfo();
+        info.Size = Marshal.SizeOf(typeof(Win32.StartupInfo));
+        info.Flags = (int)Win32.UseStdHandles;
+        info.Input = Inheritable(Win32.StdInput);
+        info.Output = Inheritable(Win32.StdOutput);
+        info.Error = Inheritable(Win32.StdError);
         IntPtr job = JobThatEndsWithUs();
-        Started child;
-        const uint SuspendedWithoutWindow = 0x4 | 0x08000000;
-        if (!CreateProcessW(null, new StringBuilder(line, 32768), IntPtr.Zero, IntPtr.Zero, true, SuspendedWithoutWindow,
-            IntPtr.Zero, null, ref info, out child)) return false;
-        AssignProcessToJobObject(job, child.Process);
-        ResumeThread(child.Thread);
+        Win32.Started child;
+        if (!Win32.CreateProcessW(null, new StringBuilder(line, 32768), IntPtr.Zero, IntPtr.Zero, true,
+            Win32.SuspendedWithoutWindow, IntPtr.Zero, null, ref info, out child)) return false;
+        TieToUs(job, child.Process);
+        Win32.ResumeThread(child.Thread);
         // Only the child holds them now, so that the editor sees when it closes one.
-        CloseHandle(info.Input);
-        CloseHandle(info.Output);
-        CloseHandle(info.Error);
-        WaitForSingleObject(child.Process, 0xFFFFFFFF);
-        GetExitCodeProcess(child.Process, out code);
+        Win32.CloseHandle(info.Input);
+        Win32.CloseHandle(info.Output);
+        Win32.CloseHandle(info.Error);
+        Win32.WaitForSingleObject(child.Process, Win32.Forever);
+        Win32.GetExitCodeProcess(child.Process, out code);
         return true;
     }
 
     static IntPtr Inheritable(int which)
     {
-        IntPtr handle = GetStdHandle(which);
-        SetHandleInformation(handle, 1, 1);             // HANDLE_FLAG_INHERIT
+        IntPtr handle = Win32.GetStdHandle(which);
+        Win32.SetHandleInformation(handle, 1, 1);       // HANDLE_FLAG_INHERIT
         return handle;
     }
 
-    /// <summary>The editor ends a chat by killing this program. Windows then ends the job, and the child with it.</summary>
+    /// <summary>
+    /// The editor ends a chat by killing this program. Windows then ends the job, and the child with it. Zero when
+    /// Windows would not make such a job: then the child outlives us, so it is said out loud rather than assumed.
+    /// </summary>
     static IntPtr JobThatEndsWithUs()
     {
-        IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
-        var limits = new ExtendedLimits();
-        // KILL_ON_JOB_CLOSE, and SILENT_BREAKAWAY_OK: what the child starts is its own business.
-        limits.Basic.LimitFlags = 0x2000 | 0x1000;
-        SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedLimits)));
-        return job;
+        IntPtr job = Win32.CreateJobObjectW(IntPtr.Zero, null);
+        if (job == IntPtr.Zero)
+        {
+            Complain("Windows made no job object (" + Marshal.GetLastWin32Error() + ")");
+            return IntPtr.Zero;
+        }
+        var limits = new Win32.ExtendedLimits();
+        limits.Basic.LimitFlags = Win32.KillOnJobClose | Win32.SilentBreakawayOk;
+        if (Win32.SetInformationJobObject(job, Win32.ExtendedLimitInformation, ref limits,
+            (uint)Marshal.SizeOf(typeof(Win32.ExtendedLimits)))) return job;
+        Complain("the job object would not take its limits (" + Marshal.GetLastWin32Error() + ")");
+        Win32.CloseHandle(job);
+        return IntPtr.Zero;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    struct StartupInfo
+    /// <summary>Puts the child in the job, so that it ends when this program does.</summary>
+    static void TieToUs(IntPtr job, IntPtr process)
     {
-        public int Size;
-        public IntPtr Reserved, Desktop, Title;
-        public int X, Y, XSize, YSize, XChars, YChars, Fill, Flags;
-        public short ShowWindow, ReservedSize;
-        public IntPtr ReservedData, Input, Output, Error;
+        if (job == IntPtr.Zero) return;                 // already said why
+        if (!Win32.AssignProcessToJobObject(job, process))
+        {
+            Complain("the agent is not tied to this program's life (" + Marshal.GetLastWin32Error()
+                + "), so killing the editor's tab may leave it running");
+        }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct Started
-    {
-        public IntPtr Process, Thread;
-        public int ProcessId, ThreadId;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct BasicLimits
-    {
-        public long ProcessTime, JobTime;
-        public uint LimitFlags;
-        public UIntPtr SmallestSet, LargestSet;
-        public uint ActiveProcesses;
-        public UIntPtr Affinity;
-        public uint Priority, Scheduling;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct ExtendedLimits
-    {
-        public BasicLimits Basic;
-        public ulong Reads, Writes, Others, ReadBytes, WriteBytes, OtherBytes;
-        public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
-    }
-
-    [DllImport("kernel32.dll")]
-    static extern uint SetErrorMode(uint mode);
-    [DllImport("kernel32.dll")]
-    static extern IntPtr GetCommandLineW();
-    [DllImport("kernel32.dll")]
-    static extern IntPtr GetStdHandle(int which);
-    [DllImport("kernel32.dll")]
-    static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool CreateProcessW(string program, StringBuilder line, IntPtr processRights, IntPtr threadRights, bool inherit,
-        uint flags, IntPtr environment, string folder, ref StartupInfo info, out Started child);
-    [DllImport("kernel32.dll")]
-    static extern uint ResumeThread(IntPtr thread);
-    [DllImport("kernel32.dll")]
-    static extern bool CloseHandle(IntPtr handle);
-    [DllImport("kernel32.dll")]
-    static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
-    [DllImport("kernel32.dll")]
-    static extern bool GetExitCodeProcess(IntPtr process, out int code);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    static extern IntPtr CreateJobObjectW(IntPtr rights, string name);
-    [DllImport("kernel32.dll")]
-    static extern bool SetInformationJobObject(IntPtr job, int kind, ref ExtendedLimits limits, uint size);
-    [DllImport("kernel32.dll")]
-    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 }

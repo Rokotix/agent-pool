@@ -23,6 +23,7 @@ mkdirSync(OUT, { recursive: true });
 execFileSync(compiler, [
   '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/warnaserror+', `/out:${join(OUT, 'claude-in-editor.exe')}`,
   join(ROOT, 'src', 'windows', 'claude-in-editor.cs'),
+  join(ROOT, 'src', 'windows', 'win32-calls.cs'),
 ], { stdio: 'inherit' });
 copyFileSync(process.execPath, join(OUT, `node-${process.versions.node}.exe`));
 const licence = join(dirname(process.execPath), 'LICENSE');

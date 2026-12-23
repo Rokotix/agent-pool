@@ -11,6 +11,7 @@ import { ROOT } from './environment.mjs';
 const MADE = join(ROOT, 'build', 'windows'), LAUNCHER = join(MADE, 'claude-in-editor.exe');
 const NODE = /^node-[\d.]+\.exe$/, ASIDE = '.old-';
 const TRIAL_MS = 20_000;       // antivirus may look at a new program first
+const COMPLAINT = /^claude-in-editor: (.+)$/m;      // what the launcher says of itself, see src/windows/claude-in-editor.cs
 
 const findNode = () => existsSync(MADE) ? readdirSync(MADE).find(name => NODE.test(name)) : null;
 export const hasWindowsProgram = () => existsSync(LAUNCHER) && !!findNode();
@@ -45,7 +46,11 @@ async function tidy(dir, node) {
 function tryOut(program, node) {
   return new Promise((ok, no) => {
     const args = [node, '-p', '"it runs"', '--', '--input-format', 'stream-json'];
-    const child = execFile(program, args, { timeout: TRIAL_MS, windowsHide: true }, (error, out) => {
+    const child = execFile(program, args, { timeout: TRIAL_MS, windowsHide: true }, (error, out, err) => {
+      // The launcher says so itself when it could not tie the agent to its own life: then a killed tab would
+      // leave the agent running, which is worse than having no way into the editor at all.
+      const said = COMPLAINT.exec(err || '');
+      if (said) return no(new Error(`The program for editors does not end its agent with the editor's tab: ${said[1]}`));
       if (!error && out.trim() === 'it runs') return ok();
       no(new Error(`Windows does not run the program for editors (${error?.code ?? 'no answer'}): ${program}`));
     });
