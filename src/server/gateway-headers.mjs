@@ -23,6 +23,9 @@ export function refusedPath(url) {
   return /^\/(teamclaude|teamrouter)(\/|$)/i.test(String(url || '').split('?')[0]);
 }
 
+/** Devices ask for paths only. A whole address would make the host fetch from elsewhere for them. */
+export const isPath = url => String(url || '').startsWith('/');
+
 /** The first lines of the proxy's answer to an upgrade, as they came. */
 export function headOf(r) {
   const lines = [`HTTP/1.1 ${r.statusCode} ${r.statusMessage}`];

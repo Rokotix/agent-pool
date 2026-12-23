@@ -1,7 +1,7 @@
 // The gateway of remote access: which requests of another device reach the proxy, and what they carry there.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ask, DEVICE_KEY, openGateway, raw, remoteWorld } from './support/remote-world.mjs';
+import { ask, DEVICE_KEY, openGateway, raw, remoteWorld, upgradeText } from './support/remote-world.mjs';
 
 async function gateway(t, options) {
   const world = await remoteWorld(t, options);
@@ -39,7 +39,8 @@ const REFUSED = ['/teamclaude', '/teamclaude/', '/teamclaude/status', '/teamclau
 // Look like control routes, or could be read as one, and pass the gateway all the same.
 const PASSED = ['/', '/v1/messages?beta=true', '/v1/models', '/teamclaudex', '/v1/teamclaude', '//teamclaude/status',
   '/%74eamclaude/status', '/teamclaude%2Fstatus', '/./teamclaude/status', '/v1/../teamclaude/status',
-  '/teamclaude\\status', 'http://127.0.0.1:1/teamclaude/status', 'http://printer.example/admin'];
+  '/teamclaude\\status'];
+const WHOLE = ['http://127.0.0.1:1/teamclaude/status', 'http://printer.example/admin'];
 
 test('control routes are refused in any letter case', async t => {
   const { port, seen } = await gateway(t);
@@ -54,7 +55,7 @@ test('control routes are refused in any letter case', async t => {
   assert.equal(seen.length, 0);
 });
 
-test('every other path and method passes as written, also odd spellings and absolute addresses', async t => {
+test('every other path and method passes as written, also odd spellings', async t => {
   const { port, seen } = await gateway(t);
   for (const path of PASSED) {
     assert.equal((await ask(port, { path, method: 'GET' })).status, 200, path);
@@ -64,6 +65,17 @@ test('every other path and method passes as written, also odd spellings and abso
     assert.equal((await ask(port, { method })).status, 200, method);
     assert.equal(seen.at(-1).method, method);
   }
+});
+
+test('an absolute address is refused, as devices only use paths', async t => {
+  const { port, seen } = await gateway(t);
+  for (const path of WHOLE) {
+    const answer = await ask(port, { path, method: 'GET' });
+    assert.equal(answer.status, 400, path);
+    assert.equal(JSON.parse(answer.text).error.message, 'Agent Pool: the address must be a path that starts with "/".');
+    assert.match((await raw(port, upgradeText(path))).text, /^HTTP\/1\.1 400 /, path);
+  }
+  assert.equal(seen.length, 0);
 });
 
 test('CONNECT is not served', async t => {

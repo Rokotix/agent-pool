@@ -96,10 +96,12 @@ test('other spellings of a control route give nothing to a device, nor to the ke
 
 // The proxy takes an absolute address as a request to fetch it. It refuses this computer; a machine of the local
 // network it would fetch (engine/src/forward-target.js), which is not tried here.
-test('an absolute address of this computer is refused by the proxy, not by the gateway', async t => {
+test('an absolute address of this computer is refused by the proxy, and any by the gateway', async t => {
   const { world, port } = await engineWorld(t);
   for (const host of [`127.0.0.1:${world.port}`, `localhost:${world.port}`, '[::1]:1', '0.0.0.0:1']) {
-    const answer = await ask(port, { path: `http://${host}/teamclaude/status`, method: 'GET' });
+    const path = `http://${host}/teamclaude/status`;
+    assert.equal((await ask(port, { path, method: 'GET' })).status, 400, host);
+    const answer = await ask(world.port, { path, method: 'GET' });
     assert.equal(answer.status, 403, host);
     assert.equal(JSON.parse(answer.text).error.type, 'permission_error');
   }

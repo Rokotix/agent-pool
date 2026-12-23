@@ -23,7 +23,7 @@ import { createConnection } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanHeaders, headOf, refusedPath } from './gateway-headers.mjs';
+import { cleanHeaders, headOf, isPath, refusedPath } from './gateway-headers.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const WIN = process.platform === 'win32';
@@ -210,6 +210,7 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     };
     const serve = async (req, res) => {
       if (!req.headers['x-api-key']) return deny(res, 401, 'Agent Pool: this device has no key (x-api-key).');
+      if (!isPath(req.url)) return deny(res, 400, 'Agent Pool: the address must be a path that starts with "/".');
       if (refusedPath(req.url)) return deny(res, 403, 'Agent Pool: control routes are only available on the host machine.');
       const port = await proxyPort();
       if (!port || !(await portOpen(port))) return deny(res, 503, 'Agent Pool: the proxy on the host machine is off.');
@@ -228,6 +229,7 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     const fail = (socket, code, text) => { socket.end(`HTTP/1.1 ${code} ${text}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`); };
     const serveUpgrade = async (req, socket, head) => {
       if (!req.headers['x-api-key']) return fail(socket, 401, 'Unauthorized');
+      if (!isPath(req.url)) return fail(socket, 400, 'Bad Request');
       if (refusedPath(req.url)) return fail(socket, 403, 'Forbidden');
       const port = await proxyPort();
       if (!port || !(await portOpen(port))) return fail(socket, 503, 'Service Unavailable');
