@@ -354,12 +354,12 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     });
   }
 
-  async function reloadProxy() {
+  async function reloadProxy() {       // false: it runs, but did not take over the change
     const port = await proxyPort();
     if (!port || !(await portOpen(port))) return;
-    await new Promise(res => {
-      const r = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/teamclaude/reload', timeout: 8000 }, x => { x.resume(); x.on('end', res); });
-      r.on('error', res); r.on('timeout', () => { r.destroy(); res(); });
+    return new Promise(res => {
+      const r = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/teamclaude/reload', timeout: 8000 }, x => { x.resume(); x.on('close', () => res(x.complete && x.statusCode < 300)); });
+      r.on('error', () => res(false)); r.on('timeout', () => { r.destroy(); res(false); });
       r.end();
     });
   }

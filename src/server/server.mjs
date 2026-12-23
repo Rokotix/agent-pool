@@ -33,6 +33,7 @@ import { hookEntry, hookServer, setHooks } from './approvals.mjs';
 import { createOpenChats, openEntry } from './open-chats.mjs';
 import { createQuotaAlerts } from './quota-alerts.mjs';
 import { createUiFiles } from './ui-files.mjs';
+import { createPoolActions } from './pool-actions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');                          // agent-pool (this file is src/server/server.mjs)
@@ -552,6 +553,7 @@ const telegram = createTelegram({
   setModel: (chat, value) => routes.setModel(chat.id, value),
   state: (chat, change) => routes.state(chat.id, change),
   folder: chat => chats.source(chat.id)?.cwd || null,
+  pool: () => poolActions,
   sendToAgent, cancelRun(id) {
     if (!id) return false;
     if (runner.cancel(id)) return true;
@@ -735,18 +737,18 @@ async function applyAutoOrder() {
   const next = autoOrder(list, { threshold: settingsView(cfg).threshold / 100 });
   if (next.every((a, i) => a === list[i] && a.priority === i)) return;
   await remote.editConfig({ op: 'order', accounts: next.map(a => ({ index: a.index, name: a.name })) });
-  await remote.reloadProxy();
+  return remote.reloadProxy();
 }
 
 async function setAutoOrder(on) {
-  if (on === appSettings.autoOrder) return;
+  if (on === appSettings.autoOrder) return remote.reloadProxy();     // it may have refused the last time
   if (on) {
     await saveAppSettings({ autoOrder: true, manual: {} });
     return applyAutoOrder();
   }
   await remote.editConfig({ op: 'priorities', byId: appSettings.manual });
   await saveAppSettings({ autoOrder: false, manual: {} });
-  await remote.reloadProxy();
+  return remote.reloadProxy();
 }
 setInterval(() => orderly(applyAutoOrder).catch(e => console.error(`Auto order: ${e.message}`)), 60_000).unref();
 
@@ -791,6 +793,11 @@ async function overview() {
     activity: DEMO ? demoActivity() : activity.view(),
   };
 }
+
+const poolActions = createPoolActions({
+  remote, orderly, isAutoOrder: () => appSettings.autoOrder, setAutoOrder, saveAppSettings, awake, syncAwake,
+  checkArgs, runCapture, startProxy, stopProxy, overview,
+});
 
 // ── HTTP ────────────────────────────────────────────────────
 
@@ -855,32 +862,24 @@ const server = createServer(async (req, res) => {
     // Account order from the list (drag and drop): top is used first.
     if (req.method === 'POST' && p === '/api/accounts/order') {
       const { accounts } = await readBody(req);
-      try {
-        await orderly(async () => {
-          if (appSettings.autoOrder) throw new Error('Auto order is on. Turn it off to set the order by hand.');
-          await remote.editConfig({ op: 'order', accounts });
-          await remote.reloadProxy();
-        });
-      } catch (e) { return send(res, 409, { error: e.message }); }
+      try { await poolActions.setOrder(accounts); } catch (e) { return send(res, 409, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/accounts/auto-order') {
       const { on } = await readBody(req);
-      try { await orderly(() => setAutoOrder(!!on)); } catch (e) { return send(res, 409, { error: e.message }); }
+      try { await poolActions.setAutoOrder(!!on); } catch (e) { return send(res, 409, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     // Stop serving when the chosen accounts are out of quota (engine/src/stop-guard.js).
     if (req.method === 'POST' && p === '/api/stop-rule') {
       const { mode, accounts } = await readBody(req);
-      try { await remote.editConfig({ op: 'stop', mode, accounts }); await remote.reloadProxy(); }
+      try { await poolActions.setStopRule({ mode, accounts }); }
       catch (e) { return send(res, 409, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/awake') {
       const { on } = await readBody(req);
-      if (on && !awake.supported) return send(res, 409, { error: 'Keeping the computer awake needs the desktop app on this system.' });
-      await saveAppSettings({ keepAwake: !!on });
-      syncAwake();
+      try { await poolActions.setAwake(!!on); } catch (e) { return send(res, e.unsupported ? 409 : 500, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/capture') {
