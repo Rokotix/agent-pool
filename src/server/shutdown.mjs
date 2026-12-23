@@ -6,6 +6,10 @@ const LAST_MS = 300;        // for what was just asked to stop
 const MAX_MS = 2500;        // for a step of the start that does not end; the desktop app waits 3 s (stopServer in main.cjs)
 
 export const CLOSING = 'Agent Pool is closing.';
+
+/** Why the app cannot start, in words for its user. */
+export class CannotStart extends Error {}
+
 let ending = false;
 export const isEnding = () => ending;
 
@@ -35,7 +39,8 @@ export function startUp(steps) {
         await step();
       }
     } catch (e) {
-      console.error(e.message);
+      // The system's own errors say enough too. Any other is a mistake in the code, to be located.
+      console.error(e instanceof CannotStart || e?.code ? e.message : e);
       end(1);               // not awaited: it waits for this start
     }
   };

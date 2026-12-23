@@ -38,7 +38,7 @@ import { portOpen, proxyStatus } from './proxy-status.mjs';
 import { createRemote } from './remote.mjs';
 import { createRules } from './rules.mjs';
 import { createSettingsView } from './settings-view.mjs';
-import { onShutdown, startUp, tellApp } from './shutdown.mjs';
+import { CannotStart, onShutdown, startUp, tellApp } from './shutdown.mjs';
 import { sampleActivity, watchQuota } from './status-watch.mjs';
 import { createTelegramService } from './telegram-service.mjs';
 
@@ -95,7 +95,7 @@ async function readFiles() {
   await settings.load();
 }
 async function checkPort() {
-  if (await portOpen(UI_PORT)) throw new Error(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
+  if (await portOpen(UI_PORT)) throw new CannotStart(`UI_PORT ${UI_PORT} is busy; run with UI_PORT=<another port>.`);
 }
 async function listen() {
   server.listen(UI_PORT, '127.0.0.1');
