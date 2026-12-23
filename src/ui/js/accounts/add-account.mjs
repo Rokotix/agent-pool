@@ -8,7 +8,8 @@ import { copy, toast } from '../base/toast.mjs';
 import { KINDS } from './sign-in-kinds.mjs';
 
 const STEPS = { choose: 0, form: 1, run: 1, done: 2 };   // which of the three bars is reached
-const wizard = { step: 'choose', kind: null, job: null, out: '', keySent: false, failed: false };
+// `job` is the one the wizard follows; `opening` counts the closings, to tell a start that answers too late.
+const wizard = { step: 'choose', kind: null, job: null, opening: 0, out: '', keySent: false, failed: false };
 
 function showStep(step) {
   wizard.step = step;
@@ -43,7 +44,9 @@ export function openAddAccount() {
   $('#drawer').classList.add('on');
 }
 export function closeAddAccount() {
-  if (wizard.step === 'run' && wizard.job) killJob(wizard.job);
+  if (wizard.job) killJob(wizard.job);
+  wizard.job = null;
+  wizard.opening++;
   $('#drawer').classList.remove('on');
 }
 
@@ -60,17 +63,30 @@ async function start() {
   $('#wzPasteBox').hidden = true;
   $('#wzPaste').value = '';
   showStep('run');
+  const { opening } = wizard;
   let job;
-  try { job = await startJob(args); } catch (e) { return finish(false, e.message); }
-  wizard.job = job.id;
-  const stream = jobStream(job.id);
+  try {
+    job = await startJob(args);
+  } catch (e) {
+    if (opening === wizard.opening) finish(false, e.message);
+    return;
+  }
+  if (opening === wizard.opening) wizard.job = job.id;
+  else killJob(job.id);   // the drawer was closed meanwhile: nobody waits for it
+  follow(job.id);
+}
+// Only the current job reaches the wizard. Any job may have added an account, so its end is always followed.
+function follow(id) {
+  const stream = jobStream(id);
   stream.onmessage = ev => {
-    const m = JSON.parse(ev.data);
-    if (m.t) readOutput(m.t);
+    const m = JSON.parse(ev.data), current = wizard.job === id;
+    if (m.t && current) readOutput(m.t);
     if (!('exit' in m)) return;
     stream.close();
-    wizard.job = null;
-    finish(m.exit === 0);
+    if (current) {
+      wizard.job = null;
+      finish(m.exit === 0);
+    }
     loadOverview();
   };
 }
