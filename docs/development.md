@@ -210,7 +210,7 @@ Two options let Telegram act on this computer. They are off by default and can o
   without a shell. A wrapper the user set is left alone.
   What is typed in a followed chat on the computer is sent to Telegram as well (read from the transcript; the
   program says when to look), so both sides show the same conversation.
-- **Open nowhere** (`src/server/runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
+- **Open nowhere** (`src/server/background-runs.mjs`, `runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
   permission mode is `default`, whatever the chat's was, unless one was chosen in Telegram; prompts go there. If the chat is opened in
   the editor meanwhile, that waits until the run is over (40 seconds at most, then the run is stopped).
 - **Open in a terminal** (`src/server/open-chats.mjs`): there is no way in, and two processes on one session
@@ -232,13 +232,16 @@ Two options let Telegram act on this computer. They are off by default and can o
   write one session. A message can be dropped until it is handed over (`src/server/telegram-waiting.mjs`). Turning the
   option off drops all that still waits, also in the program between the editor and Claude Code, and the user is told.
   Quitting does the same, but there is no time to tell: the number for each chat, never the text, is kept in
-  `data/telegram-unsent.json` (mode 0600), and the user is told at the next start (`src/server/telegram-unsent.mjs`).
+  `data/telegram-unsent.json` (mode 0600), and the user is told at the next start; it is kept
+  until Telegram took that (`src/server/telegram-unsent.mjs`).
 - **Waiting for the answer** (`src/server/telegram-sent.mjs`): a chat written to from Telegram is marked until its turn is
   over, also when it was stopped or ended without an answer. Until then its answer and prompts go to Telegram whatever
   the options say. Times are compared, as an answer from just before the message is not its answer. The end of a run in
   the background ends only the wait for that run, and a closed tab only the wait for what went into it; words it had not
   read yet are reported as not read. Claude Code writes many commands down in other words than were typed (`/review` as
-  `/code-review`), so a message that starts with `/` is not waited for in the transcript.
+  `/code-review`), so a command is not waited for in the transcript: one sent while the agent is at work waits for the end
+  of the turns before its own. A path such as `/Users/me/x.txt` is no command. When the next turn begins at once, the
+  end of the one before ends no wait.
 - **Whose words** (`src/server/user-lines.mjs`): what waited while the agent was at work can become one line of the
   transcript: joined with line breaks when all was plain text, else as blocks of one message (seen with Claude Code
   2.1.356). Each message is reported once, and what came from Telegram is taken out.

@@ -37,7 +37,7 @@ function begin(contents) {
   });
   const text = textOf(content);
   // A command is written down under its name, without the words that were typed.
-  user(text.startsWith('/') ? '<command-message>review</command-message>\n<command-name>/review</command-name>' : content);
+  user(/^\/[\w:-]+(\s|$)/.test(text) ? '<command-message>review</command-message>\n<command-name>/review</command-name>' : content);
   log({ got: text });
   say({ type: 'system', subtype: 'init', session_id: process.argv.at(-1) });
   say({ type: 'user', isReplay: true });
