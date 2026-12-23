@@ -191,7 +191,8 @@ Two options let Telegram act on this computer. They are off by default and can o
   the editor meanwhile, that waits until the run is over (40 seconds at most, then the run is stopped).
 - **Open in a terminal** (`src/server/open-chats.mjs`): there is no way in, and two processes on one session
   lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
-  asks, and ends it (SIGTERM) before going on, but never while the agent is at work. Waking the open session
+  asks, and ends it (SIGTERM) before going on, but never while the agent is at work: looked at before asking and again
+  before ending it (`src/server/open-elsewhere.mjs`). Waking the open session
   from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
 - **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
   message and does not change the pick; when the bot no longer knows that message (after a restart, or beyond the last

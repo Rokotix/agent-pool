@@ -58,7 +58,8 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
     PATH: `${at('bin')}${delimiter}${process.env.PATH}`, UI_PORT: String(ui), TC_PORT: String(await freePort()),
     AP_TELEGRAM_API: tg.url, FAKE_LOG: at('runs.log'), FAKE_TRANSCRIPT: talk.file,
   };
-  start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  let server = boot();
   const url = `http://127.0.0.1:${ui}`;
   const page = await until('the app', () => fetch(url).then(r => r.text()).catch(() => null), 20_000);
   const token = page.match(/const TOKEN = '([^']+)'/)[1];
@@ -82,14 +83,28 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
     }
   };
   const ask = command => askHook(at, command);
-  return { api, talk, runs, ask, editor: () => editor(at, env), mute: () => api('/api/telegram/follow', { id: SESSION, on: false }) };
+  /** Quits the app as the desktop app does, and starts it again. `closed` is called in between. */
+  async function restart(closed) {
+    const gone = new Promise(done => { server.once('exit', done); });
+    server.kill('SIGTERM');
+    await gone;
+    closed?.();
+    server = boot();
+  }
+  return {
+    at, api, talk, runs, ask, restart, open: () => open(at, env), editor: () => editor(at, env),
+    mute: () => api('/api/telegram/follow', { id: SESSION, on: false }),
+  };
 }
 
-/** The chat opened in an editor, through the program the app writes for that. */
+/** The program the app writes for editors, as one starts it to open the chat. */
+const open = (at, env) => start(at('data/claude-in-editor.sh'), [
+  at('bin/claude'), '--output-format', 'stream-json', '--input-format', 'stream-json', '--resume', SESSION,
+], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+
+/** The chat opened in an editor. */
 async function editor(at, env) {
-  const child = start(at('data/claude-in-editor.sh'), [
-    at('bin/claude'), '--output-format', 'stream-json', '--input-format', 'stream-json', '--resume', SESSION,
-  ], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = open(at, env);
   let out = '';
   child.stdout.on('data', d => { out += d; });
   const write = o => child.stdin.write(`${JSON.stringify(o)}\n`);

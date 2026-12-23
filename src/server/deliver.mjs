@@ -5,7 +5,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createOpenChats } from './open-chats.mjs';
-import { CAN_ROUTE, createRoutes } from './routes.mjs';
+import { createOpenElsewhere } from './open-elsewhere.mjs';
+import { createRoutes } from './routes.mjs';
 import { createRunner } from './runner.mjs';
 import { createWaiting } from './telegram-waiting.mjs';
 import { joined } from './telegram.mjs';
@@ -64,6 +65,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     },
   });
   const openChats = createOpenChats({ dataDir });
+  const elsewhere = createOpenElsewhere({ chats, telegram, openChats, wrapTaken });
 
   /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */
   function inLine(id, n, run) {
@@ -96,20 +98,6 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     telegram.notice(chat, 'It is still working. This is sent as soon as it has answered.');
   }
 
-  /** The chat is open, or may be, where Telegram cannot reach it: the user decides, unless it is at work. */
-  async function askFirst(chat, msg, state, way) {
-    if (state === 'open' && chat.where === 'IDE' && CAN_ROUTE && !wrapTaken().length) {
-      throw new Error('this chat was opened in the editor before Telegram could reach it. Close its tab and open it again, '
-        + 'or reload the window, then send this again. That is needed only once.');
-    }
-    const last = (await chats.conversation(chat.id))?.turns.at(-1);
-    if (state === 'open' && last && !last.answer && !last.stopped) {
-      throw new Error('the agent is at work in this chat on the computer, where Telegram cannot write to it. '
-        + 'Nothing was stopped. Send this again when it has answered.');
-    }
-    if (!way.dropped) telegram.offer(chat, msg, { open: state === 'open' });
-  }
-
   function inBackground(chat, msg, cwd) {
     const undo = telegram.sending(chat.id, null);
     try {
@@ -139,6 +127,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
   }
 
   async function pass(chat, msg, sure, way) {
+    const over = () => way.dropped;
     if (way.dropped) return;
     if (chat.remote) throw new Error('that chat runs on another device, so it can only be read here.');
     const src = chats.source(chat.id);
@@ -149,11 +138,8 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     const port = await proxyPort();
     if (!port) throw new Error('the proxy is off.');
     const state = await openChats.state(chat.id);
-    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return askFirst(chat, msg, state, way);
-    if (way.dropped) return;
-    if (state === 'open' && !(await openChats.close(chat.id))) {
-      throw new Error('it could not be closed on the computer. Close it there and send this again.');
-    }
+    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return elsewhere.ask(chat, msg, state, over);
+    if (state === 'open') await elsewhere.close(chat.id, over);
     // Looked at again, with nothing in between: it may have been opened, or turned off or dropped, while this waited.
     if (way.dropped) return;
     if (routes.has(chat.id)) return intoEditor(chat, msg, way);
@@ -162,9 +148,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     runPort = port;
     way.arrived();
     inBackground(chat, msg, src.cwd);
-    const history = chat.where === 'IDE' ? ' from the chat history of your editor, or' : '';
-    const back = `\n\nBack at the computer, open this chat again${history} with:\n\`claude --resume ${chat.id}\``;
-    telegram.notice(chat, `Working on it.${state !== 'closed' && !src.oneOff ? back : ''}`, chat.id);
+    telegram.notice(chat, `Working on it.${state !== 'closed' && !src.oneOff ? elsewhere.howBack(chat) : ''}`, chat.id);
   }
 
   return {

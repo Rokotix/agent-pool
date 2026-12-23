@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stands in for Claude Code: writes its transcript the way the real program does (2.1.356), and a log of what it got.
-// Words in a message say what it does: SLOW takes a second, HANG goes on until it is stopped, SILENT ends without an answer.
+// Words in a message say what it does: SLOW takes a second, LONG five, HANG goes on until it is stopped, SILENT ends without an answer.
 import { appendFileSync } from 'node:fs';
 
 const add = (file, o) => appendFileSync(file, `${JSON.stringify(o)}\n`);
@@ -13,7 +13,7 @@ const textOf = content => typeof content === 'string' ? content : content.map(b 
 const answer = text => line({ type: 'assistant', entrypoint, message: { stop_reason: 'end_turn', content: [{ type: 'text', text }] } });
 const user = content => line({ type: 'user', entrypoint, message: { role: 'user', content } });
 const queue = (operation, content) => line({ type: 'queue-operation', operation, ...(typeof content === 'string' ? { content } : {}) });
-const takes = text => /SLOW/.test(text) ? 1000 : 50;
+const takes = text => /LONG/.test(text) ? 5000 : /SLOW/.test(text) ? 1000 : 50;
 
 const queued = [];
 let turn = null;
@@ -35,8 +35,9 @@ function begin(contents) {
     const blocks = typeof c === 'string' ? [{ type: 'text', text: c }] : c;
     return i === contents.length - 1 ? blocks : blocks.map(b => b.type === 'text' ? { ...b, text: `${b.text}\n` } : b);
   });
-  user(content);
   const text = textOf(content);
+  // A command is written down under its name, without the words that were typed.
+  user(text.startsWith('/') ? '<command-message>review</command-message>\n<command-name>/review</command-name>' : content);
   log({ got: text });
   say({ type: 'system', subtype: 'init', session_id: process.argv.at(-1) });
   say({ type: 'user', isReplay: true });
