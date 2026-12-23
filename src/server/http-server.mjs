@@ -26,7 +26,9 @@ export function createHttpServer(routes) {
     // DNS-rebinding guard: only our own host names.
     const host = String(req.headers.host || '');
     if (host !== `127.0.0.1:${UI_PORT}` && host !== `localhost:${UI_PORT}`) return send(res, 403, { error: 'bad host' });
-    const url = new URL(req.url, `http://${host}`);
+    const base = `http://${host}`;
+    if (!URL.canParse(req.url, base)) return send(res, 400, { error: 'This address cannot be read.' });
+    const url = new URL(req.url, base);
     const p = url.pathname;
     try {
       if (await serveUiFile(req, res, p)) return;

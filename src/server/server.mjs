@@ -23,12 +23,14 @@ import { remoteRoutes } from './api/remote.mjs';
 import { telegramRoutes } from './api/telegram.mjs';
 import { createAppSettings } from './app-settings.mjs';
 import { createAwake } from './awake.mjs';
+import { checkArgs } from './command-policy.mjs';
 import { childEnv, loadEngine } from './engine.mjs';
 import { CONFIG_PATH, DATA_DIR, DEMO, ENGINE, PROXY_PORT, UI_PORT, checkEnvironment } from './environment.mjs';
 import { createHttpServer } from './http-server.mjs';
 import { createIde } from './ide.mjs';
-import { createJobs } from './jobs.mjs';
+import { createJobs, runCapture } from './jobs.mjs';
 import { createOverview } from './overview.mjs';
+import { createPoolActions } from './pool-actions.mjs';
 import { configuredPort, ensureConfig, readConfig } from './pool-config.mjs';
 import { createProxyProcess } from './proxy-process.mjs';
 import { portOpen, proxyStatus } from './proxy-status.mjs';
@@ -51,7 +53,7 @@ const jobs = createJobs();
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const ide = createIde({ dataDir: DATA_DIR, port: async () => (await configuredPort()) ?? PROXY_PORT });
 const { telegram, chats, tap, hook, runner, close: closeTelegram } = createTelegramService({
-  ide, overview: () => overview(),      // made below, asked for only when a message comes
+  ide, overview: () => overview(), pool: () => actions,      // made below, asked for only when a message comes
 });
 // Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
 const remote = createRemote({
@@ -62,6 +64,11 @@ const remote = createRemote({
 const order = createAccountOrder({ settings, views, settingsView, edit: remote });
 const activity = createActivity();
 const overview = createOverview({ proxy, settings, settingsView, views, awake, remote, activity });
+const actions = createPoolActions({
+  overview, remote, awake, syncAwake, checkArgs, runCapture,
+  orderly: order.orderly, isAutoOrder: order.isAuto, setAutoOrder: order.setAuto,
+  saveAppSettings: settings.save, startProxy: proxy.start, stopProxy: proxy.stop,
+});
 watchQuota({ telegram, views, settingsView });
 sampleActivity(activity);
 
@@ -74,9 +81,9 @@ onShutdown(() => {
 });
 
 const server = createHttpServer([
-  ...proxyRoutes({ overview, proxy, awake, settings, syncAwake }),
+  ...proxyRoutes({ actions, output: proxy.output }),
   ...commandRoutes({ jobs }),
-  ...accountRoutes({ order, remote }),
+  ...accountRoutes({ actions }),
   ...remoteRoutes({ remote }),
   ...telegramRoutes({ telegram, chats, runner, hook }),
   ...connectRoutes({ rules, ide, hook }),

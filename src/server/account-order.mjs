@@ -28,29 +28,22 @@ export function createAccountOrder({ settings, views, settingsView, edit }) {
     const next = autoOrder(list, { threshold: settingsView(cfg).threshold / 100 });
     if (next.every((a, i) => a === list[i] && a.priority === i)) return;
     await edit.editConfig({ op: 'order', accounts: next.map(a => ({ index: a.index, name: a.name })) });
-    await edit.reloadProxy();
+    return edit.reloadProxy();
   }
 
-  async function changeAuto(on) {
-    if (on === settings.current.autoOrder) return;
+  /** False when the order is stored, but the running proxy did not confirm that it took it over. */
+  async function setAuto(on) {
+    if (on === settings.current.autoOrder) return edit.reloadProxy();     // it may have refused the last time
     if (on) {
       await settings.save({ autoOrder: true, manual: {} });
       return applyAuto();
     }
     await edit.editConfig({ op: 'priorities', byId: settings.current.manual });
     await settings.save({ autoOrder: false, manual: {} });
-    await edit.reloadProxy();
-  }
-
-  async function changeByHand(accounts) {
-    if (settings.current.autoOrder) throw new Error('Auto order is on. Turn it off to set the order by hand.');
-    await edit.editConfig({ op: 'order', accounts });
-    await edit.reloadProxy();
+    return edit.reloadProxy();
   }
 
   setInterval(() => orderly(applyAuto).catch(e => console.error(`Auto order: ${e.message}`)), EVERY_MS).unref();
-  return {
-    setAuto: on => orderly(() => changeAuto(on)),
-    setByHand: accounts => orderly(() => changeByHand(accounts)),
-  };
+  // For pool-actions.mjs, which has the change by hand and puts every change in the queue.
+  return { orderly, isAuto: () => settings.current.autoOrder, setAuto };
 }

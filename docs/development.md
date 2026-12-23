@@ -45,9 +45,11 @@ file is created.
 | `command-policy.mjs`, `jobs.mjs`, `live-output.mjs` | Engine commands from the page, and their output |
 | `proxy-process.mjs`, `proxy-status.mjs`, `status-watch.mjs`, `activity.mjs`, `awake.mjs` | The proxy: start and stop, what it says, looking at it on a timer, requests per minute, keep awake |
 | `app-settings.mjs`, `account-order.mjs`, `auto-order.mjs` | The app's own settings, the order of the accounts |
+| `pool-actions.mjs` | What the window and Telegram can both change in the pool, with one set of checks |
+| `telegram.mjs`, `telegram-pool*.mjs` | The bot, and its commands for the pool |
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
-| `remote.mjs`, `tap.mjs`, `ide.mjs`, `rules.mjs` | Remote access, chats of other devices, IDE setup, global rules |
+| `remote.mjs`, `gateway-headers.mjs`, `tap.mjs`, `ide.mjs`, `rules.mjs` | Remote access, chats of other devices, IDE setup, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo, ending with the app |
 
 ## Tests
@@ -234,6 +236,12 @@ Two options let Telegram act on this computer. They are off by default and can o
   lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
   asks, and ends it (SIGTERM) before going on, but never while the agent is at work. Waking the open session
   from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
+- **The pool itself** (`src/server/telegram-pool*.mjs`): `/pool`, `/accounts`, `/proxy` and `/settings` show what the
+  window shows, each in one message that is edited. Reading always works; a change needs the second option and goes
+  through `src/server/pool-actions.mjs`, as the window's endpoints do. Buttons (`pool:…`) carry the value to set and
+  a hash of the account's id. A tap has no time in it, so it is answered first: when Telegram refuses that as too
+  old, or cannot be reached, nothing is done. What is stored but not taken over by the running proxy is reported as
+  that. Adding and signing in, keys, remote access and what Telegram may do stay in the app.
 - **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
   message and does not change the pick. Messages older than five minutes are not run.
 

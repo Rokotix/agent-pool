@@ -15,8 +15,11 @@ import { createTelegram } from './telegram.mjs';
 const SCAN_MS = 3000;
 const CLAUDE_MODELS = ['Default', 'Opus', 'Sonnet', 'Haiku'].map(name => ({ value: name.toLowerCase(), name }));
 
-/** @param overview what the app's own page shows, for the bot's quota commands */
-export function createTelegramService({ ide, overview }) {
+/**
+ * @param overview what the app's own page shows, for the bot's quota commands
+ * @param pool gives what createPoolActions() returns, for the bot's pool commands
+ */
+export function createTelegramService({ ide, overview, pool }) {
   // The chats of the user's other devices (see tap.mjs).
   const tap = createTap({ wanted: () => telegram.linked, onAnswer: (chat, a) => telegram.answer(chat, a) });
   const chats = createChats({
@@ -43,6 +46,7 @@ export function createTelegramService({ ide, overview }) {
     setModel: (chat, value) => deliver.routes.setModel(chat.id, value),
     state: (chat, change) => deliver.routes.state(chat.id, change),
     folder: chat => chats.source(chat.id)?.cwd || null,
+    pool,
     sendToAgent: (chat, msg, sure) => deliver.sendToAgent(chat, msg, sure),
     cancelRun: id => deliver.cancelRun(id),
   });
