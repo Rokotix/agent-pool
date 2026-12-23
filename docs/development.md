@@ -44,6 +44,9 @@ The `test/agent-*.test.mjs` files drive the real Claude Code program against the
 `PATH`, or from `CL=/path/to/claude`. Those that open a terminal need `python3` as well. Without them, and on
 Windows, these tests are skipped and say why.
 
+GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
+on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
+
 ## Desktop app
 
 The desktop app is the same UI in its own window. It starts the server itself, on its own Electron

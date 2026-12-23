@@ -1,0 +1,43 @@
+# Tests: `npm test` for every pull request and every push to main. The Release workflow calls this one
+# too, and builds nothing unless it passes.
+#
+# Claude Code is not installed on the runners, so the tests that drive it are skipped. Windows is not
+# here: the tests are not known to pass on it (one expects Unix file permissions).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # In a call from Release, github.workflow is that caller's name: its tests are never cancelled.
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'Tests' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 22 }
+          - { os: ubuntu-latest, node: 20 }
+          - { os: macos-15-intel, node: 22 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # The tests need no install scripts, which would fetch the desktop tooling's binaries.
+      - run: npm ci --ignore-scripts
+      - run: npm test
