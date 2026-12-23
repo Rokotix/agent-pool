@@ -172,7 +172,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   });
 
   // ── sending: in order, retried while Telegram cannot be reached ──
-  /** @returns the message; its `id` is there once Telegram has it, `trying` while it is sent. `dropped` takes it back */
+  /** @returns the message; `id` is there once Telegram has it, and `delivered` called; `trying`: is sent; `dropped` takes it back */
   function push(text, extra = {}, chat = null) {
     if (!cfg.chatId) return null;
     const m = { text, extra, chat, chatId: cfg.chatId, id: null };
@@ -198,6 +198,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
             });
           const sent = await m.trying;
           remember(sent, m.chat); drop(); error = null;
+          m.delivered?.();
         } catch (e) {
           if (e.code === 400 && !m.plain) { m.plain = true; continue; }      // formatting it did not take
           error = e.code === 403 ? 'The bot is blocked in Telegram. Unblock it to get messages.' : e.message;
@@ -761,9 +762,10 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     ask: (chat, { tool, input, signal }) => prompts.ask({ session: chat.id, tool, input, signal, chat: chat.id, label: `${plainLabel(chat)} (${chat.agent})` }),
     alert(line) { if (cfg.chatId && cfg.alerts) push(line); },
     notice(chat, text, cancelId) {
-      push(`**${plainLabel(chat)}**\n${text}`, cancelId ? { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } } : {}, cancelId || chat.id);
+      return push(`**${plainLabel(chat)}**\n${text}`, cancelId ? { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } } : {}, cancelId || chat.id);
     },
-    sending: sent.sending, turnEnded, runOver: sent.runOver, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
+    sending: sent.sending, queued: sent.queued, turnOver: sent.turnOver, turnEnded,
+    runOver: sent.runOver, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
     /** Whether the user waits for an answer to something sent from here. */
     awaits: id => sent.since(id) != null,
     /** Only one place can write to a chat at a time: the user decides. */

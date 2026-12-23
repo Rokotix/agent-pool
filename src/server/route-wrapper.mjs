@@ -88,6 +88,7 @@ function heard(line) {
   else if (m.type === 'system' && m.permissionMode && m.subtype !== 'init') mode = m.permissionMode;
   else if (m.type === 'system' && m.subtype === 'init') {
     busy = true; mode = m.permissionMode || mode;
+    tell({ begun: 1 });
     if (m.session_id && m.session_id !== session) { session = m.session_id; tell({ session }); }
     if (m.model && m.model !== model) { model = m.model; tell({ model }); }
   } else if (m.type === 'control_response') {

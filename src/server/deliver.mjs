@@ -51,9 +51,9 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
       }, MOVED_MS);
     },
     // A turn can end without an answer or a word about it.
-    ended(id) {
+    ended(id, again) {
       const at = Date.now();
-      setTimeout(() => scanAfresh().then(() => telegram.turnEnded(id, at)), ENDED_MS).unref();
+      setTimeout(() => scanAfresh().then(() => telegram.turnOver(id, at, again())), ENDED_MS).unref();
     },
     // What it still said or read is in the transcript: looked at before anything is concluded.
     closed(id) {
@@ -93,6 +93,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     let busy;
     try {
       ({ busy } = await routes.send(chat.id, msg));
+      if (busy) telegram.queued(chat.id);
       going.end(0);
       if (quitting) unsent.quit(chat, -going.n);
     } catch (e) {
