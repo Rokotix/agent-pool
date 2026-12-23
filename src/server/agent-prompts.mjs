@@ -13,7 +13,7 @@ export function createAgentPrompts({ chats, telegram, deliver }) {
   return async function onAsk(j, signal) {
     const id = String(j.session_id || '');
     if (!deliver.runner.busy(id)) {
-      if (!telegram.options.prompts && !deliver.routed.has(id)) return null;
+      if (!telegram.options.prompts && !telegram.awaits(id)) return null;
       if (!(await inPool(id)) || !telegram.follows(id)) return null;       // not in the pool, or not followed
     }
     const found = chats.list().find(c => c.id === id) || { id, agent: 'Claude', title: '' };

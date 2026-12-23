@@ -5,7 +5,6 @@ import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hookEntry, hookServer, setHooks } from './approvals.mjs';
-import { ROUTE_SOCK } from './deliver.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
 import { openEntry } from './open-chats.mjs';
 import { CAN_ROUTE, installWrapper } from './routes.mjs';
@@ -38,7 +37,7 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
   async function wrapEditors() {
     if (DEMO || !CAN_ROUTE) return;
     const on = telegram.options.control;
-    if (on) await installWrapper({ dir: DATA_DIR, sock: ROUTE_SOCK });
+    if (on) await installWrapper({ dir: DATA_DIR, sock: deliver.sock });
     wrapTaken = await ide.wrap(on ? WRAPPER : null, WRAPPER);
   }
 

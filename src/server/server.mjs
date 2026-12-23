@@ -53,7 +53,7 @@ const proxy = createProxyProcess({ onChange: syncAwake });
 const jobs = createJobs();
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const ide = createIde({ dataDir: DATA_DIR, port: async () => (await configuredPort()) ?? PROXY_PORT });
-const { telegram, chats, tap, hook, runner, close: closeTelegram } = createTelegramService({
+const { telegram, chats, tap, hook, deliver, close: closeTelegram } = createTelegramService({
   ide, overview: () => overview(), pool: () => actions,      // made below, asked for only when a message comes
 });
 // Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
@@ -86,7 +86,7 @@ const server = createHttpServer([
   ...commandRoutes({ jobs }),
   ...accountRoutes({ actions }),
   ...remoteRoutes({ remote }),
-  ...telegramRoutes({ telegram, chats, runner, hook }),
+  ...telegramRoutes({ telegram, chats, deliver, hook }),
   ...connectRoutes({ rules, ide, hook }),
 ]);
 
@@ -107,4 +107,4 @@ async function listen() {
   tellApp({ type: 'ready', url: `http://127.0.0.1:${UI_PORT}/` });
 }
 const syncHook = () => hook.sync().catch(e => console.error(`Telegram prompts: ${e.message}`));
-await startUp([readFiles, checkPort, remote.init, telegram.init, syncHook, listen]);
+await startUp([readFiles, checkPort, remote.init, telegram.init, syncHook, deliver.tellUnsent, listen]);

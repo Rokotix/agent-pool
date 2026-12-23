@@ -2,7 +2,7 @@
 
 import { readBody, send } from '../http-io.mjs';
 
-export function telegramRoutes({ telegram, chats, runner, hook }) {
+export function telegramRoutes({ telegram, chats, deliver, hook }) {
   /** Takes back the option that was just turned on, when it cannot be put in place. */
   async function takeBack(body) {
     if (!body.prompts && !body.control) return;
@@ -14,14 +14,14 @@ export function telegramRoutes({ telegram, chats, runner, hook }) {
     connect: body => telegram.connect(body.token),
     async disconnect() {
       await telegram.disconnect();
-      runner.close();
+      deliver.stop();
       await hook.sync();
     },
     follow: body => telegram.setFollow({ id: body.id, on: body.on, all: body.all, send: body.send }),
     async options(body) {
       if (!telegram.linked) throw new Error('Link Telegram first.');
       await telegram.setOptions(body);
-      if (body.control === false) runner.close();
+      if (body.control === false) deliver.stop();
       try {
         await hook.sync();
       } catch (e) {

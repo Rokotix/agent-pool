@@ -6,8 +6,8 @@ import { createChats } from './chats.mjs';
 import { createDeliver } from './deliver.mjs';
 import { demoChats } from './demo.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
-import { readConfig } from './pool-config.mjs';
-import { askIfUp } from './proxy-status.mjs';
+import { configuredPort, readConfig } from './pool-config.mjs';
+import { askIfUp, portOpen } from './proxy-status.mjs';
 import { createTap } from './tap.mjs';
 import { createTelegramHook } from './telegram-hook.mjs';
 import { createTelegram } from './telegram.mjs';
@@ -25,10 +25,7 @@ export function createTelegramService({ ide, overview, pool }) {
   const chats = createChats({
     getSessions: async () => (await askIfUp(await readConfig(), '/teamclaude/chats'))?.sessions || [],
     onUser: (chat, u) => telegram.said(chat, u),
-    onAnswer(chat, a) {
-      deliver.routed.delete(chat.id);
-      telegram.answer(chat, a);
-    },
+    onAnswer: (chat, a) => telegram.answer(chat, a),
     onStep: (chat, s) => telegram.step(chat, s),
     onResult: (id, call) => telegram.prompts.settle(id, call.tool, call.input),
   });
@@ -49,16 +46,23 @@ export function createTelegramService({ ide, overview, pool }) {
     pool,
     sendToAgent: (chat, msg, sure) => deliver.sendToAgent(chat, msg, sure),
     cancelRun: id => deliver.cancelRun(id),
+    dropWaiting: id => deliver.takeBack(id),
   });
-  const deliver = createDeliver({ chats, telegram, wrapTaken: () => hook.wrapTaken() });
+  const deliver = createDeliver({
+    dataDir: DATA_DIR, chats, telegram, wrapTaken: () => hook.wrapTaken(),
+    async proxyPort() {
+      const port = await configuredPort();
+      return port && await portOpen(port) ? port : null;
+    },
+  });
   const hook = createTelegramHook({ telegram, ide, deliver, onAsk: createAgentPrompts({ chats, telegram, deliver }) });
   setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, SCAN_MS).unref();
 
   return {
-    telegram, chats, tap, hook, runner: deliver.runner,
+    telegram, chats, tap, hook, deliver,
     close() {
       telegram.close();
-      deliver.runner.close();
+      deliver.stop({ quit: true });
       hook.close();
     },
   };

@@ -120,6 +120,7 @@ export function createQuota({ overview, send, edit }) {
   let seen = { at: 0, view: null };       // the last look at the accounts
   let shown = { id: null, at: 0 };        // the message that was changed last
   let quietUntil = 0;                     // Telegram asked to wait
+  let line = Promise.resolve();           // taps, one after the other: each looks at what the one before it changed
   async function message(only, wanted) {
     if (Date.now() - seen.at >= HOLD) seen = { view: await overview(), at: Date.now() };
     const pages = quotaPages(seen.view, only, seen.at), n = Math.min(Math.max(0, wanted), pages.length - 1);
@@ -132,6 +133,17 @@ export function createQuota({ overview, send, edit }) {
     return e.code === 400 ? 'This message can no longer be changed. Send /quota for a new one.'
       : 'Not updated: Telegram did not take it. Try again later.';
   }
+  async function change(data, id) {
+    const [, only, page, kind] = data.split(':'), now = Date.now();
+    if (now < quietUntil) return { notice: `Telegram allows no change right now. Try again in ${span(quietUntil - now)}.` };
+    if (kind === 'new' && shown.id === id && now - shown.at < HOLD) return { notice: 'Updated a moment ago.' };
+    const m = await message(only, Number(page) || 0).catch(() => null);
+    if (!m) return { notice: failed };
+    const failure = await edit(id, m.text, m.buttons).then(() => null, e => e), same = /not modified/.test(failure?.message);
+    if (failure && !same) return { notice: refused(failure) };
+    shown = { id, at: Date.now() };         // only now: after a failure the next tap tries again
+    return same ? { notice: 'Nothing has changed.' } : {};
+  }
   return {
     /** @returns {Promise<boolean>} whether the text was one of these commands, which is then answered */
     async command(text) {
@@ -143,16 +155,10 @@ export function createQuota({ overview, send, edit }) {
       return true;
     },
     /** A button under such a message. @returns {Promise<{ notice?: string }>} */
-    async press(data, id) {
-      const [, only, page, kind] = data.split(':'), now = Date.now();
-      if (now < quietUntil) return { notice: `Telegram allows no change right now. Try again in ${span(quietUntil - now)}.` };
-      if (kind === 'new' && shown.id === id && now - shown.at < HOLD) return { notice: 'Updated a moment ago.' };
-      const m = await message(only, Number(page) || 0).catch(() => null);
-      if (!m) return { notice: failed };
-      const failure = await edit(id, m.text, m.buttons).then(() => null, e => e), same = /not modified/.test(failure?.message);
-      if (failure && !same) return { notice: refused(failure) };
-      shown = { id, at: Date.now() };         // only now: after a failure the next tap tries again
-      return same ? { notice: 'Nothing has changed.' } : {};
+    press(data, id) {
+      const done = line.then(() => change(data, id));
+      line = done.catch(() => {});          // the caller is told; the next tap goes on
+      return done;
     },
   };
 }
