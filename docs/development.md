@@ -77,9 +77,10 @@ failed and 79 passed. The cause is the test harness, not the app. One confirmed 
 A second confirmed root cause is `test/support/api-world.mjs`, which links the engine into a throwaway folder with
 `symlinkSync`: on Windows that needs Developer Mode or admin rights, so it fails with `EPERM` and takes the eleven
 test files that use `apiWorld()` with it. **This one is a setting of the machine, not a fault in the code**: turn
-Windows Developer Mode on (Settings, System, For developers), which sets
-`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock\AllowDevelopmentWithoutDevLicense` to 1, and those
-eleven files stop failing for this reason. Switching it needs an elevated process. Developer Mode does nothing for
+Windows Developer Mode on (Settings, System, For developers) and those eleven files stop failing for this reason.
+Switching it needs an elevated process. It is said to be held under
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock`, which was where an unset value was found on the
+machine this was measured on; that detail is not what matters, the setting is. Developer Mode does nothing for
 the `cloudflared` cause above, which has to be fixed in the fixture. Other files fail for their own reasons, as
 early as `test/api-bad-address.test.mjs`. A whole run there does not even end: after the last file the runner
 hangs instead of printing its totals, and has to be stopped by hand, so the figures above were counted from what
@@ -88,6 +89,10 @@ it had printed by then.
 What does run on Windows is `node scripts/try-windows-editor.mjs`: it drives the launcher, a stand-in extension,
 a stand-in Claude Code and a stand-in Telegram through the whole way in a throwaway folder. It needs
 `npm run build:windows` first, and GitHub Actions runs both on every pull request and before every release.
+Beside the trial, the `windows` job of `test.yml` runs the test files that do pass there, named one by one:
+`windows-launcher`, `editor-pipe`, `editor-pipe-windows`, `editor-program-windows`, `telegram-delivery`,
+`telegram-take-back` and `telegram-next-turn`. The first four cover only what is different on Windows and skip
+themselves everywhere else, so that job is the only place they run at all.
 
 `npm run build:windows` compiles `src/windows/claude-in-editor.cs` and `win32-calls.cs` with the C# compiler that
 is part of Windows, and copies the Node it runs on, into `build/windows/` (git-ignored). When working from source
