@@ -50,7 +50,9 @@ const proxy = createProxyProcess({ onChange: syncAwake });
 const jobs = createJobs();
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const ide = createIde({ dataDir: DATA_DIR, port: async () => (await configuredPort()) ?? PROXY_PORT });
-const { telegram, chats, tap, hook, runner, close: closeTelegram } = createTelegramService({ ide });
+const { telegram, chats, tap, hook, runner, close: closeTelegram } = createTelegramService({
+  ide, overview: () => overview(),      // made below, asked for only when a message comes
+});
 // Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
 const remote = createRemote({
   dataDir: DATA_DIR, engineDir: ENGINE, childEnv, demo: DEMO, readConfig, tap,

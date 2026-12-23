@@ -46,9 +46,26 @@ file is created.
 | `proxy-process.mjs`, `proxy-status.mjs`, `status-watch.mjs`, `activity.mjs`, `awake.mjs` | The proxy: start and stop, what it says, looking at it on a timer, requests per minute, keep awake |
 | `app-settings.mjs`, `account-order.mjs`, `auto-order.mjs` | The app's own settings, the order of the accounts |
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
-| `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings |
+| `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
 | `remote.mjs`, `tap.mjs`, `ide.mjs`, `rules.mjs` | Remote access, chats of other devices, IDE setup, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo, ending with the app |
+
+## Tests
+
+```bash
+npm test                          # test/: the Telegram side, about a minute
+node scripts/smoke.mjs            # the app starts; --packaged after a build
+```
+
+The tests start the app from the source tree in throwaway folders, with a home of their own and free ports, so
+they can run next to a running Agent Pool. Telegram and the Messages API are fakes in `test/support/`.
+
+The `test/agent-*.test.mjs` files drive the real Claude Code program against the fake API. It is taken from
+`PATH`, or from `CL=/path/to/claude`. Those that open a terminal need `python3` as well. Without them, and on
+Windows, these tests are skipped and say why.
+
+GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
+on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
 
 ## Desktop app
 
@@ -184,6 +201,9 @@ tool calls are put into words (`src/server/words.mjs`).
 - **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
   sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
+- **Quota on request** (`src/server/telegram-quota.mjs`): `/quota`, `/claude` and `/codex` word what the app's
+  own page shows (`overview()`), so nothing is asked of Anthropic or OpenAI. A long list is one message in pages,
+  and Refresh changes it in place.
 
 Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
 
