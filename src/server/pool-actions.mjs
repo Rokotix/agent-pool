@@ -1,5 +1,6 @@
 // What the window's endpoints and the Telegram bot both do with the pool, with the same checks and the same queue.
-// Each throws with what to tell the user.
+// Each throws with what to tell the user. Changes give false when they are stored, but the running proxy did not
+// confirm that it took them over.
 
 export function createPoolActions({
   remote, orderly, isAutoOrder, setAutoOrder, saveAppSettings, awake, syncAwake, checkArgs, runCapture, startProxy, stopProxy, overview,
@@ -12,16 +13,18 @@ export function createPoolActions({
     setOrder: list => orderly(async () => {
       if (isAutoOrder()) throw new Error('Auto order is on. Turn it off to set the order by hand.');
       await remote.editConfig({ op: 'order', accounts: typeof list === 'function' ? await list() : list });
-      await remote.reloadProxy();
+      return remote.reloadProxy();
     }),
     setAutoOrder: on => orderly(() => setAutoOrder(on)),
     /** Stop serving when the chosen accounts are out of quota (engine/src/stop-guard.js). */
     async setStopRule({ mode, accounts }) {
       await remote.editConfig({ op: 'stop', mode, accounts });
-      await remote.reloadProxy();
+      return remote.reloadProxy();
     },
     async setAwake(on) {
-      if (on && !awake.supported) throw new Error('Keeping the computer awake needs the desktop app on this system.');
+      if (on && !awake.supported) {
+        throw Object.assign(new Error('Keeping the computer awake needs the desktop app on this system.'), { unsupported: true });
+      }
       await saveAppSettings({ keepAwake: on });
       syncAwake();
     },

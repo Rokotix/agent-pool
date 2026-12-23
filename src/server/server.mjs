@@ -736,7 +736,7 @@ async function applyAutoOrder() {
   const next = autoOrder(list, { threshold: settingsView(cfg).threshold / 100 });
   if (next.every((a, i) => a === list[i] && a.priority === i)) return;
   await remote.editConfig({ op: 'order', accounts: next.map(a => ({ index: a.index, name: a.name })) });
-  await remote.reloadProxy();
+  return remote.reloadProxy();
 }
 
 async function setAutoOrder(on) {
@@ -747,7 +747,7 @@ async function setAutoOrder(on) {
   }
   await remote.editConfig({ op: 'priorities', byId: appSettings.manual });
   await saveAppSettings({ autoOrder: false, manual: {} });
-  await remote.reloadProxy();
+  return remote.reloadProxy();
 }
 setInterval(() => orderly(applyAutoOrder).catch(e => console.error(`Auto order: ${e.message}`)), 60_000).unref();
 
@@ -919,7 +919,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/awake') {
       const { on } = await readBody(req);
-      try { await poolActions.setAwake(!!on); } catch (e) { return send(res, 409, { error: e.message }); }
+      try { await poolActions.setAwake(!!on); } catch (e) { return send(res, e.unsupported ? 409 : 500, { error: e.message }); }
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/capture') {

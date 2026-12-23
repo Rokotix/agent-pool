@@ -2,8 +2,8 @@
 // of buttons out. Nothing here changes anything. Buttons carry the value to set, never "the other one".
 
 import {
-  CHECKS, SPREAD_KEYS, THRESHOLDS, awakeText, capital, checkText, keyOf, kindOf, onOff, plain, providerName, proxyText, ruleText, runKey,
-  sessions, spreadAbout, spreadName, spreadOf, stateOf, stoppedText, usageOf,
+  CHECKS, SPREAD_KEYS, THRESHOLDS, awakeText, capital, checkText, keyOf, kindOf, notUsable, onOff, plain, providerName, proxyText, ruleText,
+  runKey, sessions, spreadAbout, spreadName, spreadOf, stateOf, stoppedText, usageOf,
 } from './telegram-pool-words.mjs';
 
 const PAGE = 10;
@@ -54,7 +54,7 @@ function accountChanges(s, a, i) {
   const key = keyOf(a), last = s.accounts.length;
   const place = n => button(`Move to place ${n}`, `place:${key}:${n}`);
   return [
-    s.up ? [button('Use it now', `use:${key}`)] : [],
+    !notUsable(s, a) ? [button('Use it now', `use:${key}`)] : [],
     [a.disabled ? button('Turn on', `on:${key}`) : button('Turn off', `off:${key}`)],
     [a.cordoned ? button('Take new conversations again', `open:${key}`) : button('Take no new conversations', `close:${key}`)],
     // Its own place is i + 1: to the top, one up, one down.
@@ -69,7 +69,7 @@ function account(s, control, key) {
     lines: [
       `${kindOf(a)}, place ${i + 1} of ${s.accounts.length}`, stateOf(a) ? `Now: ${stateOf(a)}` : null, usageOf(a) || null, '',
       s.autoOrder && 'The order is set automatically. Turn auto order off in /settings to move accounts.',
-      !s.up && 'The proxy is off, so it cannot be put to use now.',
+      notUsable(s, a) && `It cannot be put to use now: ${notUsable(s, a)}`,
     ],
     rows: [
       ...(control ? accountChanges(s, a, i) : []),

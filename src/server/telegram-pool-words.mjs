@@ -1,6 +1,7 @@
 // The state of the pool in words, for the messages of telegram-pool-views.mjs, and the choices they offer.
 
 import { createHash } from 'node:crypto';
+import { constants } from 'node:os';
 
 export const THRESHOLDS = [70, 80, 85, 90, 95, 98, 100];
 export const CHECKS = { 0: 'off', 60: 'every minute', 300: 'every 5 minutes', 900: 'every 15 minutes', 3600: 'every hour' };
@@ -18,11 +19,16 @@ export function plain(text, max = 60) {
   const all = [...String(text ?? '').toWellFormed().replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim()];
   return all.length > max ? `${all.slice(0, max - 1).join('')}…` : all.join('');
 }
-/** An error for the chat: its first line, without links, addresses and paths. */
-export const cleanError = text => plain(String(text).split('\n').find(l => l.trim()) || 'it did not say why.', 300)
-  .replace(/\b[a-z][a-z\d+.-]*:\/\/\S+/gi, '(address)')
-  .replace(/\b(localhost|\d+(\.\d+){3})(:\d+)?/g, '(address)')
-  .replace(/(^|[\s"'(])(~|[A-Z]:)?[\\/][^\s"')]+/g, '$1(file)');
+const ERRNO = new RegExp(`\\b(${Object.keys(constants.errno).join('|')})\\b`);
+/** An error for the chat: its first line, without addresses. Files and system codes say nothing there, and could show too much. */
+export function cleanError(text) {
+  const first = String(text ?? '').split('\n').find(l => l.trim());
+  if (!first) return 'it did not say why. Try it in the app.';
+  if (/[\\/]/.test(first) || ERRNO.test(first)) {
+    return 'the computer could not do it. Try it in the app there, and check that its disk is not full.';
+  }
+  return plain(first, 300).replace(/\b(localhost|\d+(\.\d+){3})(:\d+)?/g, '(address)');
+}
 
 /** What buttons call an account: the same after a rename or a reorder, and not its id. */
 export const keyOf = a => createHash('sha256').update(a.id ? `id:${a.id}` : `name:${a.name}`).digest('hex').slice(0, 12);
@@ -62,6 +68,13 @@ export function usageOf(a) {
   const { h5, d7 } = a.quota || {};
   const parts = [h5 != null && `5-hour quota ${percent(h5)}`, d7 != null && `week ${percent(d7)}`].filter(Boolean);
   return parts.length ? `${parts.join(', ')} used` : '';
+}
+
+/** Why an account cannot be put to use now, or null. The engine takes a like name for one it has not loaded. */
+export function notUsable(s, a) {
+  if (!s.up) return 'the proxy is off.';
+  if (!s.accounts.some(x => x.live)) return 'the proxy does not answer right now.';
+  return a.live ? null : 'the running proxy has not loaded this account. Sign in to it again in the app.';
 }
 
 export const sessions = n => `${n} active session${n === 1 ? '' : 's'}`;

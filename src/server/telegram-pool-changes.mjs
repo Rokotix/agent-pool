@@ -1,9 +1,12 @@
 // What the buttons of telegram-pool-views.mjs change. Each goes the way the window's changes go (pool-actions.mjs),
 // and returns what to say once the state, read again, shows it. Otherwise it throws with what to say.
 //
-// ctx: { pool: what createPoolActions() returns, ticks: message id -> ids chosen in it, progress: shows a line meanwhile }
+// ctx: { pool: what createPoolActions() returns, ticks: message id -> ids chosen in it, progress: shows a line meanwhile,
+//   notTaken: set when a change is stored but the running proxy did not take it over }
 
-import { CHECKS, SPREAD_KEYS, THRESHOLDS, checkText, keyOf, onOff, plain, runKey, spreadName, spreadOf } from './telegram-pool-words.mjs';
+import {
+  CHECKS, SPREAD_KEYS, THRESHOLDS, checkText, keyOf, notUsable, onOff, plain, runKey, spreadName, spreadOf,
+} from './telegram-pool-words.mjs';
 
 const START_MS = 15_000, STOP_MS = 12_000;
 const GONE = 'that account is no longer in the pool.', AS_IT_WAS = 'it is as it was.', NOT_OFFERED = 'that choice is no longer offered.';
@@ -14,9 +17,12 @@ async function find(ctx, key) {
   if (!a) throw new Error(GONE);
   return { s, a, name: plain(a.name) };
 }
+/** Notes when a change is stored but the running proxy goes on without it. */
+const taken = (ctx, confirmed) => { if (confirmed === false) ctx.notTaken = true; };
 async function engine(ctx, args) {
   const r = await ctx.pool.command(args);
   if (r.code !== 0) throw new Error(r.err || r.out);
+  taken(ctx, !/did not reload/.test(r.err));
   return r;
 }
 /** The engine goes by the name, for some commands without looking at capitals: refused when that could mean another. */
@@ -30,32 +36,34 @@ function nameFor({ s, a }) {
 // ── accounts ──
 async function use(ctx, key) {
   const found = await find(ctx, key), name = nameFor(found);
-  if (!found.s.up) throw new Error('the proxy is off.');
+  const why = notUsable(found.s, found.a);
+  if (why) throw new Error(why);
   const { err } = await engine(ctx, ['switch', name]);
   if (/will not route/.test(err)) return `${found.name} is chosen, but it cannot be used right now, so requests go to another account.`;
   if (!(await ctx.pool.overview()).currents.includes(name)) throw new Error('the pool still uses another account.');
   return `${found.name} is in use now.`;
 }
-/** A switch of an account. Nothing is run when it stands as wanted. */
+/** A switch of an account. Run also when it stands as wanted: the proxy may not have taken it over the last time. */
 const flag = (field, want, verb, said) => async (ctx, key) => {
   const found = await find(ctx, key);
-  if (found.a[field] === want) return `${found.name} ${said} already.`;
   await engine(ctx, [verb, nameFor(found)]);
   if ((await find(ctx, key)).a[field] !== want) throw new Error(AS_IT_WAS);
-  return `${found.name} ${said} now.`;
+  return `${found.name} ${said} ${found.a[field] === want ? 'already' : 'now'}.`;
 };
 async function place(ctx, key, value) {
-  const { s, name } = await find(ctx, key), n = Number(value);
+  const { name } = await find(ctx, key), n = Number(value);
   const at = list => list.findIndex(x => keyOf(x) === key);
-  if (!Number.isInteger(n) || n < 1 || n > s.accounts.length) throw new Error('the list is shorter now.');
-  if (at(s.accounts) === n - 1) return `${name} is in place ${n} already.`;
-  await ctx.pool.setOrder(async () => {
-    const list = (await ctx.pool.overview()).accounts, from = at(list);
+  let from;
+  taken(ctx, await ctx.pool.setOrder(async () => {
+    const list = (await ctx.pool.overview()).accounts;
+    from = at(list);
     if (from < 0) throw new Error(GONE);
+    if (!Number.isInteger(n) || n < 1 || n > list.length) throw new Error('the list is shorter now.');
     list.splice(n - 1, 0, ...list.splice(from, 1));
     return list.map(x => ({ index: x.index, name: x.name }));
-  });
-  return `${name} is in place ${at((await ctx.pool.overview()).accounts) + 1} now.`;
+  }));
+  const now = at((await ctx.pool.overview()).accounts) + 1;
+  return `${name} is in place ${now} ${from === now - 1 ? 'already' : 'now'}.`;
 }
 
 // ── proxy ──
@@ -117,14 +125,14 @@ async function rule(ctx, mode, more, id) {
   if (!['off', 'all', 'any'].includes(mode)) throw new Error(NOT_OFFERED);
   const ticked = ctx.ticks.get(id);
   if (mode !== 'off' && !ticked) throw new Error('what was chosen in this message is no longer known. Choose the accounts again.');
-  await ctx.pool.setStopRule({ mode, accounts: mode === 'off' ? [] : [...ticked] });
+  taken(ctx, await ctx.pool.setStopRule({ mode, accounts: mode === 'off' ? [] : [...ticked] }));
   const set = (await ctx.pool.overview()).settings.stop;
   if (set.mode !== mode) throw new Error(AS_IT_WAS);
   if (mode === 'off') return 'Stop when out of quota is off now.';
   return `Saved for ${set.accounts.length} account${set.accounts.length === 1 ? '' : 's'}.`;
 }
 
-/** What a button does, and the view that shows afterwards: the name of one, or how it follows from the button. */
+/** What a button does, and the view that shows afterwards with what it is about. */
 export const CHANGES = {
   use: [use, key => ['account', key]],
   place: [place, key => ['account', key]],
@@ -134,7 +142,8 @@ export const CHANGES = {
   open: [flag('cordoned', false, 'uncordon', 'takes new conversations'), key => ['account', key]],
   start: [start, () => ['proxy']],
   stop: [stop, () => ['proxy']],
-  auto: [setting(SWITCH, (ctx, v) => ctx.pool.setAutoOrder(v === 'on'), s => onOff(s.autoOrder), v => `Auto order is ${v} now.`),
+  auto: [setting(SWITCH, async (ctx, v) => taken(ctx, await ctx.pool.setAutoOrder(v === 'on')), s => onOff(s.autoOrder),
+    v => `Auto order is ${v} now.`),
     () => ['settings']],
   awake: [setting(SWITCH, (ctx, v) => ctx.pool.setAwake(v === 'on'), s => onOff(s.awake.wanted), v => `Keep awake is ${v} now.`),
     () => ['settings']],
@@ -148,5 +157,6 @@ export const CHANGES = {
     v => `Sessions are spread like this now: ${spreadName(v)}.`), () => ['settings']],
   tick: [tick(true), (key, page) => ['ticks', page]],
   untick: [tick(false), (key, page) => ['ticks', page]],
-  rule: [rule, () => ['rule']],
+  // Not saved: what was chosen stays, to be saved again.
+  rule: [rule, (mode, page, done) => [done ? 'rule' : 'ticks']],
 };
