@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CHAT, agent, clear, fake, find, openChat, refuse, say, seconds, shown, sleep, tap, tg, until, write,
+  CHAT, DAY, agent, clear, fake, find, openChat, refuse, say, seconds, shown, sleep, tap, tg, until, write,
 } from './support/telegram-window.mjs';
 
 test('a second /clear while the first one ends is not lost', async () => {
@@ -61,4 +61,43 @@ test('messages that are deleted are not edited later', async () => {
   await asked;
   await sleep(200);
   assert.deepEqual(fake.calls.slice(from).filter(c => c.method === 'editMessageText').map(c => c.b.message_id), [m.id]);
+});
+
+const oneCopy = () => {
+  assert.equal(parts(), 7);
+  assert.equal(shown().filter(m => /plan above/.test(m.text)).length, 1);
+};
+for (const nth of [1, 4, 8]) {
+  test(`a second /clear while message ${nth} of a plan waits for a 429: one whole plan is left`, async () => {
+    await askPlan();
+    let sends = 0;
+    fake.trouble = m => m === 'sendMessage' && ++sends === nth ? refuse(429, 'Too Many Requests: retry after 1', { retry_after: 1 }) : null;
+    write('/clear');
+    await until('the refusal', () => sends >= nth);
+    write('/clear');
+    await until('the note', () => find(/was emptied/));
+    await sleep(300);
+    oneCopy();
+    assert.equal(shown().length, 9);
+  });
+}
+
+test('/clear while a plan is still arriving: one whole plan is left', async () => {
+  tg.ask(CHAT, PLAN);
+  await until('its first part', () => parts());
+  await clear(/was emptied/);
+  await sleep(500);
+  oneCopy();
+});
+
+test('a copy that Telegram did not delete closes with the answer', async () => {
+  const asked = tg.ask(CHAT, { tool: 'Bash', input: { command: 'ls', description: 'List files' } });
+  const old = await until('the request', () => find(/List files/));
+  old.date = seconds() - 3 * DAY;
+  await clear();
+  const copy = shown().findLast(m => /List files/.test(m.text));
+  assert.notEqual(copy.id, old.id);
+  tap(copy.id, copy.markup.inline_keyboard[0][0].callback_data);
+  await asked;
+  await until('both closed', () => [old, copy].every(m => /Accepted/.test(m.text)));
 });

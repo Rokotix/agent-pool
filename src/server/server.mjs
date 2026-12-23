@@ -606,8 +606,11 @@ async function sendToAgent(chat, msg, sure = false) {
   if (src.kind !== 'claude') throw new Error('Codex chats can only be read here. Claude Code chats take messages.');
   if (routes.has(chat.id)) {
     routed.add(chat.id);
-    telegram.fromHere(chat.id, msg.text);
-    const { busy } = await routes.send(chat.id, msg);
+    const undo = telegram.fromHere(chat.id, msg.text);
+    const { busy } = await routes.send(chat.id, msg).catch(e => {
+      undo();
+      throw e;
+    });
     await telegram.expectAnswer(chat.id);
     return telegram.notice(chat, busy ? 'Sent. The agent is at work and reads it at its next step.' : 'Working on it.', chat.id);
   }
@@ -627,24 +630,28 @@ async function sendToAgent(chat, msg, sure = false) {
   if (state === 'open' && !(await openChats.close(chat.id))) throw new Error('it could not be closed on the computer. Close it there and send this again.');
   const taken = state !== 'closed' && !src.oneOff;
   runPort = port;
-  telegram.fromHere(chat.id, msg.text);
-  runner.run({
+  const undo = telegram.fromHere(chat.id, msg.text);
+  const run = {
     session: chat.id, cwd: src.cwd, text: msg.text, images: msg.images, model: telegram.modelOf(chat.id), effort: telegram.effortOf(chat.id), mode: telegram.modeOf(chat.id),
     onEnd({ error, cancelled }) {
       if (error) telegram.notice(chat, `${error}`);
       else if (cancelled) telegram.notice(chat, 'Stopped.');
-      telegram.runEnded(chat.id);
-      // The answer goes out before the next turn begins. Looked at twice, as a look under way may miss the last lines.
-      const look = () => chats.scan().catch(() => {});
-      look().then(look).then(async () => {
-        if (!runner.busy(chat.id)) telegram.runEnded(chat.id);
+      telegram.runEnded(chat.id, Date.now());
+      // The answer goes out before the next turn begins.
+      chats.scan().catch(() => {}).then(async () => {
         const next = waiting.get(chat.id);
         waiting.delete(chat.id);
         if (!next || !telegram.options.control) return;
         try { await sendToAgent(chat, joined(next)); } catch (e) { telegram.notice(chat, `Not sent: ${e.message}`); }
       });
     },
-  });
+  };
+  try {
+    runner.run(run);
+  } catch (e) {
+    undo();
+    throw e;
+  }
   await telegram.expectAnswer(chat.id);
   telegram.notice(chat, `Working on it.${taken ? `\n\nBack at the computer, open this chat again${chat.where === 'IDE' ? ' from the chat history of your editor, or' : ''} with:\n\`claude --resume ${chat.id}\`` : ''}`, chat.id);
 }

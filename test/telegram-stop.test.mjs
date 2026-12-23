@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   CHAT, agent, clear, fake, find, openChat, say, seconds, tg, until, write,
+  sleep,
 } from './support/telegram-window.mjs';
 
 test('/stop: stops the open chat, and says so when there is nothing to stop', async () => {
@@ -39,7 +40,7 @@ test('an agent that has ended is not called at work', async () => {
   await openChat();
   agent.open = false;
   tg.fromHere(CHAT.id, 'Do it');
-  tg.runEnded(CHAT.id);
+  tg.runEnded(CHAT.id, Date.now());
   await say('/stop', /Nothing is running/);
   await tg.setFollow({ id: CHAT.id, on: false });
   tg.said(CHAT, { text: 'typed on the computer', at: Date.now() });
@@ -55,4 +56,34 @@ test('what waited for a stopped agent is dropped, and that is said', async () =>
   await say('/stop', /Stopping… 2 messages that were waiting were not sent\./);
   agent.waiting = ['one'];
   await say('/stop', /Stopping… 1 message that was waiting was not sent\./);
+});
+
+test('a turn from before the end of a run is not called unanswered', async () => {
+  await openChat();
+  agent.open = false;
+  const at = Date.now() - 1000;
+  agent.turns = [{ user: 'Do it', at }];
+  tg.runEnded(CHAT.id, Date.now());
+  tg.step(CHAT, { at, text: 'Read a file' });      // read from the transcript after the end
+  await say('/stop', /Nothing is running/);
+  assert.doesNotMatch((await clear()).text, /at work/);
+  agent.turns.push({ user: 'More', at: Date.now() + 1 });
+  await say('/stop', /at work where/);
+});
+
+test('an answer from before the last message does not end the work on it', async () => {
+  await openChat();
+  tg.fromHere(CHAT.id, 'More');
+  tg.answer(CHAT, { text: 'Done with the first', at: Date.now() - 5000 });
+  await say('/stop', /Stopping/);
+});
+
+test('a message that did not get there leaves the agent as it was', async () => {
+  await openChat();
+  tg.fromHere(CHAT.id, 'Do it')();
+  await say('/stop', /Nothing seems to be running/);
+  tg.fromHere(CHAT.id, 'Do it');
+  await sleep(5);
+  tg.fromHere(CHAT.id, 'More')();
+  await say('/stop', /Stopping/);
 });

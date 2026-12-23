@@ -59,11 +59,12 @@ function whole(tool, input) {
 
 /**
  * The open requests. `ui` sends, edits: ask(text, buttons, chatId) -> message id; edit(id, text, buttons);
- * file(name, text, chatId).
+ * file(name, text, chatId); say(text, chatId) -> its messages, sent in the background: { id, dropped, trying }.
  */
 export function createPrompts(ui) {
   const open = new Map();        // request id -> prompt
   const byMessage = new Map();   // Telegram message id -> { p: prompt, q: number of the question in it }
+  const stale = new Set();       // ids of messages that were sent again, to be deleted
 
   function finish(p, decision, note) {
     if (!open.delete(p.id)) return;
@@ -79,25 +80,18 @@ export function createPrompts(ui) {
   }
   /**
    * Sends what p.view() says now. One at a time for a request, so that only one message of it is open.
-   * note: what became of the message before. top: send again what is shown, if that is not after this message.
+   * note: what became of the message before. top: send all of it again, if any of it is not after this message.
    */
   function show(p, { note, top } = {}) {
     const run = p.turn.then(async () => {
-      if (!open.has(p.id) || (top && (!(p.message <= top) || p.shown !== p.q))) return;
+      if (!open.has(p.id) || (top && (p.shown !== p.q || ![p.message, ...p.plan.map(m => m.id)].some(id => id && id <= top)))) return;
       if (note) await close(p, note);
       if (!open.has(p.id)) return;
       const q = p.q, { before, text, buttons } = p.view();
-      if (before && !top) ui.say(before, p.chat);
-      else if (before) {
-        // The old one goes only once this is there. Tried again for the same /clear, it goes on where it stopped.
-        if (p.resent?.top !== top) p.resent = { top, parts: 0 };
-        for (const part of split(before).slice(p.resent.parts)) {
-          await ui.ask(part, [], p.chat);
-          p.resent.parts++;
-        }
-      }
+      if (before && !top) p.plan = ui.say(before, p.chat) || [];
+      if (top) await planAgain(p, before, top);
       const message = await ui.ask(text, buttons, p.chat);
-      if (top) p.older.push(p.message);
+      if (top) await replaced(p);
       Object.assign(p, { message, text, shown: q });
       if (!open.has(p.id)) return void close(p, p.note);      // answered while it was being sent
       byMessage.set(message, { p, q });
@@ -106,6 +100,22 @@ export function createPrompts(ui) {
     });
     p.turn = run.catch(() => {});
     return run;
+  }
+  /** Sends the plan again. Tried again for the same /clear, it goes on where it stopped. */
+  async function planAgain(p, before, top) {
+    if (p.resent?.top !== top) p.resent = { top, plan: [] };
+    for (const part of split(before || '').slice(p.resent.plan.length)) p.resent.plan.push({ id: await ui.ask(part, [], p.chat) });
+  }
+  /** All of the request is there again: what there was of it before can go, also what is still on its way. */
+  async function replaced(p) {
+    for (const m of p.plan) {
+      m.dropped = true;
+      await m.trying?.catch(() => {});
+      if (m.id) stale.add(m.id);
+    }
+    stale.add(p.message);
+    p.older.push(p.message);
+    p.plan = p.resent.plan;
   }
   const qButtons = (p, q) => [
     ...q.options.map((o, i) => [{ text: `${p.picked.has(i) ? '[x] ' : ''}${o.label}`.slice(0, 100), callback_data: `q:${p.id}:${p.q}:${i}` }]),
@@ -134,7 +144,7 @@ export function createPrompts(ui) {
     /** Resolves with the hook's answer; null leaves the question to the computer. `signal` aborts when it was answered there. */
     ask({ session, tool, input, label, chat, signal }) {
       return new Promise(resolve => {
-        const p = { id: randomBytes(5).toString('hex'), session, tool, input: input || {}, label, chat, resolve, at: Date.now(), q: 0, older: [], turn: Promise.resolve() };
+        const p = { id: randomBytes(5).toString('hex'), session, tool, input: input || {}, label, chat, resolve, at: Date.now(), q: 0, older: [], plan: [], turn: Promise.resolve() };
         open.set(p.id, p);
         signal?.addEventListener('abort', () => finish(p, null, 'No longer waiting.'), { once: true });
         let sent;
@@ -160,10 +170,17 @@ export function createPrompts(ui) {
         sent.catch(() => finish(p, null, ''));    // Telegram cannot be reached: ask on the computer only
       });
     },
-    /** Before the messages up to `top` are deleted: asks again below what still waits. Throws when that fails; then none may be deleted. */
-    async askAgain(top) { for (const p of [...open.values()]) await show(p, { top }); },
-    /** The messages with these ids are gone. */
-    deleted(low, top) { for (const p of open.values()) p.older = p.older.filter(id => id < low || id > top); },
+    /** Before the messages up to `top` are deleted: asks again below what still waits. Throws when that fails; then none may be deleted.
+     *  Returns the ids after `top` that are to be deleted too: a copy that an earlier /clear sent, or was sending. */
+    async askAgain(top) {
+      for (const p of [...open.values()]) await show(p, { top });
+      return [...stale].filter(id => id > top);
+    },
+    /** @param gone (id) => whether that message was deleted */
+    deleted(gone) {
+      for (const id of stale) if (gone(id)) stale.delete(id);
+      for (const p of open.values()) p.older = p.older.filter(id => !gone(id));
+    },
     /** A button press. Returns the short notice shown in Telegram. */
     press(data) {
       const [kind, id, a, b] = data.split(':'), p = open.get(id);

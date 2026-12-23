@@ -57,10 +57,19 @@ const say = text => {
 const heard = pattern => until(String(pattern), () => sent.find(m => pattern.test(m.text)));
 const runs = () => existsSync(at('runs')) ? readFileSync(at('runs'), 'utf8').trim().split('\n') : [];
 
+/** Writes down what it is asked, as Claude Code does. Then it fails, or works until it is stopped. */
+function fakeClaude() {
+  const { appendFileSync, readFileSync: read } = require('node:fs'), content = read(0, 'utf8');
+  const line = { type: 'user', entrypoint: 'sdk-cli', timestamp: new Date().toISOString(), message: { role: 'user', content } };
+  process.on('SIGINT', () => process.exit(130));
+  appendFileSync(process.env.FAKE_TRANSCRIPT, `${JSON.stringify(line)}\n`);
+  appendFileSync(process.env.FAKE_RUNS, 'run\n');
+  setTimeout(() => process.exit(1), /FAIL/.test(content) ? 200 : 60_000);
+}
+
 async function startApp() {
   for (const d of ['data', 'work', 'bin', 'claude/projects/p']) mkdirSync(at(d), { recursive: true });
-  // It works until it is stopped.
-  writeFileSync(at('bin/claude'), '#!/bin/sh\necho run >> "$FAKE_RUNS"\ntrap "exit 130" INT\nwhile :; do sleep 0.1; done\n');
+  writeFileSync(at('bin/claude'), `#!${process.execPath}\n(${fakeClaude})();\n`);
   chmodSync(at('bin/claude'), 0o755);
   const line = { type: 'assistant', entrypoint: 'sdk-cli', cwd: at('work'), timestamp: new Date(Date.now() - 60_000).toISOString() };
   const message = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'from before' }] };
@@ -75,6 +84,7 @@ async function startApp() {
     ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !FOREIGN.test(k))),
     HOME: dir, CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), AP_DATA_DIR: at('data'),
     UI_PORT: String(ui), TC_PORT: String(proxy), PATH: `${at('bin')}${delimiter}${process.env.PATH}`, AP_TELEGRAM_API: `http://127.0.0.1:${bot}`, FAKE_RUNS: at('runs'),
+    FAKE_TRANSCRIPT: at(`claude/projects/p/${SESSION}.jsonl`),
   } });
   const url = `http://127.0.0.1:${ui}`;
   const page = await until('the app', () => fetch(url).then(r => r.text()).catch(() => null));
@@ -85,7 +95,15 @@ async function startApp() {
   };
 }
 
-test('/stop ends the run, and the messages that waited do not start another', { skip: process.platform === 'win32' }, async () => {
+const LOOKED = 3500;      // by then the app has read the transcript again
+const reply = async pattern => {
+  const from = sent.length;
+  say('/stop');
+  await until(String(pattern), () => sent.slice(from).find(m => pattern.test(m.text)));
+};
+
+const skip = process.platform === 'win32';
+test('/stop ends the run, and nothing that has ended or did not start is called at work', { skip }, async () => {
   const api = await startApp();
   const { link } = await api('/api/telegram/connect', { token: `123456789:${'A'.repeat(35)}` });
   say(`/start ${link.split('=')[1]}`);
@@ -105,8 +123,15 @@ test('/stop ends the run, and the messages that waited do not start another', { 
   say('/stop');
   await heard(/Stopping… 2 messages that were waiting were not sent\./);
   await heard(/\nStopped\.$/);
-  await sleep(1500);
+  await sleep(LOOKED);
   assert.equal(runs().length, 1, 'nothing started by itself');
-  say('/stop');
-  await heard(/Nothing is running in this chat/);
+  await reply(/Nothing is running in this chat/);
+  say('FAIL');
+  await heard(/claude exited \(1\)/);
+  await sleep(LOOKED);
+  await reply(/Nothing is running in this chat/);
+  rmSync(at('work'), { recursive: true });
+  say('Do it again');
+  await heard(/The folder of that chat is gone/);
+  await reply(/Nothing is running in this chat/);
 });

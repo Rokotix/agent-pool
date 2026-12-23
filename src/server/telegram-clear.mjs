@@ -22,7 +22,7 @@ const why = e => e.code === 429 ? `Telegram limits how fast messages are removed
 /** The message at the end. */
 function outcome(run, error) {
   if (error) return `This window was not ${run.begun ? 'fully ' : ''}emptied. ${why(error)} ${GOES_ON}`;
-  if (run.refused) {
+  if (run.refused.size) {
     return 'This window was emptied, except for messages Telegram does not let a bot remove, such as those over two days old. '
       + `Remove them in Telegram itself. ${GOES_ON}`;
   }
@@ -31,8 +31,9 @@ function outcome(run, error) {
 
 /**
  * call(method, body): the Bot API. link(): { chatId, token } now. wait(ms). say(text): in order, retried.
- * askAgain(top): sends what waits for an answer once more; nothing is deleted before that is done.
- * emptied(low, top): the messages with these ids are gone. hint(): async, words for the end of the last message.
+ * askAgain(top): sends what waits for an answer once more; nothing is deleted before that is done. Returns ids after
+ * `top` that are to go too. emptied(gone): messages were deleted, those for which gone(id) is true.
+ * hint(): async, words for the end of the last message.
  * @returns {(id: number) => Promise<void>} empties the window up to this message
  */
 export function createClear({ call, link, wait, say, askAgain, emptied, hint }) {
@@ -73,7 +74,12 @@ export function createClear({ call, link, wait, say, askAgain, emptied, hint }) 
   /** Deletes from `top` down to `floor`, newest first. */
   async function walk(top, floor, run) {
     run.low = top + 1;
-    await attempt(() => askAgain(top), run);
+    let copies = [];
+    await attempt(async () => { copies = await askAgain(top); }, run);
+    for (; copies.length; copies = copies.slice(BATCH)) {
+      const ids = copies.slice(0, BATCH);
+      if (await remove(ids, run)) ids.forEach(id => run.copies.add(id));
+    }
     const halves = [], last = Math.max(floor, top - MAX_IDS + 1);
     let next = top;
     while (halves.length || next >= last) {
@@ -82,7 +88,8 @@ export function createClear({ call, link, wait, say, askAgain, emptied, hint }) 
       const ids = Array.from({ length: high - low + 1 }, (_, i) => high - i);
       if (await remove(ids, run)) { run.low = low; continue; }
       if (high === low) {
-        if (++run.refused >= MAX_REFUSED) return;
+        run.refused.add(low);
+        if (run.refused.size >= MAX_REFUSED) return;
         continue;
       }
       const middle = Math.floor((high + low) / 2);
@@ -98,7 +105,7 @@ export function createClear({ call, link, wait, say, askAgain, emptied, hint }) 
     running = true;
     const { chatId, token } = link();
     const run = {
-      chatId, until: Date.now() + MAX_MS, misses: 0, refused: 0, begun: false, cut: false, low: 0,
+      chatId, until: Date.now() + MAX_MS, misses: 0, refused: new Set(), copies: new Set(), begun: false, cut: false, low: 0,
       linked: () => link().chatId === chatId && link().token === token,
     };
     let top = 0, error = null, more = '';
@@ -107,7 +114,8 @@ export function createClear({ call, link, wait, say, askAgain, emptied, hint }) 
         const floor = top + 1;
         top = target;
         await walk(top, floor, run).catch(e => { error = e; });
-        if (run.linked() && run.low <= top) emptied(run.low, top);
+        const from = run.low, to = top;
+        if (run.linked()) emptied(m => run.copies.has(m) || (m >= from && m <= to && !run.refused.has(m)));
         more = await hint().catch(() => '');       // in here, as another /clear can come meanwhile
       }
       if (run.linked()) say(outcome(run, error) + more);

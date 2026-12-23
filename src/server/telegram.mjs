@@ -150,7 +150,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     catch (e) { if (e.code !== 400 || /not modified/.test(e.message)) throw e; return call(method, { ...base, text: text.slice(0, 4096) }); }
   }
   const prompts = createPrompts({
-    say: (text, chat) => split(tables(text)).forEach(p => push(p, {}, chat)),
+    say: (text, chat) => split(tables(text)).map(p => push(p, {}, chat)).filter(Boolean),
     async file(name, text, chat) {
       const form = new FormData();
       form.set('chat_id', String(cfg.chatId)); form.set('disable_notification', 'true');
@@ -166,7 +166,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   });
 
   // ── sending: in order, retried while Telegram cannot be reached ──
-  /** @returns the message; its `id` is there once Telegram has it */
+  /** @returns the message; its `id` is there once Telegram has it, `trying` while it is sent. `dropped` takes it back */
   function push(text, extra = {}, chat = null) {
     if (!cfg.chatId) return null;
     const m = { text, extra, chat, chatId: cfg.chatId, id: null };
@@ -181,12 +181,16 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     try {
       while (queue.length && cfg.chatId) {
         const m = queue[0], drop = () => { if (queue[0] === m) queue.shift(); };
-        if (m.chatId !== cfg.chatId) { drop(); continue; }
+        if (m.chatId !== cfg.chatId || m.dropped) { drop(); continue; }
         // Every message without buttons of its own brings the ones under the text field, in case they were lost.
         const base = { chat_id: m.chatId, link_preview_options: { is_disabled: true }, ...(m.extra.reply_markup ? {} : menu()), ...m.extra };
         try {
-          const sent = await call('sendMessage', m.plain ? { ...base, text: m.text } : { ...base, text: toHtml(m.text), parse_mode: 'HTML' });
-          m.id = sent?.message_id;
+          m.trying = call('sendMessage', m.plain ? { ...base, text: m.text } : { ...base, text: toHtml(m.text), parse_mode: 'HTML' })
+            .then(x => {
+              m.id = x?.message_id;
+              return x;
+            });
+          const sent = await m.trying;
           remember(sent, m.chat); drop(); error = null;
         } catch (e) {
           if (e.code === 400 && !m.plain) { m.plain = true; continue; }      // formatting it did not take
@@ -218,7 +222,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   }
   function answer(chat, a) {
     const since = followedSince(chat.id);
-    atWork.delete(chat.id);       // also when the answer is not sent
+    rests(chat.id, a.at);         // also when the answer is not sent
     if (!cfg.chatId || since == null || a.at < since || repeated(a.at, a.text)) return;
     prompts.settleAll(chat.id, a.at);
     live.delete(chat.id); expected.delete(chat.id);
@@ -232,8 +236,8 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   const quote = t => '```said\n' + t.trim().replace(/^```/gm, '') + '\n```';
   function said(chat, u) {
     if (!cfg.chatId) return;
-    if (u.stopped) return void atWork.delete(chat.id);
-    if (u.at > Date.now() - 60_000) works(chat.id);
+    if (u.stopped) return rests(chat.id, u.at);
+    if (u.at > Date.now() - 60_000) works(chat.id, u.at);
     const i = own.findIndex(o => o.id === chat.id && o.text === bare(u.text));
     const since = chosenSince(chat.id);
     if (i >= 0) own.splice(i, 1);
@@ -262,7 +266,14 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
 
   // ── "typing…" while the agent of the open chat is at work ──
   const atWork = new Map();       // chat id -> when it last did something
-  const works = id => { atWork.delete(id); atWork.set(id, Date.now()); if (atWork.size > 200) atWork.delete(atWork.keys().next().value); };
+  const endedAt = new Map();      // chat id -> when the last run in the background was over: what came before is not worked on
+  const keepAt = (map, id, at) => {
+    map.delete(id); map.set(id, at);
+    if (map.size > 200) map.delete(map.keys().next().value);
+  };
+  const works = (id, at) => { if (!(at <= endedAt.get(id))) keepAt(atWork, id, Math.max(at, atWork.get(id) || 0)); };
+  /** A turn was over then. What was sent to the agent after that is still to come. */
+  const rests = (id, at) => { if (!(atWork.get(id) > at)) atWork.delete(id); };
   let typingAt = 0;
   setInterval(() => {
     const id = cfg.current, at = atWork.get(id);
@@ -286,7 +297,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   function step(chat, s) {
     const since = followedSince(chat.id), open = s.full && chat.id === cfg.current;
     if (!cfg.chatId || since == null || s.at < since || repeated(s.at, s.text)) return;
-    if (s.at > Date.now() - 60_000) works(chat.id);
+    if (s.at > Date.now() - 60_000) works(chat.id, s.at);
     // What the agent writes on the way, in the chat that is open here: a message of its own, whole and at once.
     if (open) {
       const text = prose(s.full).trim();
@@ -375,7 +386,10 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     }).finally(() => { naming = null; });
   }
   async function pick(id) { await save({ current: id }); takeName(); }
-  const unanswered = (c, talk) => !!c.active && !!talk?.turns.length && !talk.turns.at(-1).answer && !talk.turns.at(-1).stopped;
+  function unanswered(c, talk) {
+    const last = c.active && talk?.turns.at(-1);
+    return !!last && !last.answer && !last.stopped && !(last.at <= endedAt.get(c.id));
+  }
   const seenAtWork = id => Date.now() - atWork.get(id) < 10 * 60_000;
   const isAtWork = async c => seenAtWork(c.id) || unanswered(c, await conversation(c.id));
   /** Shows a chat as it stands: its last turns, the newest answer in full, and what the agent is doing. */
@@ -587,13 +601,13 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   }
   const clear = createClear({
     call, wait, link: () => cfg, say: push, askAgain: prompts.askAgain,
-    emptied(low, top) {
-      prompts.deleted(low, top);
+    emptied(gone) {
+      prompts.deleted(gone);
       for (const [id, l] of live) {
-        if (!(l.message >= low && l.message <= top)) continue;
+        if (!l.message || !gone(l.message)) continue;
         l.message = null; l.dirty = seenAtWork(id);
       }
-      for (const [key, h] of held) if (h.asked?.id >= low && h.asked.id <= top && Date.now() - h.at < STALE_S * 1000) askHeld(key, ...h.question);
+      for (const [key, h] of held) if (h.asked?.id && gone(h.asked.id) && Date.now() - h.at < STALE_S * 1000) askHeld(key, ...h.question);
     },
     async hint() {
       const c = cfg.current && getChat(cfg.current);
@@ -755,11 +769,23 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
         { reply_markup: { inline_keyboard: [[{ text: open ? 'Close it there and send' : 'It is closed, send now', callback_data: `r:${key}` }]] } }, chat.id);
     },
     /** What ran in this chat in the background is over, whatever the reason. */
-    runEnded(id) { atWork.delete(id); },
+    runEnded(id, at) {
+      keepAt(endedAt, id, at);
+      rests(id, at);
+    },
     get linked() { return !!cfg.chatId; },
     answer, said, setFollow,
     modelOf: id => cfg.models[id] || null, effortOf: id => cfg.efforts[id] || null, modeOf: id => cfg.modes[id] || null,
-    fromHere(id, text) { works(id); own.push({ id, text: bare(text) }); if (own.length > 100) own.shift(); },
+    /** This goes to an agent now. Returns what to call when it did not get there. */
+    fromHere(id, text) {
+      const before = atWork.get(id), at = Date.now();
+      works(id, at); own.push({ id, text: bare(text) });
+      if (own.length > 100) own.shift();
+      return () => {
+        if (atWork.get(id) !== at) return;       // it did something meanwhile
+        if (before) atWork.set(id, before); else atWork.delete(id);
+      };
+    },
     async init() {
       if (demo) return;
       try {
