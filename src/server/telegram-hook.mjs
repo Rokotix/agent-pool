@@ -5,12 +5,12 @@ import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hookEntry, hookServer, setHooks } from './approvals.mjs';
+import { HAS_PROGRAM, installProgram, PROGRAM } from './editor-program.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
 import { openEntry } from './open-chats.mjs';
-import { CAN_ROUTE, installWrapper } from './routes.mjs';
 
 const HOOK_STATE = join(DATA_DIR, 'telegram-hook.json');
-const WRAPPER = join(DATA_DIR, 'claude-in-editor.sh');
+const WRAPPER = join(DATA_DIR, PROGRAM);
 
 async function readState() {
   try { return JSON.parse(await readFile(HOOK_STATE, 'utf8')); } catch { return null; }   // never on
@@ -32,13 +32,26 @@ async function writeHooks(hook, state, { on, control }) {
 export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
   let hook = null;               // { port, secret, close }
   let wrapTaken = [];            // editors with a process wrapper of the user's own
+  let reaches = HAS_PROGRAM;     // whether the program for editors runs here
   let queue = Promise.resolve();
 
+  /** Without the program Claude Code would not start from an editor: then the editors are left as they were. */
+  async function putInPlace() {
+    try {
+      await installProgram({ dir: DATA_DIR, sock: deliver.sock });
+      return true;
+    } catch (e) {
+      if (process.platform !== 'win32') throw e;
+      console.error(`Telegram: ${e.message}`);
+      return false;
+    }
+  }
+
   async function wrapEditors() {
-    if (DEMO || !CAN_ROUTE) return;
+    if (DEMO || !HAS_PROGRAM) return;
     const on = telegram.options.control;
-    if (on) await installWrapper({ dir: DATA_DIR, sock: deliver.sock });
-    wrapTaken = await ide.wrap(on ? WRAPPER : null, WRAPPER);
+    if (on) reaches = await putInPlace();
+    wrapTaken = await ide.wrap(on && reaches ? WRAPPER : null, WRAPPER);
   }
 
   async function match() {
@@ -64,14 +77,19 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     }
   }
 
+  /** One at a time. */
+  function inTurn(work) {
+    const run = queue.then(work);
+    queue = run.catch(() => {});
+    return run;
+  }
+  /** Makes the hook's listener and Claude Code's settings match the options. */
+  const sync = () => inTurn(match);
+
   return {
-    /** Makes the hook's listener and Claude Code's settings match the options. One at a time. */
-    sync() {
-      const run = queue.then(match);
-      queue = run.catch(() => {});
-      return run;
-    },
-    wrapEditors,
+    sync, wrapEditors: () => inTurn(wrapEditors),
+    /** Whether a message gets into a chat that is open in a connected editor. */
+    reachesEditors: () => reaches,
     wrapTaken: () => wrapTaken,
     close() { hook?.close(); },
   };

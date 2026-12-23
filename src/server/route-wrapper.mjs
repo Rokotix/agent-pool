@@ -5,14 +5,15 @@
 // Everything else passes through as it is. Without Agent Pool this only passes through, so the editor keeps
 // working when the app is closed. Copied to the data folder: node built-ins only, no imports from the app.
 //
-//   route-wrapper.mjs <socket> <claude> <arguments…>
+//   route-wrapper.mjs <socket, or the file about the pipe> <claude> <arguments…>
 import { spawn } from 'node:child_process';
+import { createHmac, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { randomUUID } from 'node:crypto';
 
 const [sock, bin, ...args] = process.argv.slice(2);
 const flag = n => { const i = args.findIndex(a => a === n || a.startsWith(n + '=')); return i < 0 ? null : args[i].includes('=') ? args[i].slice(n.length + 1) : args[i + 1]; };
-const NL = 10;
+const NL = 10, PROOF_MS = 2000;
 // With --fork-session the id is a new one, known when Claude Code says it.
 let session = args.includes('--fork-session') ? null : flag('--resume') || flag('--session-id');
 let child = null, link = null, busy = false, started = false, atLineStart = true, go = null;
@@ -65,15 +66,43 @@ function command(m) {
   });
   flush();
 }
+/** Where the app is. On Windows a file says it (see editor-door.mjs), null while there is none. */
+function door() {
+  if (!sock.endsWith('.json')) return { path: sock };
+  try {
+    const { path, key } = JSON.parse(readFileSync(sock, 'utf8'));
+    return path && key ? { path, key } : null;
+  } catch { return null; }
+}
 function dial(first) {
-  const s = connect(sock);
+  const at = door(), s = at && connect(at.path), nonce = randomUUID();
+  const over = () => {
+    if (link === s) link = null;
+    if (first) go?.();
+    setTimeout(dial, 3000).unref();
+  };
+  if (!s) return over();
+  // `turns`: this says when a turn begins and ends. A tab may run an older copy that does not.
+  const greet = () => {
+    link = s;
+    tell({ hello: 1, turns: 1, session, pid: process.pid, starting: !child, models, model });
+  };
+  /** Somebody else can have made a pipe with that name: only one that has the key is listened to. */
+  function prove() {
+    s.write(JSON.stringify({ prove: nonce }) + '\n');
+    setTimeout(() => { if (link !== s) s.destroy(); }, PROOF_MS).unref();
+  }
+  function hear(m) {
+    if (link === s) return command(m);
+    if (m.proof === createHmac('sha256', at.key).update(`app ${nonce}`).digest('hex')) greet();
+    else s.destroy();
+  }
   let buf = '';
   s.setEncoding('utf8');
-  // `turns`: this says when a turn begins and ends. A tab may run an older copy that does not.
-  s.on('connect', () => { link = s; tell({ hello: 1, turns: 1, session, pid: process.pid, starting: !child, models, model }); });
-  s.on('data', d => { buf += d; const ls = buf.split('\n'); buf = ls.pop(); for (const l of ls) { try { command(JSON.parse(l)); } catch { /* not for us */ } } });
+  s.on('connect', () => at.key ? prove() : greet());
+  s.on('data', d => { buf += d; const ls = buf.split('\n'); buf = ls.pop(); for (const l of ls) { try { hear(JSON.parse(l)); } catch { /* not for us */ } } });
   s.on('error', () => {});
-  s.on('close', () => { if (link === s) link = null; if (first) go?.(); setTimeout(dial, 3000).unref(); });
+  s.on('close', over);
 }
 
 /** What Claude Code says, line by line: which chat this is, whether it is at work. False: ours, not the editor's. */

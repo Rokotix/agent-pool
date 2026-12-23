@@ -7,7 +7,7 @@ import { apiWorld, assertKeys, checkUnreadable } from './support/api-world.mjs';
 import { fakeTelegram, TOKEN } from './support/fake-telegram.mjs';
 
 const ACTIONS = ['connect', 'disconnect', 'follow', 'test', 'options'];
-const VIEW = 'demo bot linked chatName error send all alerts prompts control link chats';
+const VIEW = 'demo bot linked chatName error send all alerts prompts control link chats reachesEditors';
 const refused = error => ({ status: 409, body: { error } });
 const UNLINKED = refused('Link Telegram first.');
 const NOT_TOKEN = refused('That is not a bot token. It looks like 123456789:AAE… and comes from @BotFather.');

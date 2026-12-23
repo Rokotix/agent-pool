@@ -49,7 +49,7 @@ export function createTelegramService({ ide, overview, pool }) {
     dropWaiting: id => deliver.takeBack(id),
   });
   const deliver = createDeliver({
-    dataDir: DATA_DIR, chats, telegram, wrapTaken: () => hook.wrapTaken(),
+    dataDir: DATA_DIR, chats, telegram, wrapTaken: () => hook.wrapTaken(), reaches: () => hook.reachesEditors(),
     async proxyPort() {
       const port = await configuredPort();
       return port && await portOpen(port) ? port : null;

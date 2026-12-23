@@ -1,0 +1,57 @@
+# Windows: a build of the app to try, and beside it a trial of what is different there: messages from Telegram into a
+# chat that is open in an editor. Only on the branch that works on it: minutes cost money.
+name: Windows
+
+on:
+  push:
+    branches: [feature/telegram-windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build:windows
+      - run: node scripts/try-windows-editor.mjs
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      AP_UPDATE_URL: ${{ vars.AP_UPDATE_URL }}      # as in release.yml: where the installed app looks for updates
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:win      # builds the launcher too
+      - run: node scripts/smoke.mjs --packaged
+      # Without the launcher in the package the app would quietly go without it.
+      - run: node -e "require('fs').statSync('dist/win-unpacked/resources/app/build/windows/claude-in-editor.exe')"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent-pool-win
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml

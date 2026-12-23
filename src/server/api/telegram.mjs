@@ -3,6 +3,7 @@
 import { readBody, send } from '../http-io.mjs';
 
 export function telegramRoutes({ telegram, chats, deliver, hook }) {
+  const view = () => ({ ...telegram.view(), reachesEditors: hook.reachesEditors() });
   /** Takes back the option that was just turned on, when it cannot be put in place. */
   async function takeBack(body) {
     if (!body.prompts && !body.control) return;
@@ -35,12 +36,12 @@ export function telegramRoutes({ telegram, chats, deliver, hook }) {
   return [
     ['GET', '/api/telegram', async ({ res }) => {
       if (telegram.linked) await chats.scan().catch(() => {});
-      send(res, 200, telegram.view());
+      send(res, 200, view());
     }],
     ['POST', new RegExp(`^/api/telegram/(${Object.keys(actions).join('|')})$`), async ({ req, res, match }) => {
       const body = await readBody(req);
       try { await actions[match[1]](body); } catch (e) { return send(res, 409, { error: e.message }); }
-      send(res, 200, telegram.view());
+      send(res, 200, view());
     }],
   ];
 }

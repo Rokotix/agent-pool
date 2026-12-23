@@ -66,10 +66,13 @@ const allRow = t => switchRow(t, {
 
 const ABOUT_CHATS = `You get the final answer of each turn. In Telegram, /chats opens a chat and /exit leaves it.
   For no sound, mute the bot in Telegram. Chats on your other devices show up after their first message through remote access.`;
-const ABOUT_CONTROL = `Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram.
-  Pick a chat in Telegram and type, or send a picture. A chat open in VS Code or a similar editor gets it right there,
+const IN_EDITOR = `A chat open in VS Code or a similar editor gets it right there,
   even while the agent is working. Chats that were already open when you turned this on have to be opened again once.
   A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
+const NOT_IN_EDITOR = `On this computer a message cannot get into a chat that is open, in VS Code or in a terminal:
+  that chat has to be closed first, and you are asked before it is. Messages to closed chats work.`;
+const aboutControl = t => `Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram.
+  Pick a chat in Telegram and type, or send a picture. ${t.reachesEditors ? IN_EDITOR : NOT_IN_EDITOR}`;
 const HOOK_NOTE = 'Claude Code only. Adds a hook to its settings';
 const HOOKS_NOTE = 'Claude Code on this computer only. Adds hooks to its settings';
 
@@ -80,7 +83,7 @@ const linkedView = t => `${statusRow(t)}${sendRow(t)}
   ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
   <h4 class="shead">Control from Telegram</h4>
   ${optionRow(t, 'prompts', 'Answer permission prompts and questions', HOOK_NOTE)}
-  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${hint(ABOUT_CONTROL)}`;
+  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${hint(aboutControl(t))}`;
 
 export function telegramHtml(t) {
   if (t.linked || t.demo) return errorBox(t) + linkedView(t);

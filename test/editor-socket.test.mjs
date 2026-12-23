@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { CAN_ROUTE, createRoutes } from '../src/server/routes.mjs';
+import { createRoutes } from '../src/server/routes.mjs';
 import { throwawayFolder } from './support/cleanup.mjs';
 import { until } from './support/wait.mjs';
 
-test('odd lines are passed over and the chat after them is known', { skip: !CAN_ROUTE && 'not on Windows' }, async t => {
+const skip = process.platform === 'win32' && 'it is a pipe there';
+
+test('odd lines are passed over and the chat after them is known', { skip }, async t => {
   const sock = join(throwawayFolder(), 's'), routes = createRoutes({ sock, before: async () => {} });
   await routes.listen();
   const editor = connect(sock);

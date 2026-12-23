@@ -12,7 +12,8 @@
     "desktop": "electron .",
     "test": "node --test test/*.test.mjs",
     "dist:mac": "electron-builder --config electron-builder.config.cjs --mac --publish never",
-    "dist:win": "electron-builder --config electron-builder.config.cjs --win --publish never",
+    "build:windows": "node scripts/build-windows-launcher.mjs",
+    "dist:win": "node scripts/build-windows-launcher.mjs && electron-builder --config electron-builder.config.cjs --win --publish never",
     "dist:linux": "electron-builder --config electron-builder.config.cjs --linux --publish never"
   },
   "engines": {

@@ -229,8 +229,12 @@ Two options let Telegram act on this computer. They are off by default and can o
   folder. That passes everything through and adds lines of its own: a message from Telegram goes in as a user
   message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands
   it over at the next step. The app and the program talk over `data/route.sock`, which only the user can open.
-  With the app closed or gone, Claude Code starts as usual. Not on Windows: the extension starts the program
-  without a shell. A wrapper the user set is left alone.
+  With the app closed or gone, Claude Code starts as usual. A wrapper the user set is left alone.
+  On Windows the extension needs an .exe: a launcher (`src/windows/claude-in-editor.cs`, built by
+  `npm run build:windows`, put in place by `editor-program-windows.mjs`) that starts the program on a Node of its
+  own, or Claude Code directly when something is missing. Instead of the socket there is a named pipe with a new
+  name at each start; `data/route.json` tells it, with the key the app has to prove (`editor-door.mjs`). The
+  setting is written only when a trial run of the launcher succeeds.
   What is typed in a followed chat on the computer is sent to Telegram as well (read from the transcript; the
   program says when to look), so both sides show the same conversation.
 - **Open nowhere** (`src/server/background-runs.mjs`, `runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
