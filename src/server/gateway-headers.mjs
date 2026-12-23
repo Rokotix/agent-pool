@@ -32,3 +32,27 @@ export function headOf(r) {
   for (let i = 0; i < r.rawHeaders.length; i += 2) lines.push(`${r.rawHeaders[i]}: ${r.rawHeaders[i + 1]}`);
   return lines.join('\r\n') + '\r\n\r\n';
 }
+
+export const UNREACHABLE = 'Agent Pool: the proxy on the host machine cannot be reached.';
+
+/** Refuses a request in the words of the model API. One that is already being answered is broken off. */
+export function deny(res, code, message) {
+  if (res.headersSent) return res.destroy();
+  res.writeHead(code, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ type: 'error', error: { type: code === 401 ? 'authentication_error' : 'api_error', message } }));
+}
+
+/** Refuses an upgrade. */
+export function fail(socket, code, text) {
+  socket.end(`HTTP/1.1 ${code} ${text}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
+}
+
+/** Starts the answer to the device with the head of the proxy's. Returns an error, with a `sentence` for the device, if it cannot. */
+export function passHead(answer, res) {
+  const { trailer, ...headers } = answer.headers;
+  try {
+    res.writeHead(answer.statusCode || 502, headers);
+  } catch (e) {
+    return Object.assign(e, { sentence: 'Agent Pool: the proxy gave an unreadable answer.' });
+  }
+}

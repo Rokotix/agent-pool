@@ -2161,6 +2161,27 @@ export function describeConnectError(err) {
   return (own.length ? own : reasons(err?.cause)).join('; ') || err?.cause?.message || err?.message;
 }
 
+/**
+ * Write the head of a relayed answer from inside a response callback, where a
+ * throw would reach nobody. One that cannot be written (Node checks the status
+ * and the headers) ends the upstream request with that error instead, and its
+ * 'error' listener answers the client.
+ * @param {any} res
+ * @param {number|undefined} status
+ * @param {Record<string, any>} headers
+ * @param {import('node:http').ClientRequest} upstreamReq
+ * @returns {boolean} whether the head was written
+ */
+export function relayHead(res, status, headers, upstreamReq) {
+  try {
+    res.writeHead(status, headers);
+    return true;
+  } catch (err) {
+    upstreamReq.destroy(/** @type {Error} */ (err));
+    return false;
+  }
+}
+
 // Paths that must reach upstream with the client's own credential (never a
 // rotated account token): the Remote Control channel and attachment transfers.
 // teamclaude applies its account logic (rotation, exhaustion, token injection)
@@ -2220,7 +2241,7 @@ export function relayHttpForward(req, res, stripOverage = false, /** @type {Reco
       if (stripOverage && isOverageHeader(key)) continue;
       responseHeaders[key] = value;
     }
-    res.writeHead(upstreamRes.statusCode, responseHeaders);
+    if (!relayHead(res, upstreamRes.statusCode, responseHeaders, upstreamReq)) return;
     upstreamRes.pipe(res);
   });
   upstreamReq.on('error', (/** @type {CodedError} */ err) => {
@@ -3511,7 +3532,7 @@ function relayStream(req, res, upstream, sx, stripOverage = false, strip = null)
       if (stripOverage && isOverageHeader(key)) continue;
       responseHeaders[key] = value;
     }
-    res.writeHead(upstreamRes.statusCode, responseHeaders);
+    if (!relayHead(res, upstreamRes.statusCode, responseHeaders, upstreamReq)) return;
     upstreamRes.pipe(res);
     // pipe() only propagates 'end'. If the upstream leg dies mid-response
     // (network blip, upstream restart), upstreamRes emits 'aborted'/'error'
@@ -3710,8 +3731,10 @@ export function relayUpgrade(req, socket, head, upstream, sx, { client = null, c
       .filter(([k]) => !CONNECTION_SPECIFIC_HEADERS.has(k.toLowerCase()) && k.toLowerCase() !== 'content-length')
       .filter(([k]) => !(stripOverage && isOverageHeader(k)))
       .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`);
+    // A status below 100 is none a client can read.
+    const status = (upstreamRes.statusCode || 0) < 100 ? '502 Bad Gateway' : `${upstreamRes.statusCode} ${upstreamRes.statusMessage}`;
     try {
-      socket.write([`HTTP/1.1 ${upstreamRes.statusCode} ${upstreamRes.statusMessage}`, ...headerLines, 'Connection: close'].join('\r\n') + '\r\n\r\n');
+      socket.write([`HTTP/1.1 ${status}`, ...headerLines, 'Connection: close'].join('\r\n') + '\r\n\r\n');
     } catch { /* already gone */ }
     upstreamRes.resume();
     socket.destroy();

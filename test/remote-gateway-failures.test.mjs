@@ -8,6 +8,7 @@ import { ask, DEVICE_KEY, openGateway, raw, remoteWorld } from './support/remote
 import { sleep, until } from './support/wait.mjs';
 
 const OFF = 'Agent Pool: the proxy on the host machine is off.';
+const UNREACHABLE = 'Agent Pool: the proxy on the host machine cannot be reached.';
 const nothingInternal = (world, text) => {
   assert(!text.includes('127.0.0.1') && !text.includes(String(world.proxy.port)), `an internal address: ${text}`);
   assert(!text.includes(DEVICE_KEY) && !text.includes(world.home), `a key or a folder: ${text}`);
@@ -32,13 +33,13 @@ test('a proxy that drops the request gives 502', async t => {
   world.proxy.answer = req => req.socket.destroy();
   const answer = await ask(port);
   assert.equal(answer.status, 502);
-  assert.deepEqual(JSON.parse(answer.text).error, { type: 'api_error', message: 'Agent Pool: socket hang up' });
+  assert.deepEqual(JSON.parse(answer.text).error, { type: 'api_error', message: UNREACHABLE });
   nothingInternal(world, answer.text);
 });
 
-// The message of the failure is passed on as it is. The tap is asked between the check and the request, so the
+// The device gets a fixed sentence, and the log of remote access what happened. The tap is asked between the check and the request, so the
 // proxy can be taken away exactly there.
-test('a proxy that goes away just then gives 502 that names its internal address', async t => {
+test('a proxy that goes away just then gives 502 without its internal address', async t => {
   let world;
   const readConfig = async () => {
     await new Promise(r => world.proxy.server.close(r));
@@ -47,7 +48,9 @@ test('a proxy that goes away just then gives 502 that names its internal address
   world = await remoteWorld(t, { tap: { open: () => null }, readConfig });
   const answer = await ask(await openGateway(world));
   assert.equal(answer.status, 502);
-  assert.equal(JSON.parse(answer.text).error.message, `Agent Pool: connect ECONNREFUSED 127.0.0.1:${world.proxy.port}`);
+  assert.equal(JSON.parse(answer.text).error.message, UNREACHABLE);
+  nothingInternal(world, answer.text);
+  assert.match((await world.remote.view()).log, new RegExp(`connect ECONNREFUSED 127\\.0\\.0\\.1:${world.proxy.port}`));
 });
 
 test('a device that breaks off ends the request at the proxy', async t => {
