@@ -197,7 +197,8 @@ tool calls are put into words (`src/server/words.mjs`).
 - **Other devices** (`src/server/tap.mjs`): their transcripts are not here, so the remote gateway reads
   the answers from the responses passing through it. The last five of each chat are kept, in memory only.
   No steps, no control.
-- **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code, and polled,
+- **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code (until then it
+  only answers that its link has to be used, `src/server/telegram-unlinked.mjs`), and polled,
   so no port is opened. The token and the options are in `data/telegram.json`. `/chats` lists
   the chats, and tapping one opens it: its last turns are shown, what is typed goes there, and the bot takes its
   name (`setMyName`, which Telegram limits; it is retried when allowed) until `/exit`. What is sent is chosen in

@@ -16,6 +16,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createPrompts } from './approvals.mjs';
 import { createClear } from './telegram-clear.mjs';
 import { createSent } from './telegram-sent.mjs';
+import { createUnlinked } from './telegram-unlinked.mjs';
 import { createUpdates } from './telegram-updates.mjs';
 import { createQuota, QUOTA_COMMANDS } from './telegram-quota.mjs';
 import { prose } from './words.mjs';
@@ -672,13 +673,11 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   async function onUpdate(u) {
     const m = u.message, q = u.callback_query;
     if (!cfg.chatId) {
-      if (!code || m?.chat?.type !== 'private' || m.text !== `/start ${code}`) return;
+      if (!code || m?.chat?.type !== 'private' || m.text !== `/start ${code}`) return unlinked.answer(m);
       code = null; activeSince = Date.now();
-      await save({ chatId: m.chat.id, chatName: m.from?.username ? '@' + m.from.username : m.from?.first_name || 'Telegram' });
+      await save({ chatId: m.chat.id, chatName: m.from?.username ? '@' + m.from.username : m.from?.first_name || 'Telegram', keys: true });
       call('setMyCommands', { commands: COMMANDS.map(([command, description]) => ({ command, description })) }).catch(() => {});
-      await save({ keys: true });
-      push(`Linked to Agent Pool.\n\n${howTo()}`, menu());
-      return;
+      return push(`Linked to Agent Pool.\n\n${howTo()}`, menu());
     }
     if (q) {
       if (q.message?.chat?.id !== cfg.chatId) return;
@@ -694,6 +693,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     await (m.photo || m.document ? onPicture(m) : onText(m));
   }
 
+  const unlinked = createUnlinked({ call });
   const updates = createUpdates({ failed: e => { error = e.message; } });
   async function poll(signal) {
     let offset = cfg.offset ?? undefined;

@@ -18,11 +18,12 @@ const tokenView = () => `<ol class="tgsteps">
     They leave this computer and pass through Telegram's servers, code included.`)}`;
 
 const waitingView = t => `<div class="rm-status"><span class="spin"></span>
-    <span>Waiting for you to press Start in <b>@${esc(t.bot)}</b></span></div>
+    <span>Waiting for you to open <b>@${esc(t.bot)}</b> with this link and press Start</span></div>
   <div class="tgrow" style="margin-top:12px"><button class="primary" data-tg="open">Open Telegram</button>
     <button data-tg="copy">Copy link</button><span class="spacer"></span>
     <button class="ghost" data-tg="disconnect">Cancel</button></div>
-  ${hint(`Telegram on your phone? Send yourself the link and open it there.
+  ${hint(`The link is needed: opening the bot by hand and pressing Start is not enough.
+    Telegram on your phone? Send yourself the link and open it there.
     Only the first person to use it is linked.`)}`;
 
 // A row with a switch. `attribute` says which one it is.
