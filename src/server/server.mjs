@@ -556,6 +556,7 @@ const telegram = createTelegram({
     if (runner.cancel(id)) return true;
     return routes.interrupt(id);
   },
+  dropWaiting,
 });
 setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, 3000).unref();
 
@@ -587,6 +588,12 @@ const routes = createRoutes({
 });
 const routed = new Set();    // open chats at work on a message from Telegram: what they ask is asked there too
 const waiting = new Map();   // chat id -> messages sent while it was at work, for its next turn
+/** Forgets the messages that wait for the run in this chat to end. Returns how many there were. */
+function dropWaiting(id) {
+  const n = waiting.get(id)?.length || 0;
+  waiting.delete(id);
+  return n;
+}
 /**
  * A message from Telegram. A chat that is open in an editor gets it there, as if typed, also while it is at work.
  * One that is open nowhere goes on in the background. One that is open where it cannot be reached (a terminal) is
@@ -626,9 +633,13 @@ async function sendToAgent(chat, msg, sure = false) {
     onEnd({ error, cancelled }) {
       if (error) telegram.notice(chat, `${error}`);
       else if (cancelled) telegram.notice(chat, 'Stopped.');
-      const next = waiting.get(chat.id); waiting.delete(chat.id);
-      // The answer goes out before the next turn begins.
-      chats.scan().catch(() => {}).then(async () => {
+      telegram.runEnded(chat.id);
+      // The answer goes out before the next turn begins. Looked at twice, as a look under way may miss the last lines.
+      const look = () => chats.scan().catch(() => {});
+      look().then(look).then(async () => {
+        if (!runner.busy(chat.id)) telegram.runEnded(chat.id);
+        const next = waiting.get(chat.id);
+        waiting.delete(chat.id);
         if (!next || !telegram.options.control) return;
         try { await sendToAgent(chat, joined(next)); } catch (e) { telegram.notice(chat, `Not sent: ${e.message}`); }
       });

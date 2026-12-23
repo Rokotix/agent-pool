@@ -88,7 +88,14 @@ export function createPrompts(ui) {
       if (!open.has(p.id)) return;
       const q = p.q, { before, text, buttons } = p.view();
       if (before && !top) ui.say(before, p.chat);
-      else if (before) for (const part of split(before)) await ui.ask(part, [], p.chat);    // the old one goes only once this is there
+      else if (before) {
+        // The old one goes only once this is there. Tried again for the same /clear, it goes on where it stopped.
+        if (p.resent?.top !== top) p.resent = { top, parts: 0 };
+        for (const part of split(before).slice(p.resent.parts)) {
+          await ui.ask(part, [], p.chat);
+          p.resent.parts++;
+        }
+      }
       const message = await ui.ask(text, buttons, p.chat);
       if (top) p.older.push(p.message);
       Object.assign(p, { message, text, shown: q });
@@ -155,6 +162,8 @@ export function createPrompts(ui) {
     },
     /** Before the messages up to `top` are deleted: asks again below what still waits. Throws when that fails; then none may be deleted. */
     async askAgain(top) { for (const p of [...open.values()]) await show(p, { top }); },
+    /** The messages with these ids are gone. */
+    deleted(low, top) { for (const p of open.values()) p.older = p.older.filter(id => id < low || id > top); },
     /** A button press. Returns the short notice shown in Telegram. */
     press(data) {
       const [kind, id, a, b] = data.split(':'), p = open.get(id);

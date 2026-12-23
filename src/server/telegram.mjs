@@ -98,7 +98,7 @@ export function split(text, max = PART) {
   return parts;
 }
 
-export function createTelegram({ dataDir, demo = false, getChats, getChat, conversation, sendToAgent, cancelRun, models, setModel, state, folder = () => null }) {
+export function createTelegram({ dataDir, demo = false, getChats, getChat, conversation, sendToAgent, cancelRun, dropWaiting = () => 0, models, setModel, state, folder = () => null }) {
   const FILE = join(dataDir, 'telegram.json');
   // send: whether answers are sent at all. all: from every chat but the muted; otherwise from those in
   // follow, session id -> when it was turned on.
@@ -218,8 +218,9 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   }
   function answer(chat, a) {
     const since = followedSince(chat.id);
+    atWork.delete(chat.id);       // also when the answer is not sent
     if (!cfg.chatId || since == null || a.at < since || repeated(a.at, a.text)) return;
-    prompts.settleAll(chat.id, a.at); atWork.delete(chat.id);
+    prompts.settleAll(chat.id, a.at);
     live.delete(chat.id); expected.delete(chat.id);
     show(chat, a.text);
   }
@@ -375,7 +376,8 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   }
   async function pick(id) { await save({ current: id }); takeName(); }
   const unanswered = (c, talk) => !!c.active && !!talk?.turns.length && !talk.turns.at(-1).answer && !talk.turns.at(-1).stopped;
-  const isAtWork = async c => Date.now() - atWork.get(c.id) < 10 * 60_000 || unanswered(c, await conversation(c.id));
+  const seenAtWork = id => Date.now() - atWork.get(id) < 10 * 60_000;
+  const isAtWork = async c => seenAtWork(c.id) || unanswered(c, await conversation(c.id));
   /** Shows a chat as it stands: its last turns, the newest answer in full, and what the agent is doing. */
   async function openChat(c, skip = 0) {
     if (!skip) await pick(c.id);     // also one that can only be read: typing must not go to the chat before it
@@ -401,7 +403,10 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   async function onButton(data, markup) {
     const [kind, key, arg] = data.split(':');
     if (kind === 'p' || kind === 'q') return { notice: prompts.press(data) };
-    if (kind === 'x') return { notice: cfg.control && await cancelRun(getChats().find(c => keyOf(c.id) === key)?.id) ? 'Stopping…' : 'It is not running any more.' };
+    if (kind === 'x') {
+      const { asked, dropped } = cfg.control ? await stopRun(getChats().find(c => keyOf(c.id) === key)?.id) : {};
+      return { notice: [asked ? 'Stopping…' : 'It is not running any more.', dropped].filter(Boolean).join(' ') };
+    }
     if (kind === 'r' || kind === 's') {
       const m = held.get(key), c = kind === 'r' ? m?.chat : getChats().find(x => keyOf(x.id) === arg);
       held.delete(key);
@@ -565,22 +570,28 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
       push(`**${plainLabel(chat)}**\nThe mode is now ${modeName(v)}: it ${MODES[v][1]}.${open ? '' : ' That holds from your next message on.'}`, menu(), chat.id);
     } catch (e) { push(`**${plainLabel(chat)}**\nThe mode was not changed: ${e.message}`, {}, chat.id); }
   }
+  /** Stops what runs in a chat. What waited for that must not start by itself: it is dropped, and `dropped` says so. */
+  async function stopRun(id) {
+    const n = id ? dropWaiting(id) : 0, asked = !!id && await cancelRun(id);
+    return { asked, dropped: n ? `${n} ${n === 1 ? 'message that was' : 'messages that were'} waiting ${n === 1 ? 'was' : 'were'} not sent.` : '' };
+  }
   async function onStop() {
     const chat = here(); if (!chat) return;
     if (!canWrite(chat)) return void push('This chat can only be read here, so its agent cannot be stopped from Telegram.', menu());
-    const working = await isAtWork(chat);
-    // Asked for in any case: an agent can be busy without having said so.
-    const asked = await cancelRun(chat.id);
+    // Stopped first, and in any case: an agent can be busy without having said so. The rest is only for the words.
+    const seen = seenAtWork(chat.id), { asked, dropped } = await stopRun(chat.id);
+    const working = seen || await isAtWork(chat).catch(() => false);
     const idle = asked ? 'Nothing seems to be running in this chat. If something was, it is stopped now.' : 'Nothing is running in this chat.';
     const elsewhere = 'The agent is at work where Telegram cannot reach it, such as in a terminal. Stop it there.';
-    push(`**${plainLabel(chat)}**\n${working ? asked ? 'Stopping…' : elsewhere : idle}`, menu(), chat.id);
+    push(`**${plainLabel(chat)}**\n${working ? asked ? 'Stopping…' : elsewhere : idle}${dropped && ` ${dropped}`}`, menu(), chat.id);
   }
   const clear = createClear({
     call, wait, link: () => cfg, say: push, askAgain: prompts.askAgain,
     emptied(low, top) {
+      prompts.deleted(low, top);
       for (const [id, l] of live) {
         if (!(l.message >= low && l.message <= top)) continue;
-        l.message = null; l.dirty = Date.now() - atWork.get(id) < 10 * 60_000;
+        l.message = null; l.dirty = seenAtWork(id);
       }
       for (const [key, h] of held) if (h.asked?.id >= low && h.asked.id <= top && Date.now() - h.at < STALE_S * 1000) askHeld(key, ...h.question);
     },
@@ -743,6 +754,8 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
         : 'I cannot tell whether this chat is open on the computer. If it is, close it there first: written to from two places, a chat loses messages.'}`,
         { reply_markup: { inline_keyboard: [[{ text: open ? 'Close it there and send' : 'It is closed, send now', callback_data: `r:${key}` }]] } }, chat.id);
     },
+    /** What ran in this chat in the background is over, whatever the reason. */
+    runEnded(id) { atWork.delete(id); },
     get linked() { return !!cfg.chatId; },
     answer, said, setFollow,
     modelOf: id => cfg.models[id] || null, effortOf: id => cfg.efforts[id] || null, modeOf: id => cfg.modes[id] || null,

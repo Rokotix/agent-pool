@@ -1,119 +1,10 @@
-// /clear in Telegram, against a fake Bot API that refuses old messages the way the real one does.
+// /clear in Telegram: what goes, what stays, and what is asked again.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, afterEach, beforeEach, test } from 'node:test';
-
-const TOKEN = `123456789:${'A'.repeat(35)}`, USER = 42, DAY = 86400;
-const CHAT = { id: '11111111-1111-4111-8111-111111111111', agent: 'Claude', project: 'shop', title: 'Fix login', where: 'IDE' };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const seconds = () => Math.floor(Date.now() / 1000);
-async function until(what, fn, ms = 12_000) {
-  for (const t = Date.now(); Date.now() - t < ms; await sleep(20)) {
-    const v = await fn();
-    if (v) return v;
-  }
-  throw new Error(`timeout: ${what}`);
-}
-
-// ── the fake ──
-let fake, tg, dir, toAgent, agent;
-const fresh = () => ({ messages: new Map(), last: 0, updates: [], update: 1, calls: [], trouble: () => null });
-const add = (text, extra = {}) => {
-  const id = ++fake.last;
-  fake.messages.set(id, { id, text, date: seconds(), ...extra });
-  return id;
-};
-const refuse = (code, description, parameters) => ({ ok: false, error_code: code, description, parameters });
-const METHODS = {
-  getMe: () => ({ username: 'pool_bot' }),
-  getMyName: () => ({ name: 'Pool' }),
-  getWebhookInfo: () => ({ url: '' }),
-  // Kept until the next offset confirms them, as Telegram does.
-  async getUpdates({ offset = 0 }) {
-    const f = fake;
-    f.updates = f.updates.filter(u => u.update_id >= offset);
-    for (let i = 0; i < 20 && !f.updates.length; i++) await sleep(10);
-    return f.updates;
-  },
-  sendMessage: b => ({ message_id: add(b.text, { markup: b.reply_markup }) }),
-  editMessageText(b) {
-    const m = fake.messages.get(b.message_id);
-    if (!m) return refuse(400, 'Bad Request: message to edit not found');
-    Object.assign(m, { text: b.text, markup: b.reply_markup });
-    return true;
-  },
-  deleteMessages(b) {
-    assert.equal(b.chat_id, USER);
-    assert(b.message_ids.length >= 1 && b.message_ids.length <= 100, 'at most 100 ids a call');
-    const found = b.message_ids.map(id => fake.messages.get(id)).filter(Boolean);
-    if (found.some(m => seconds() - m.date > 2 * DAY)) return refuse(400, "Bad Request: message can't be deleted for everyone");
-    found.forEach(m => fake.messages.delete(m.id));
-    return true;
-  },
-};
-const server = createServer((req, res) => {
-  let body = '';
-  req.on('data', d => { body += d; });
-  req.on('end', async () => {
-    const method = req.url.split('/').pop(), b = JSON.parse(body || '{}');
-    const trouble = fake.trouble(method, b);
-    fake.calls.push({ method, b });
-    if (trouble === 'down') return req.socket.destroy();
-    const got = trouble || await (METHODS[method] || (() => true))(b);
-    res.end(JSON.stringify(got.ok === false ? got : { ok: true, result: got }));
-  });
-});
-await new Promise(r => { server.listen(0, '127.0.0.1', r); });
-process.env.AP_TELEGRAM_API = `http://127.0.0.1:${server.address().port}`;
-const { createTelegram } = await import('../src/server/telegram.mjs');
-
-const make = () => createTelegram({
-  dataDir: dir, getChats: () => [CHAT], getChat: id => id === CHAT.id ? { ...CHAT, active: true } : null,
-  conversation: async () => ({ turns: agent.turns, steps: [] }),
-  sendToAgent: async (chat, msg) => { toAgent.push(msg.text); },
-  cancelRun: async id => { agent.cancelled.push(id); return agent.open; },
-  models: () => ({ models: [], open: false }), setModel: async () => {}, state: async () => ({}),
-});
-const write = (text, extra = {}, from = USER) => {
-  const id = from === USER ? add(text) : 1;
-  const message = { message_id: id, date: seconds(), chat: { id: from, type: 'private' }, text, ...extra };
-  fake.updates.push({ update_id: fake.update++, message });
-  return id;
-};
-const tap = (id, data) => {
-  const message = { message_id: id, chat: { id: USER } };
-  fake.updates.push({ update_id: fake.update++, callback_query: { id: 'q', data, message } });
-};
-const shown = () => [...fake.messages.values()];
-const find = pattern => shown().find(m => pattern.test(m.text));
-const deletions = () => fake.calls.filter(c => c.method === 'deleteMessages');
-const fill = (n, extra) => Array.from({ length: n }, () => add('filler', extra));
-const clear = async (pattern = /^This window was/) => {
-  write('/clear');
-  return until('the note', () => find(pattern));
-};
-
-beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'agent-pool-clear-'));
-  fake = fresh(); toAgent = [];
-  agent = { turns: [], open: true, cancelled: [] };
-  tg = make();
-  const { link } = await tg.connect(TOKEN).then(() => tg.view());
-  write(`/start ${link.split('=')[1]}`);
-  await until('the link', () => find(/^Linked/));
-});
-afterEach(async () => {
-  tg.close();
-  await tg.disconnect();
-  rmSync(dir, { recursive: true, force: true });
-});
-after(() => {
-  server.close();
-  server.closeAllConnections();
-});
+import { test } from 'node:test';
+import {
+  add, CHAT, DAY, agent, clear, deletions, fake, fill, find, openChat, refuse, restart, seconds, shown,
+  sleep, tap, tg, toAgent, until, write,
+} from './support/telegram-window.mjs';
 
 test('it is in the menu, and needs neither an open chat nor the right to write', async () => {
   const menu = await until('the menu', () => fake.calls.find(c => c.method === 'setMyCommands'));
@@ -127,11 +18,9 @@ test('it is in the menu, and needs neither an open chat nor the right to write',
 
 test('over 100 messages, some from before a restart; the chat stays picked and the agent hears nothing', async () => {
   await tg.setOptions({ control: true });
-  tap(1, await openButton());
-  await until('the chat to open', () => find(/Everything you type goes there/));
+  await openChat();
   fill(340);
-  tg.close();
-  tg = make(); await tg.init();
+  await restart();
   const note = await clear();
   assert.deepEqual(shown(), [note]);
   assert(deletions().length >= 4);
@@ -140,10 +29,6 @@ test('over 100 messages, some from before a restart; the chat stays picked and t
   await until('the message to the agent', () => toAgent.length);
   assert.deepEqual(toAgent, ['still there?']);
 });
-async function openButton() {
-  write('/chats');
-  return (await until('the list', () => find(/^Tap a chat/))).markup.inline_keyboard[0][0].callback_data;
-}
 
 test('nothing to delete, and twice in a row', async () => {
   await clear();
@@ -296,8 +181,7 @@ test('one that was asked about below /clear is not asked about twice', async () 
 
 test('a command is the whole word: longer ones are the agent\'s', async () => {
   await tg.setOptions({ control: true });
-  tap(1, await openButton());
-  await until('the chat to open', () => find(/Everything you type goes there/));
+  await openChat();
   const theirs = ['clear', 'model', 'mode', 'exit', 'stop', 'on', 'off', 'ultracode', 'effort', 'chats', 'last', 'steps', 'start', 'help']
     .map(c => `/${c}-something now`);
   theirs.forEach(c => write(c));
@@ -307,35 +191,6 @@ test('a command is the whole word: longer ones are the agent\'s', async () => {
   write('/clear@pool_bot');
   await until('the note', () => find(/was emptied/));
   assert.equal(toAgent.length, theirs.length);
-});
-
-test('/stop: stops the open chat, and says so when there is nothing to stop', async () => {
-  const say = async (text, pattern) => {
-    const from = fake.last;
-    write(text);
-    await until(String(pattern), () => shown().find(m => m.id > from + 1 && pattern.test(m.text)));
-  };
-  await say('/stop', /Writing to agents is off/);
-  await tg.setOptions({ control: true });
-  await say('/stop', /Open a chat first/);
-  tap(1, await openButton());
-  await until('the chat to open', () => find(/Everything you type goes there/));
-  assert.deepEqual(agent.cancelled, []);
-  await say('/stop', /Nothing seems to be running/);
-  agent.turns = [{ user: 'Do it', at: Date.now() }];
-  await say('/stop', /Stopping/);
-  assert.deepEqual(agent.cancelled, [CHAT.id, CHAT.id]);
-  agent.open = false;
-  await say('/stop', /cannot reach it, such as in a terminal/);
-  agent.cancelled.pop();
-  write('/stop', { date: seconds() - 600 });
-  await until('the refusal', () => find(/nothing was stopped/));
-  assert.equal(agent.cancelled.length, 2);
-  await say('/off', /To stop the sounds/);
-  assert(fake.calls.find(c => c.method === 'setMyCommands').b.commands.some(c => c.command === 'stop'));
-  assert.match((await clear()).text, /still at work: \/stop stops it/);
-  agent.turns = [{ user: 'Do it', answer: 'Done', at: Date.now() }];
-  await clear(/go on as before\.$/);
 });
 
 test('a running Working message starts anew, and one that is deleted by hand too', async () => {

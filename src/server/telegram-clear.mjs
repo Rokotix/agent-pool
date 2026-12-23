@@ -101,15 +101,15 @@ export function createClear({ call, link, wait, say, askAgain, emptied, hint }) 
       chatId, until: Date.now() + MAX_MS, misses: 0, refused: 0, begun: false, cut: false, low: 0,
       linked: () => link().chatId === chatId && link().token === token,
     };
-    let top = 0, error = null;
+    let top = 0, error = null, more = '';
     try {
       while (top < target && !error) {
         const floor = top + 1;
         top = target;
         await walk(top, floor, run).catch(e => { error = e; });
         if (run.linked() && run.low <= top) emptied(run.low, top);
+        more = await hint().catch(() => '');       // in here, as another /clear can come meanwhile
       }
-      const more = await hint().catch(() => '');
       if (run.linked()) say(outcome(run, error) + more);
     } finally {
       running = false;
