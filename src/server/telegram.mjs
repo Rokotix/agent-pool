@@ -586,7 +586,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
   }
   /** Stops what runs in a chat. What waited for that must not start by itself: it is dropped, and `dropped` says so. */
   async function stopRun(id) {
-    const n = id ? dropWaiting(id) : 0, asked = !!id && await cancelRun(id);
+    const back = id ? dropWaiting(id) : 0, asked = !!id && await cancelRun(id), n = await back;
     return { asked, dropped: n ? `${n} ${n === 1 ? 'message that was' : 'messages that were'} waiting ${n === 1 ? 'was' : 'were'} not sent.` : '' };
   }
   async function onStop() {
@@ -763,7 +763,7 @@ export function createTelegram({ dataDir, demo = false, overview, getChats, getC
     notice(chat, text, cancelId) {
       push(`**${plainLabel(chat)}**\n${text}`, cancelId ? { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } } : {}, cancelId || chat.id);
     },
-    sending: sent.sending, turnEnded, runOver: sent.runOver, runEnded: sent.runEnded,
+    sending: sent.sending, turnEnded, runOver: sent.runOver, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
     /** Whether the user waits for an answer to something sent from here. */
     awaits: id => sent.since(id) != null,
     /** Only one place can write to a chat at a time: the user decides. */

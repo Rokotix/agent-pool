@@ -16,7 +16,7 @@ const NL = 10;
 // With --fork-session the id is a new one, known when Claude Code says it.
 let session = args.includes('--fork-session') ? null : flag('--resume') || flag('--session-id');
 let child = null, link = null, busy = false, started = false, atLineStart = true, go = null;
-const waiting = [], dropped = new Set();   // sends the app gave up
+const waiting = [];                        // what to do between the editor's lines; `send`: the key of a message
 const ours = new Map();                    // request id -> what to do with its answer, which is not for the editor
 let models = null, model = null, mode = flag('--permission-mode');
 
@@ -27,14 +27,20 @@ const closed = () => !child.stdin.writable, CLOSED = 'the chat was just closed i
 /** @param then (error): once Claude Code's input has it, or never will */
 const inject = (o, then) => closed() ? then?.(true) : child.stdin.write(JSON.stringify(o) + '\n', then);
 
+/** The app takes a message back. One that Claude Code has already stays there. */
+function withdraw({ drop, why }) {
+  const i = waiting.findIndex(w => w.send === drop);
+  if (i < 0) return;
+  waiting.splice(i, 1);
+  tell({ ack: drop, error: why || 'withdrawn' });
+}
 function command(m) {
   if (m.go) return go?.();
-  if (m.drop) dropped.add(m.drop);
-  if (m.send) waiting.push(() => {
-    if (dropped.delete(m.send)) return;
+  if (m.drop) return withdraw(m);
+  if (m.send) waiting.push(Object.assign(() => {
     const was = busy, done = e => tell(e ? { ack: m.send, error: CLOSED } : { ack: m.send, busy: was });
     inject({ type: 'user', uuid: randomUUID(), session_id: '', parent_tool_use_id: null, message: { role: 'user', content: m.content } }, done);
-  });
+  }, { send: m.send }));
   if (m.interrupt) waiting.push(() => {
     const id = randomUUID(); ours.set(id, () => {});
     inject({ type: 'control_request', request_id: id, request: { subtype: 'interrupt' } });

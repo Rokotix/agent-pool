@@ -3,6 +3,7 @@
 // A socket file rather than a port: only this user can open it, and it cannot be taken over while the app is
 // off. Whoever could write to it could make Claude Code act.
 
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { chmod, copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -36,7 +37,11 @@ ELECTRON_RUN_AS_NODE=1 exec ${q(process.execPath)} ${q(js)} ${q(sock)} "$@"
  */
 export function createRoutes({ sock, before, moved, ended, closed }) {
   const links = new Set();     // { session, write, acks }
+  const sends = new Map();     // key of a message without an answer yet -> its link
+  const launch = randomUUID();
   let server = null, n = 0, models = null;     // models: as Claude Code last listed them
+  /** Never the same twice: a program in the editor outlives the app. */
+  const nextKey = () => `${launch}-${++n}`;
   const keep = (l, m) => { if (Array.isArray(m.models)) models = l.models = m.models; if (m.model) l.model = m.model; };
   const find = id => [...links].reverse().find(l => l.session === id);
 
@@ -81,12 +86,13 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
     has: id => !!find(id),
     /** Puts a message into the open chat. Resolves with { busy }: whether the agent was at work. */
     send(id, { text, images = [] }) {
-      const l = find(id), k = ++n;
+      const l = find(id), k = nextKey();
       const content = [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), ...(text ? [{ type: 'text', text }] : [])];
       return new Promise((ok, no) => {
         const fail = m => {
           clearTimeout(t);
           l?.acks.delete(k);
+          sends.delete(k);
           no(new Error(m?.error || 'the editor did not take it. Reload its window and send this again.'));
         };
         // It may wait for a run in the background to end. Given up, it must not arrive after all.
@@ -95,7 +101,13 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
           fail();
         }, 70_000);
         if (!l) return fail();
-        l.acks.set(k, m => { clearTimeout(t); if (m && !m.error) ok({ busy: !!m.busy }); else fail(m); });
+        l.acks.set(k, m => {
+          if (!m || m.error) return fail(m);
+          clearTimeout(t);
+          sends.delete(k);
+          ok({ busy: !!m.busy });
+        });
+        sends.set(k, l);
         l.write({ send: k, content });
       });
     },
@@ -103,7 +115,7 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
     models: id => ({ models: find(id)?.models || models, model: find(id)?.model || null }),
     /** Changes the model of the open chat, from its next step on. */
     setModel(id, value) {
-      const l = find(id), k = ++n;
+      const l = find(id), k = nextKey();
       return new Promise((ok, no) => {
         const fail = m => { clearTimeout(t); l?.acks.delete(k); no(new Error(m?.error || 'the editor did not take it. Reload its window and try again.')); };
         const t = setTimeout(fail, 15_000);
@@ -117,7 +129,7 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
      * any of them) when given. Without a change it is null when the chat does not say.
      */
     state(id, change) {
-      const l = find(id), k = ++n;
+      const l = find(id), k = nextKey();
       return new Promise((ok, no) => {
         const fail = m => { clearTimeout(t); l?.acks.delete(k); if (!change) return ok(null); no(new Error(m?.error || 'the editor did not take it. Reload its window and try again.')); };
         const t = setTimeout(fail, change ? 15_000 : 2000);
@@ -126,6 +138,8 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
         l.write({ state: change || {}, n: k });
       });
     },
+    /** Takes back every message Claude Code does not have yet, or those for one chat: each is refused with `why`. */
+    withdraw(why, id) { for (const [k, l] of sends) if (!id || l.session === id) l.write({ drop: k, why }); },
     interrupt(id) { const l = find(id); l?.write({ interrupt: 1 }); return !!l; },
     close() { server?.close(); server = null; for (const l of links) l.write({ bye: 1 }); },
   };

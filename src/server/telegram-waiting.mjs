@@ -5,9 +5,13 @@ export function createWaiting() {
   const kept = new Map();      // chat id -> messages for its next turn
   const coming = new Map();    // chat id -> those on their way: { n: how many messages, dropped }
 
-  function drop(id) {
-    let n = kept.get(id)?.length || 0;
+  function dropKept(id) {
+    const n = kept.get(id)?.length || 0;
     kept.delete(id);
+    return n;
+  }
+  function drop(id) {
+    let n = dropKept(id);
     for (const way of coming.get(id) || []) {
       n += way.n;
       way.dropped ||= way.n > 0;
@@ -36,8 +40,8 @@ export function createWaiting() {
       way.n = list.length;
       return list;
     },
-    /** Returns how many messages will not be sent. */
-    drop,
-    dropAll() { for (const id of new Set([...kept.keys(), ...coming.keys()])) drop(id); },
+    /** Both return how many messages will not be sent: those kept for the next turn, or also those on their way. */
+    dropKept, drop,
+    chats: () => [...new Set([...kept.keys(), ...coming.keys()])],
   };
 }

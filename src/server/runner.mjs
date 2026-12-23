@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 const WIN = process.platform === 'win32';
+const POLL_MS = 250;
 
 export function findClaude() {
   const home = homedir(), bin = WIN ? 'claude.exe' : 'claude';
@@ -78,6 +79,11 @@ export function createRunner({ settings }) {
 
   return {
     run, busy: id => running.has(id),
+    /** Waits until nothing runs in this chat, `ms` at most. Resolves with whether that is so. */
+    async ends(id, ms) {
+      for (let left = ms; left > 0 && running.has(id); left -= POLL_MS) await new Promise(ok => { setTimeout(ok, POLL_MS); });
+      return !running.has(id);
+    },
     cancel(id) { const j = running.get(id); j?.cancel(); return !!j; },
     close() { for (const j of running.values()) j.cancel(); },
   };

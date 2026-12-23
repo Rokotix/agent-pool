@@ -39,7 +39,7 @@ test('/stop stops also when the chat cannot be read', async () => {
 test('an agent that has ended is not called at work', async () => {
   await openChat();
   agent.open = false;
-  tg.sending(CHAT.id, { text: 'Do it' });
+  tg.sending(CHAT.id, null);
   tg.runEnded(CHAT.id, Date.now());
   await say('/stop', /Nothing is running/);
   await tg.setFollow({ id: CHAT.id, on: false });
@@ -47,6 +47,18 @@ test('an agent that has ended is not called at work', async () => {
   tg.answer(CHAT, { text: 'Done', at: Date.now() });
   await say('/stop', /Nothing is running/);
   assert.doesNotMatch((await clear()).text, /at work/);
+});
+
+test('the end of a run leaves what went into the editor at work, until the editor is closed', async () => {
+  await openChat();
+  agent.open = false;
+  tg.sending(CHAT.id, null);
+  tg.sending(CHAT.id, { text: 'Do it' });
+  tg.runOver(CHAT.id, Date.now());
+  tg.runEnded(CHAT.id, Date.now());
+  await say('/stop', /at work where/);
+  assert.equal(tg.editorClosed(CHAT.id, Date.now()), 1);
+  await say('/stop', /Nothing is running/);
 });
 
 test('what waited for a stopped agent is dropped, and that is said', async () => {

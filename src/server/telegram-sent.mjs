@@ -11,30 +11,41 @@ const UNSEEN_AT_WORK_MS = 2 * 3600_000;  // and after this where one long step m
 const MAX_CHATS = 200;
 const PICTURE = '[image]';
 
+const isCommand = text => text.startsWith('/');
+const args = command => command.replace(/^\S+\s*/, '');
+/** Claude Code may write a command down under another name: /review as /code-review. */
+const same = (own, part) => own === part || (isCommand(own) && isCommand(part || '') && args(own) === args(part));
+
 /** Takes one message out of the parts of a line: its pictures, then its text. False when it is not in there. */
 function cutOut(parts, { text, images }) {
   const own = [...Array(images).fill(PICTURE), ...(text ? [text] : [])];
-  const at = parts.findIndex((_, i) => own.every((x, k) => parts[i + k] === x));
+  const at = parts.findIndex((_, i) => own.every((x, k) => same(x, parts[i + k])));
   if (at < 0) return false;
   parts.splice(at, own.length);
   return true;
 }
 
 export function createSent() {
-  const marks = new Map();       // chat id -> { times, unseen: [{ text, images, at }], taken: when the last was read }
+  // chat id -> { sends: [{ at, run, words }], taken }. run: it runs in the background. words: { text, images }, until
+  // they were seen in the transcript. taken: when the last were.
+  const marks = new Map();
   const atWork = new Map();      // chat id -> when it last did something, by the clock of its transcript
   const endedAt = new Map();     // chat id -> when a turn or a run was last over: what came before is not worked on
 
-  function markOf(id) {
+  /** Keeps the sends that pass; without any the chat is not marked. */
+  function keep(id, test) {
     const m = marks.get(id);
     if (!m) return null;
-    const limit = Date.now() - (atWork.has(id) ? UNSEEN_AT_WORK_MS : UNSEEN_MS), all = m.unseen.length;
-    m.unseen = m.unseen.filter(w => w.at > limit);
-    if (!all || m.unseen.length) return m;
+    m.sends = m.sends.filter(test);
+    if (m.sends.length) return m;
     marks.delete(id);
     return null;
   }
-  function keep(map, id, at) {
+  function markOf(id) {
+    const limit = Date.now() - (atWork.has(id) ? UNSEEN_AT_WORK_MS : UNSEEN_MS);
+    return keep(id, s => !s.words || s.at > limit);
+  }
+  function note(map, id, at) {
     const last = Math.max(at, map.get(id) || 0);
     map.delete(id);
     map.set(id, last);
@@ -42,17 +53,19 @@ export function createSent() {
   }
   const isOver = (id, at) => at <= endedAt.get(id);
   /** It did something then. Lines are read late: one from before the end does not count. */
-  const works = (id, at) => { if (!isOver(id, at)) keep(atWork, id, at); };
-  /** Nothing up to `at` is worked on any more. */
+  const works = (id, at) => { if (!isOver(id, at)) note(atWork, id, at); };
+  /** Nothing up to `at` is worked on any more, but for what went into an editor meanwhile. */
   function runOver(id, at) {
-    keep(endedAt, id, at);
-    if (isOver(id, atWork.get(id))) atWork.delete(id);
+    note(endedAt, id, at);
+    if (isOver(id, atWork.get(id)) && !marks.get(id)?.sends.some(s => !s.run)) atWork.delete(id);
   }
+  // Many commands never turn up as they were typed: nothing is concluded from their absence.
+  const unread = s => !!s.words && !isCommand(s.words.text);
   /** An answer, a stop, or another end of a turn. One from before the message, or before the agent took it, is not its end. */
   function turnEnded(id, at) {
     const m = markOf(id);
-    if (m && !m.unseen.length && Math.max(m.times.at(-1), m.taken) <= at) marks.delete(id);
-    if (markOf(id)) keep(endedAt, id, at);      // what was sent is still to be worked on
+    if (m && !m.sends.some(unread) && Math.max(m.sends.at(-1).at, m.taken) <= at) marks.delete(id);
+    if (markOf(id)) note(endedAt, id, at);      // what was sent is still to be worked on
     else runOver(id, at);
   }
 
@@ -63,16 +76,13 @@ export function createSent() {
      * in the background: its line in the transcript says so itself.
      */
     sending(id, msg) {
-      const m = markOf(id) || { times: [], unseen: [], taken: 0 }, at = Date.now(), before = atWork.get(id);
-      const words = msg && { text: strip(msg.text || ''), images: msg.images?.length || 0, at };
+      const m = markOf(id) || { sends: [], taken: 0 }, at = Date.now(), before = atWork.get(id);
+      const send = { at, run: !msg, words: msg && { text: strip(msg.text || ''), images: msg.images?.length || 0 } };
       marks.set(id, m);
-      m.times.push(at);
-      if (words) m.unseen.push(words);
-      keep(atWork, id, at);
+      m.sends.push(send);
+      note(atWork, id, at);
       return function undo() {
-        m.times.splice(m.times.indexOf(at), 1);
-        m.unseen = m.unseen.filter(w => w !== words);
-        if (!m.times.length && marks.get(id) === m) marks.delete(id);
+        keep(id, s => s !== send);
         if (atWork.get(id) !== at) return;          // it did something meanwhile
         if (before && !isOver(id, before)) atWork.set(id, before);
         else atWork.delete(id);
@@ -81,18 +91,27 @@ export function createSent() {
     /** The parts of a line of the user that were not sent from here. */
     foreign(id, parts, at) {
       const m = markOf(id), left = [...parts];
-      if (!m) return left;
-      const unseen = m.unseen.filter(w => !cutOut(left, w));
-      if (unseen.length < m.unseen.length) m.taken = at;
-      m.unseen = unseen;
+      for (const s of m?.sends || []) {
+        if (!s.words || !cutOut(left, s.words)) continue;
+        s.words = null;
+        m.taken = at;
+      }
       return left;
     },
     /** Since when the user waits for this chat, or null. */
-    since: id => markOf(id)?.times[0] ?? null,
-    /** What ran in this chat is gone, so nothing sent up to `at` is worked on any more. */
+    since: id => markOf(id)?.sends[0].at ?? null,
+    /** The run in the background is over. What went into an editor meanwhile is not. */
     runEnded(id, at) {
-      if (marks.get(id)?.times.at(-1) <= at) marks.delete(id);
+      keep(id, s => !s.run || s.at > at);
       runOver(id, at);
+    },
+    /** The chat is not open in an editor any more. Returns how many messages sent there the agent had not read. */
+    editorClosed(id, at) {
+      const over = s => !s.run && s.at <= at;
+      const lost = markOf(id)?.sends.filter(s => over(s) && unread(s)).length || 0;
+      keep(id, s => !over(s));
+      if (!markOf(id)) runOver(id, at);             // otherwise a run goes on
+      return lost;
     },
     clear() {
       marks.clear();

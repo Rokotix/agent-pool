@@ -180,7 +180,8 @@ tool calls are put into words (`src/server/words.mjs`).
   name (`setMyName`, which Telegram limits; it is retried when allowed) until `/exit`. What is sent is chosen in
   the app only; sounds are Telegram's own mute. A new link sends the answers of all chats. `/clear` deletes the
   messages in the bot's window only (`src/server/telegram-clear.mjs`), as far as Telegram lets a bot: up to 48 hours back.
-  `/stop` stops the agent of the open chat, if writing to agents is allowed.
+  `/stop` stops the agent of the open chat, if writing to agents is allowed. What still waited for it is dropped, also
+  in the program between the editor and Claude Code (`src/server/telegram-entering.mjs`), and the user is told how many.
 - **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
   sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
@@ -214,7 +215,8 @@ Two options let Telegram act on this computer. They are off by default and can o
   the editor meanwhile, that waits until the run is over (40 seconds at most, then the run is stopped).
 - **Open in a terminal** (`src/server/open-chats.mjs`): there is no way in, and two processes on one session
   lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
-  asks, and ends it (SIGTERM) before going on, but never while the agent is at work. Waking the open session
+  asks, and ends it (SIGTERM) before going on, but never while the agent is at work: looked at before asking and again
+  before ending it (`src/server/open-elsewhere.mjs`). Waking the open session
   from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
 - **The pool itself** (`src/server/telegram-pool*.mjs`): `/pool`, `/accounts`, `/proxy` and `/settings` show what the
   window shows, each in one message that is edited. Reading always works; a change needs the second option and goes
@@ -227,11 +229,16 @@ Two options let Telegram act on this computer. They are off by default and can o
   1000) it asks which chat is meant. Messages older than five minutes are not run. Messages are handled one after the
   other, but buttons at once (`src/server/telegram-updates.mjs`).
 - **On the way** (`src/server/deliver.mjs`): one message at a time for each chat, in order, so that two programs never
-  write one session. Turning the option off, or disconnecting, drops all that still waits. A message can be dropped until
-  it is handed over (`src/server/telegram-waiting.mjs`).
+  write one session. A message can be dropped until it is handed over (`src/server/telegram-waiting.mjs`). Turning the
+  option off drops all that still waits, also in the program between the editor and Claude Code, and the user is told.
+  Quitting does the same, but there is no time to tell: the number for each chat, never the text, is kept in
+  `data/telegram-unsent.json` (mode 0600), and the user is told at the next start (`src/server/telegram-unsent.mjs`).
 - **Waiting for the answer** (`src/server/telegram-sent.mjs`): a chat written to from Telegram is marked until its turn is
   over, also when it was stopped or ended without an answer. Until then its answer and prompts go to Telegram whatever
-  the options say. Times are compared, as an answer from just before the message is not its answer.
+  the options say. Times are compared, as an answer from just before the message is not its answer. The end of a run in
+  the background ends only the wait for that run, and a closed tab only the wait for what went into it; words it had not
+  read yet are reported as not read. Claude Code writes many commands down in other words than were typed (`/review` as
+  `/code-review`), so a message that starts with `/` is not waited for in the transcript.
 - **Whose words** (`src/server/user-lines.mjs`): what waited while the agent was at work can become one line of the
   transcript: joined with line breaks when all was plain text, else as blocks of one message (seen with Claude Code
   2.1.356). Each message is reported once, and what came from Telegram is taken out.
