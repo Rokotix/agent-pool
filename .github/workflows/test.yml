@@ -3,8 +3,8 @@
 #
 # Claude Code is not installed on the runners, so the tests that drive it are skipped. `npm test` does not
 # run on Windows: it is not known to pass there (some tests expect Unix file permissions), so the `windows`
-# job runs only the trial of the program for editors. The full suite on Windows is tracked in
-# docs/development.md.
+# job names the files that do pass instead, and runs the trial of the program for editors. The full suite on
+# Windows is tracked in docs/development.md.
 name: Tests
 
 on:
@@ -46,7 +46,8 @@ jobs:
       - run: npm test
 
   windows:
-    # No unit tests yet: the list of test files that do pass on Windows is added later by the AGP.
+    # The files that do pass on Windows, named one by one. Four of them cover only what is different there and
+    # are skipped everywhere else, so without this job they would run nowhere at all.
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -59,4 +60,14 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run build:windows
+      - name: The tests that pass on Windows
+        run: >
+          node --test
+          test/windows-launcher.test.mjs
+          test/editor-pipe.test.mjs
+          test/editor-pipe-windows.test.mjs
+          test/editor-program-windows.test.mjs
+          test/telegram-delivery.test.mjs
+          test/telegram-take-back.test.mjs
+          test/telegram-next-turn.test.mjs
       - run: node scripts/try-windows-editor.mjs
