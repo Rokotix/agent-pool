@@ -2,7 +2,7 @@
 # too, and builds nothing unless it passes.
 #
 # Claude Code is not installed on the runners, so the tests that drive it are skipped. Windows is not
-# here: the tests are not known to pass on it (one expects Unix file permissions).
+# here: the tests are not known to pass on it (some expect Unix file permissions).
 name: Tests
 
 on:
@@ -21,12 +21,13 @@ concurrency:
 
 jobs:
   test:
+    # 22.15.0 is the oldest Node the app runs on ("engines" in package.json): the proxy needs its zstd.
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, node: 22 }
-          - { os: ubuntu-latest, node: 20 }
+          - { os: ubuntu-latest, node: '22.15.0' }
           - { os: macos-15-intel, node: 22 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
