@@ -26,7 +26,7 @@ const NOT_TAKEN = 'It is saved, but the running proxy did not confirm that it to
 export function createPoolPanel({ call, chat, control, actions, staleSeconds }) {
   const ticks = new Map();        // message id -> ids of the accounts chosen in it for the stop rule, not yet saved
   const { send, show, progress, answer } = createPoolMessages({ call, chat, control,
-    moved: (from, to) => { if (ticks.has(from)) ticks.set(to, ticks.get(from)); } });
+    moved: (from, to) => { if (ticks.has(from)) ticks.set(to, new Set(ticks.get(from))); } });
   let line = Promise.resolve(), waiting = 0;
 
   // One thing after the other, beside the bot's own work: starting the proxy takes seconds.

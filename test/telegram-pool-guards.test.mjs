@@ -183,6 +183,22 @@ test('a change the running proxy did not take over is not called done', async ()
   assert.equal(w.pool.ran.length, 4, 'tapped again, the proxy is asked again');
 });
 
+test('a command that was ended because the proxy hangs: what is stored decides', async () => {
+  const w = world();
+  w.pool.out = { code: null, out: 'Disabled account "one"' };
+  for (const data of [`off:${w.key(0)}`, 'threshold:90']) {
+    w.press(data);
+    await w.says(/^It is saved, but the running proxy did not confirm/);
+    w.press('v:home');
+    await w.says(/^Agent Pool/);
+  }
+  w.pool.deaf = true;
+  w.press(`off:${w.key(1)}`);
+  await w.says(/^Not done: it is as it was/);
+  w.press(`use:${w.key(1)}`);
+  await w.says(/^Not done: the proxy does not answer right now\./);
+});
+
 test('a change that did not happen is not called done', async () => {
   const w = world();
   w.pool.deaf = true;
@@ -257,6 +273,23 @@ test('ticks are kept when saving them fails', async () => {
   w.press('rule:any');
   await w.says(/^Saved for 1 account/);
   assert.deepEqual(w.pool.s.settings.stop, { mode: 'any', accounts: ['id-0'] });
+});
+
+test('a result in a new message has ticks of its own', async () => {
+  const w = world();
+  w.press('v:rule');
+  w.press(`tick:${w.key(0)}:0`);
+  await w.says(/1 chosen here/);
+  w.fault = m => m === 'editMessageText' ? refusal(400, 'message to edit not found') : null;
+  w.press(`tick:${w.key(1)}:0`);
+  await until('a new message', () => w.shown.has(100));
+  w.fault = () => null;
+  w.press(`tick:${w.key(2)}:0`);
+  await w.says(/3 chosen here/);
+  w.press('v:home', 100);
+  await w.says(/^Agent Pool/, 100);
+  w.press('v:ticks:0', 100);
+  await w.says(/2 chosen here/, 100);
 });
 
 test('a command that is dropped while twenty wait is told', async () => {

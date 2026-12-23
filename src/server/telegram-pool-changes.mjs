@@ -21,6 +21,11 @@ async function find(ctx, key) {
 const taken = (ctx, confirmed) => { if (confirmed === false) ctx.notTaken = true; };
 async function engine(ctx, args) {
   const r = await ctx.pool.command(args);
+  // Ended because it took too long: it stores first and then waits for the proxy, so what is stored tells.
+  if (r.code === null) {
+    taken(ctx, false);
+    return r;
+  }
   if (r.code !== 0) throw new Error(r.err || r.out);
   taken(ctx, !/did not reload/.test(r.err));
   return r;
@@ -38,7 +43,8 @@ async function use(ctx, key) {
   const found = await find(ctx, key), name = nameFor(found);
   const why = notUsable(found.s, found.a);
   if (why) throw new Error(why);
-  const { err } = await engine(ctx, ['switch', name]);
+  const { code, err } = await engine(ctx, ['switch', name]);
+  if (code === null) throw new Error('the proxy does not answer right now.');      // nothing is stored for this one
   if (/will not route/.test(err)) return `${found.name} is chosen, but it cannot be used right now, so requests go to another account.`;
   if (!(await ctx.pool.overview()).currents.includes(name)) throw new Error('the pool still uses another account.');
   return `${found.name} is in use now.`;

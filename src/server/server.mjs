@@ -740,7 +740,7 @@ async function applyAutoOrder() {
 }
 
 async function setAutoOrder(on) {
-  if (on === appSettings.autoOrder) return;
+  if (on === appSettings.autoOrder) return remote.reloadProxy();     // it may have refused the last time
   if (on) {
     await saveAppSettings({ autoOrder: true, manual: {} });
     return applyAutoOrder();

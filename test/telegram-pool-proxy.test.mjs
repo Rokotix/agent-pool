@@ -79,7 +79,9 @@ test('what the running proxy refuses to take over is said to be only saved', asy
   await new Promise(r => { proxy.listen(w.app.port, '127.0.0.1', r); });
   const m = await w.ask('/accounts', /^Accounts/);
   // Through the engine's own command, its config writer, and the queue of the order.
-  for (const data of [`off:${keyOf(2)}`, 'threshold:90', `place:${keyOf(2)}:1`, 'auto:on', 'auto:off', `tick:${keyOf(1)}:0`]) {
+  const changes = [`off:${keyOf(2)}`, 'threshold:90', `place:${keyOf(2)}:1`,
+    'auto:on', 'auto:on', 'auto:off', 'auto:off', `tick:${keyOf(1)}:0`];
+  for (const data of changes) {
     await w.pressed(m, `pool:${data}`);
     if (data.startsWith('tick')) assert.match(m.text, /^Not done: what was chosen/);
     else assert.match(m.text, /^It is saved, but the running proxy did not confirm that it took it over\./, data);
