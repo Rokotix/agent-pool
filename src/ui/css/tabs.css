@@ -1,0 +1,76 @@
+/* Tabs of a page, and the smaller ones inside it. */
+
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  border: 0;
+  border-radius: var(--corner);
+  padding: 0;
+  gap: 20px;
+  background: transparent;
+}
+.seg button {
+  border: 0;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 400 var(--text-field)/1 var(--sans);
+  text-transform: none;
+  letter-spacing: 0;
+  border-bottom: 2px solid transparent;
+}
+.seg button.on {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+  font-weight: 400;
+  border-bottom-color: var(--accent);
+}
+.stabs {
+  display: flex;
+  gap: 24px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.stabs button {
+  border: 0;
+  border-radius: var(--corner);
+  height: 40px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 400 var(--text-body)/1 var(--sans);
+  text-transform: none;
+  letter-spacing: 0;
+  border-bottom: 2px solid transparent;
+}
+.stabs button:hover { background: transparent; color: var(--ink); }
+.stabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+.seg button:hover { background: transparent; color: var(--ink); }
+.stabs button.remote-on::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: var(--round);
+  background: var(--ok);
+  vertical-align: middle;
+}
+.stabs button.remote-wait::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: var(--round);
+  vertical-align: middle;
+  background: var(--warn);
+}
+
+@media (max-width: 600px) {
+  #settingsTabs { gap: 16px; }
+}

@@ -5,6 +5,8 @@
 // the two: which chats are in the pool, what they are called, where they run, their steps and the final
 // answer of each turn. Transcripts are only read. A chat on another device has none here: see tap.mjs.
 
+import { createTyped, readUser } from './user-lines.mjs';
+import { inWords } from './words.mjs';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -13,6 +15,7 @@ const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;   // ids come from re
 const TAIL = 512 * 1024;             // read at first sight, for the name and the folder
 const CHUNK = 8 * 1024 * 1024;
 const MISS_MS = 20_000;              // how long "no transcript" is believed
+const PAIR_MS = 150;                 // a queued message and the line that takes it out again are written this close
 const NEW_MS = 60_000;               // but a chat this new may just not have written it yet
 
 const claudeDir = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
@@ -39,16 +42,9 @@ async function findCodex(id) {
   return null;
 }
 
-/** One line about a tool call. */
-export function stepText(tool, input) {
-  if (typeof input === 'string') { try { input = JSON.parse(input); } catch { input = { input }; } }
-  const v = ['command', 'cmd', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'input'].map(k => input?.[k]).find(x => x && (typeof x === 'string' || Array.isArray(x)));
-  return `${tool}${v ? ': ' + clean(Array.isArray(v) ? v.join(' ') : v) : ''}`;
-}
-
 /**
  * What one transcript line says: { name?, auto?, cwd?, where?, answer?, steps?, results? }. `answer` is
- * the end of a turn, `steps` what the agent does on the way: { text } or { tool, input, id }.
+ * the end of a turn, `steps` what the agent does on the way: { text, full } or { tool, input, id }.
  */
 export function readLine(kind, line) {
   // Most lines are large tool results: skip them before paying for JSON.parse.
@@ -70,7 +66,7 @@ export function readLine(kind, line) {
       if (text) out.answer = { text, at };
     } else if (Array.isArray(m.content)) {
       out.steps = m.content.flatMap(b => b?.type === 'tool_use' ? [{ tool: b.name, input: b.input, id: b.id, at }]
-        : b?.type === 'text' && m.stop_reason && clean(b.text) ? [{ text: clean(b.text), at }] : []);
+        : b?.type === 'text' && m.stop_reason && clean(b.text) ? [{ text: clean(b.text), full: b.text.trim(), at }] : []);
     }
     return out;
   }
@@ -79,8 +75,8 @@ export function readLine(kind, line) {
   if (o.type === 'turn_context') return { cwd: p.cwd };
   if (p.type === 'function_call' || p.type === 'custom_tool_call') return { steps: [{ tool: p.name || 'Tool', input: p.arguments ?? p.input, at }] };
   if (p.type === 'message' && p.phase === 'commentary') {
-    const text = clean((p.content || []).map(c => c?.text || '').join(' '));
-    return text ? { steps: [{ text, at }] } : null;
+    const full = (p.content || []).map(c => c?.text || '').join('\n').trim(), text = clean(full);
+    return text ? { steps: [{ text, full, at }] } : null;
   }
   if (p.type === 'task_complete' && typeof p.last_agent_message === 'string' && p.last_agent_message.trim()) {
     return { answer: { text: p.last_agent_message.trim(), at } };
@@ -88,28 +84,7 @@ export function readLine(kind, line) {
   return null;
 }
 
-/** What the user wrote, without what the CLIs put around it; null for any other line. */
-export function readUser(kind, line) {
-  if (kind === 'claude' ? !/"type":"user"/.test(line) : !/"role":"user"/.test(line)) return null;
-  let o; try { o = JSON.parse(line); } catch { return null; }
-  const at = Date.parse(o.timestamp) || 0;
-  let parts;
-  if (kind === 'claude') {
-    if (o.type !== 'user' || o.isSidechain || o.isMeta || o.isCompactSummary || (o.origin?.kind && o.origin.kind !== 'human')) return null;
-    const c = o.message?.content;
-    parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.map(b => b?.type === 'text' ? b.text : b?.type === 'image' ? '[image]' : '') : [];
-  } else {
-    const p = o.payload || {};
-    if (p.type !== 'message' || p.role !== 'user' || !Array.isArray(p.content)) return null;
-    parts = p.content.map(c => c?.type === 'input_image' ? '[image]' : c?.text || '').filter(t => !/^\s*(<(environment_context|user_instructions|permissions|turn_aborted)|# AGENTS\.md)/.test(t));
-  }
-  const text = parts.join('\n').replace(/<(ide_[a-z_]+|system-reminder|command-[a-z]+|local-command-[a-z]+|task-notification)>[\s\S]*?<\/\1>/g, '')
-    .replace(/<\/?pasted_content[^>]*>/g, '').trim();
-  if (/^\[Request interrupted by user[^\]]*\]$/.test(text)) return { stopped: true, at };
-  return text ? { text, at } : null;
-}
-
-export function createChats({ getSessions, onAnswer, onStep, onResult }) {
+export function createChats({ getSessions, onAnswer, onUser, onStep, onResult }) {
   // session id -> chat. Kept a day after the proxy last knew it, with how far it was read: a chat that
   // comes back (an hour idle, a proxy restart) must not have its old answers reported again.
   const known = new Map();
@@ -127,6 +102,13 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
 
   /** Reads what was added to the transcript; only whole lines are taken. */
   async function follow(c) {
+    await read(c);
+    if (!c.typed?.unsure) return;
+    await new Promise(r => setTimeout(r, PAIR_MS));
+    await read(c);
+    c.typed.settle();
+  }
+  async function read(c) {
     const { size } = await stat(c.file);
     const first = c.offset == null;
     if (first && size > TAIL && c.kind === 'codex') {   // its first line says where it runs
@@ -146,6 +128,13 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
     }
   }
   function take(c, line) {
+    if (line && onUser) {
+      // Tool results are the user's lines too, and large: not looked into.
+      const u = line.includes('"tool_use_id"') ? null : readUser(c.kind, line);
+      if (u?.cwd) c.cwd ??= u.cwd;
+      c.typed ??= createTyped(x => onUser(view(c), x));
+      c.typed.line(line, u, c.oneOff);
+    }
     const r = line && readLine(c.kind, line);
     if (!r) return;
     if (r.name) c.name = r.name;
@@ -155,13 +144,14 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
     if (r.oneOff != null) c.oneOff = r.oneOff;
     for (const s of r.steps || []) {
       if (s.id) { c.calls ??= new Map(); c.calls.set(s.id, s); if (c.calls.size > 50) c.calls.delete(c.calls.keys().next().value); }
-      onStep?.(view(c), { text: s.tool ? stepText(s.tool, s.input) : s.text, at: s.at });
+      onStep?.(view(c), { text: s.tool ? inWords(s.tool, s.input) : s.text, full: s.full, at: s.at });
     }
     for (const id of r.results || []) { const s = c.calls?.get(id); if (s) { c.calls.delete(id); onResult?.(c.id, s); } }
     if (r.answer) { c.answeredAt = r.answer.at; onAnswer(view(c), r.answer); }
   }
   const view = c => ({
-    id: c.id, agent: c.kind === 'codex' ? 'Codex' : 'Claude', where: c.where || null,
+    id: c.id, agent: c.kind === 'codex' ? 'Codex' : 'Claude',
+    where: c.oneOff ? null : c.where || null,   // a one-off run is not open anywhere
     title: c.name || c.auto || '', project: c.cwd ? basename(c.cwd.replace(/[\\/]+$/, '').replace(/\\/g, '/')) : '',
     active: c.active, lastSeen: c.lastSeen, answeredAt: c.answeredAt ?? null,
   });
@@ -206,14 +196,14 @@ export function createChats({ getSessions, onAnswer, onStep, onResult }) {
       const turns = []; let steps = [];
       for (const l of lines) {
         if (!l) continue;
-        const u = readUser(c.kind, l), r = u ? null : readLine(c.kind, l);
+        const q = readUser(c.kind, l), u = q?.queued ? null : q, r = q ? null : readLine(c.kind, l);
         if (u?.stopped) { if (turns.length) turns.at(-1).stopped = true; steps = []; }
         else if (u) { turns.push({ user: u.text, at: u.at }); steps = []; }
         else if (r?.answer) {
           const t = turns.at(-1);
           if (t && !t.answer) t.answer = r.answer.text; else turns.push({ answer: r.answer.text, at: r.answer.at });
           steps = [];
-        } else for (const s of r?.steps || []) steps.push(s.tool ? stepText(s.tool, s.input) : s.text);
+        } else for (const s of r?.steps || []) steps.push(s.tool ? inWords(s.tool, s.input) : s.text);
       }
       return { turns, steps: steps.slice(-5) };
     },

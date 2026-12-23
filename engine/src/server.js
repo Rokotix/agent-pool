@@ -97,6 +97,20 @@ export const NO_USAGE_STORE = /** @type {import('./usage/db.js').Store} */ (/** 
 export function hasDotSegment(url) {
   return classificationPath(url).split('/').some((s) => s === '.' || s === '..');
 }
+
+/**
+ * Why a request target is not forwarded, or null when it is. The upstream
+ * address is the configured one with the target appended, so the target has to
+ * be a path: it starts with a slash, and then the host stays the configured one.
+ * @param {string|undefined} url
+ * @returns {{ label: string, message: string }|null}
+ */
+function pathRefusal(url) {
+  if (!url?.startsWith('/')) return { label: 'not a path', message: 'Request target must be a path starting with "/"' };
+  if (hasDotSegment(url)) return { label: 'dot-segment in path', message: 'Request path must not contain dot-segments' };
+  return null;
+}
+
 const INLINE_RETRY_AFTER_MAX_SECONDS = 15;
 // How long the proxy will absorb a rate-limit 429's retry-after inline (waiting
 // on the SAME account) before surfacing a 429 + retry-after to the client. A
@@ -2147,6 +2161,27 @@ export function describeConnectError(err) {
   return (own.length ? own : reasons(err?.cause)).join('; ') || err?.cause?.message || err?.message;
 }
 
+/**
+ * Write the head of a relayed answer from inside a response callback, where a
+ * throw would reach nobody. One that cannot be written (Node checks the status
+ * and the headers) ends the upstream request with that error instead, and its
+ * 'error' listener answers the client.
+ * @param {any} res
+ * @param {number|undefined} status
+ * @param {Record<string, any>} headers
+ * @param {import('node:http').ClientRequest} upstreamReq
+ * @returns {boolean} whether the head was written
+ */
+export function relayHead(res, status, headers, upstreamReq) {
+  try {
+    res.writeHead(status, headers);
+    return true;
+  } catch (err) {
+    upstreamReq.destroy(/** @type {Error} */ (err));
+    return false;
+  }
+}
+
 // Paths that must reach upstream with the client's own credential (never a
 // rotated account token): the Remote Control channel and attachment transfers.
 // teamclaude applies its account logic (rotation, exhaustion, token injection)
@@ -2206,7 +2241,7 @@ export function relayHttpForward(req, res, stripOverage = false, /** @type {Reco
       if (stripOverage && isOverageHeader(key)) continue;
       responseHeaders[key] = value;
     }
-    res.writeHead(upstreamRes.statusCode, responseHeaders);
+    if (!relayHead(res, upstreamRes.statusCode, responseHeaders, upstreamReq)) return;
     upstreamRes.pipe(res);
   });
   upstreamReq.on('error', (/** @type {CodedError} */ err) => {
@@ -2479,14 +2514,15 @@ export function createProxyRequestListener({ accountManager, upstream, logDir = 
     let leaveDrain = null;
     try {
       // Refused before any path-prefix classification below, so each of those
-      // sees the path upstream will see (see hasDotSegment). Logged like the
+      // sees the path upstream will see (see pathRefusal). Logged like the
       // unknown-pin 404: an operator should see a client probing the boundary.
-      if (hasDotSegment(req.url)) {
+      const refusal = pathRefusal(req.url);
+      if (refusal) {
         const reqId = ++lastRequestId;
         const sessionId = req.headers['x-claude-code-session-id'] || null;
-        hooks.onRequestEnd?.(reqId, { callerRequestId: callerId, method: req.method, path: safeLine(req.url), account: '(refused: dot-segment in path)', status: 400, model: null, sessionId, pinned: false });
+        hooks.onRequestEnd?.(reqId, { callerRequestId: callerId, method: req.method, path: safeLine(req.url), account: `(refused: ${refusal.label})`, status: 400, model: null, sessionId, pinned: false });
         res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Request path must not contain dot-segments' } }));
+        res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: refusal.message } }));
         recordEarlyOutcome(accountManager, { sessionId }, req.url, true);
         return;
       }
@@ -3496,7 +3532,7 @@ function relayStream(req, res, upstream, sx, stripOverage = false, strip = null)
       if (stripOverage && isOverageHeader(key)) continue;
       responseHeaders[key] = value;
     }
-    res.writeHead(upstreamRes.statusCode, responseHeaders);
+    if (!relayHead(res, upstreamRes.statusCode, responseHeaders, upstreamReq)) return;
     upstreamRes.pipe(res);
     // pipe() only propagates 'end'. If the upstream leg dies mid-response
     // (network blip, upstream restart), upstreamRes emits 'aborted'/'error'
@@ -3695,8 +3731,10 @@ export function relayUpgrade(req, socket, head, upstream, sx, { client = null, c
       .filter(([k]) => !CONNECTION_SPECIFIC_HEADERS.has(k.toLowerCase()) && k.toLowerCase() !== 'content-length')
       .filter(([k]) => !(stripOverage && isOverageHeader(k)))
       .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`);
+    // A status below 100 is none a client can read.
+    const status = (upstreamRes.statusCode || 0) < 100 ? '502 Bad Gateway' : `${upstreamRes.statusCode} ${upstreamRes.statusMessage}`;
     try {
-      socket.write([`HTTP/1.1 ${upstreamRes.statusCode} ${upstreamRes.statusMessage}`, ...headerLines, 'Connection: close'].join('\r\n') + '\r\n\r\n');
+      socket.write([`HTTP/1.1 ${status}`, ...headerLines, 'Connection: close'].join('\r\n') + '\r\n\r\n');
     } catch { /* already gone */ }
     upstreamRes.resume();
     socket.destroy();

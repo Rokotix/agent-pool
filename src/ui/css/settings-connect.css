@@ -1,0 +1,76 @@
+/* Settings, Connect: command line and IDEs. */
+
+.ide-foot {
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin: 12px 0 0;
+}
+.iderow {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.iderow:last-child { border-bottom: 0; }
+.iderow .av {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--corner);
+  background: var(--hover);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-weight: 400;
+}
+.iderow b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.iderow small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin-top: 2px;
+}
+.iderow .acts { display: flex; gap: 6px; }
+.iderow .err { color: var(--bad); }
+
+/* These buttons sit in rows of text, so they are smaller than a page's own */
+[data-panel=connect] button:not(.seg button):not(.iconbtn) {
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--text-label);
+  letter-spacing: .04em;
+}
+[data-panel=connect] input:not([type=checkbox]), [data-panel=connect] .rm-row button { height: 30px; }
+.chead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  margin-bottom: 8px;
+}
+.chead .shead { margin: 0; }
+.spanel .ide-foot { color: var(--muted); font-size: var(--text-note); }
+.csect + .csect { margin-top: 18px; }
+.clirow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.clirow:last-child { border-bottom: 0; }
+.clirow b { font-weight: 500; }
+.clirow button { min-width: 116px; }
+.clirow button.copied, .clirow button.copied:hover {
+  transition: none;
+  background: var(--hover2);
+  color: var(--muted);
+  outline: none;
+}

@@ -5,7 +5,7 @@ it, see the [README](../README.md).
 
 ## Run from source
 
-Requires Node 20 or newer.
+Requires Node 22.15 or newer.
 
 ```bash
 npm install          # once: fonts and desktop tooling
@@ -20,8 +20,8 @@ file is created.
 
 | Path | What it is |
 |---|---|
-| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`), automatic account order (`auto-order.mjs`), keep awake (`awake.mjs`) |
-| `src/ui/` | The single-page UI (`index.html`) |
+| `src/server/` | Local HTTP server, started by `server.mjs`; see below |
+| `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
 | `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
@@ -29,6 +29,46 @@ file is created.
 | `assets/` | Logo |
 | `docs/` | This page and the README screenshot |
 | `data/` | Config, state and backups. Holds account tokens: git-ignored |
+
+### The server
+
+`server.mjs` makes the parts, joins them and starts them; it holds no logic. A module that keeps state exports one
+`create...` function, owns that state and gets what it needs passed in. Importing a module starts nothing.
+
+| In `src/server/` | What it is |
+|---|---|
+| `environment.mjs`, `engine.mjs`, `pool-config.mjs` | Paths and ports from the environment, running the engine, its config file |
+| `http-server.mjs`, `http-io.mjs`, `page-token.mjs` | Host and token checks, finding the route, reading and answering |
+| `ui-files.mjs` | The page put together from its parts, its styles, scripts, logo and fonts, from an exact list of files |
+| `api/` | The endpoints, one file per area. Each gives a table of `[method, path, run]` |
+| `overview.mjs`, `account-views.mjs`, `settings-view.mjs`, `run-line.mjs` | What the page shows |
+| `command-policy.mjs`, `jobs.mjs`, `live-output.mjs` | Engine commands from the page, and their output |
+| `proxy-process.mjs`, `proxy-status.mjs`, `status-watch.mjs`, `activity.mjs`, `awake.mjs` | The proxy: start and stop, what it says, looking at it on a timer, requests per minute, keep awake |
+| `app-settings.mjs`, `account-order.mjs`, `auto-order.mjs` | The app's own settings, the order of the accounts |
+| `pool-actions.mjs` | What the window and Telegram can both change in the pool, with one set of checks |
+| `telegram.mjs`, `telegram-pool*.mjs` | The bot, and its commands for the pool |
+| `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
+| `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
+| `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `open-elsewhere.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write |
+| `remote.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs`, `ide.mjs`, `editor-backup.mjs`, `rules.mjs` | Remote access, chats of other devices, IDE setup, global rules |
+| `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
+
+## Tests
+
+```bash
+npm test                          # test/: the Telegram side, about a minute
+node scripts/smoke.mjs            # the app starts; --packaged after a build
+```
+
+The tests start the app from the source tree in throwaway folders, with a home of their own and free ports, so
+they can run next to a running Agent Pool. Telegram and the Messages API are fakes in `test/support/`.
+
+The `test/agent-*.test.mjs` files drive the real Claude Code program against the fake API. It is taken from
+`PATH`, or from `CL=/path/to/claude`. Those that open a terminal need `python3` as well. Without them, and on
+Windows, these tests are skipped and say why.
+
+GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
+on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
 
 ## Desktop app
 
@@ -133,7 +173,8 @@ survive. The previous proxy variables are saved in `data/ide-state.json` and a c
 ## Automatic order
 
 Accounts → **Auto order** sorts the accounts every minute so that quota about to expire unused goes first
-(scoring in `src/server/auto-order.mjs`). It works by writing each account's `priority`. The priorities
+(`src/server/auto-order.mjs`): a window that resets within 30 minutes with at least 3 % left up to the stop
+rule, the earliest reset first, then by how far the weekly quota is behind its pace. It works by writing each account's `priority`. The priorities
 from before are kept in `data/app-settings.json` and put back when it is turned off.
 
 ## Stop when out of quota
@@ -144,8 +185,10 @@ requests are checked separately. Serving resumes when the quota resets.
 
 ## Telegram
 
-Settings → Telegram sends the final answer of each turn to the user's own bot, and optionally the steps of
-running turns (one message per turn, edited) and quota alerts.
+Settings → Telegram sends the final answer of each turn to the user's own bot, with the steps of
+running turns (one message per turn, edited) and, optionally, quota alerts. In the chat that is open there, what
+the agent writes on the way comes as messages of its own. Nothing is shown as code: long code is left out, and
+tool calls are put into words (`src/server/words.mjs`).
 
 - **Which chats** (`src/server/chats.mjs`): the proxy lists the session ids it saw in the last hour
   (`GET /teamclaude/chats`), and each is looked up among the transcripts Claude Code and Codex keep in
@@ -155,10 +198,19 @@ running turns (one message per turn, edited) and quota alerts.
   the answers from the responses passing through it. The last five of each chat are kept, in memory only.
   No steps, no control.
 - **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code, and polled,
-  so no port is opened. The token and the options are in `data/telegram.json`. `/on` and `/off` are the
-  app's **Send answers to Telegram** switch; `/chats` lists the chats, and tapping one shows its last turns
-  and what the agent is doing. A new link sends the answers of all chats.
+  so no port is opened. The token and the options are in `data/telegram.json`. `/chats` lists
+  the chats, and tapping one opens it: its last turns are shown, what is typed goes there, and the bot takes its
+  name (`setMyName`, which Telegram limits; it is retried when allowed) until `/exit`. What is sent is chosen in
+  the app only; sounds are Telegram's own mute. A new link sends the answers of all chats. `/clear` deletes the
+  messages in the bot's window only (`src/server/telegram-clear.mjs`), as far as Telegram lets a bot: up to 48 hours back.
+  `/stop` stops the agent of the open chat, if writing to agents is allowed. What still waited for it is dropped, also
+  in the program between the editor and Claude Code (`src/server/telegram-entering.mjs`), and the user is told how many.
+- **Files**: when an answer names documents or pictures on this computer, buttons under it send them. Nothing is
+  sent without a tap, and source code is not offered.
 - **Quota alerts** (`src/server/quota-alerts.mjs`): 90%, the switch threshold, and the reset.
+- **Quota on request** (`src/server/telegram-quota.mjs`): `/quota`, `/claude` and `/codex` word what the app's
+  own page shows (`overview()`), so nothing is asked of Anthropic or OpenAI. A long list is one message in pages,
+  and Refresh changes it in place.
 
 Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
 
@@ -166,14 +218,56 @@ Two options let Telegram act on this computer. They are off by default and can o
   (copied to `data/claude-backups` first, removed when turned off). It asks only for followed chats in the
   pool. Claude Code shows its own dialog at the same time and takes the first answer; it does not close
   the hook's request when that is the dialog's, so the transcript is what tells. With the app closed the
-  hook fails and Claude Code asks as usual.
-- **Messages** (`src/server/runner.mjs`): typing in Telegram runs `claude -p --resume` in the chat being
-  written to, the same session, as a real prompt. The permission mode is `default`, whatever the chat's
-  was, and prompts go to Telegram. Messages older than five minutes are not run.
-- **Open chats** (`src/server/open-chats.mjs`): two processes on one session lose messages, so background
-  `SessionStart` and `Stop` hooks report the process each chat is open in. If it is open, the bot asks,
-  and ends that process (SIGTERM) before going on. Waking the open session from a hook (`asyncRewake`) was
-  tried and dropped: Claude Code hands such text to the model marked as not being the user's.
+  hook fails and Claude Code asks as usual. A request can be accepted or refused; Details shows the exact
+  content. If the next of several questions cannot be sent, the rest is asked on the computer. Questions are asked one by one and answered with a button or by typing.
+- **Model, effort, ultracode, mode**: in an open chat through the control requests the extension itself uses
+  (`set_model`, `apply_flag_settings`, `set_permission_mode`), for that session only. They are read back, as an
+  unknown value is ignored in silence. For a chat open nowhere the choice is kept in `telegram.json` and passed to
+  its next run (not ultracode). Bypass permissions is not offered.
+- **Open in an editor** (`src/server/routes.mjs`, `route-wrapper.mjs`): the extension's own setting
+  `claudeCode.claudeProcessWrapper` has it start Claude Code through a small program, copied to the data
+  folder. That passes everything through and adds lines of its own: a message from Telegram goes in as a user
+  message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands
+  it over at the next step. The app and the program talk over `data/route.sock`, which only the user can open.
+  With the app closed or gone, Claude Code starts as usual. Not on Windows: the extension starts the program
+  without a shell. A wrapper the user set is left alone.
+  What is typed in a followed chat on the computer is sent to Telegram as well (read from the transcript; the
+  program says when to look), so both sides show the same conversation.
+- **Open nowhere** (`src/server/background-runs.mjs`, `runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
+  permission mode is `default`, whatever the chat's was, unless one was chosen in Telegram; prompts go there. If the chat is opened in
+  the editor meanwhile, that waits until the run is over (40 seconds at most, then the run is stopped).
+- **Open in a terminal** (`src/server/open-chats.mjs`): there is no way in, and two processes on one session
+  lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
+  asks, and ends it (SIGTERM) before going on, but never while the agent is at work: looked at before asking and again
+  before ending it (`src/server/open-elsewhere.mjs`). Waking the open session
+  from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
+- **The pool itself** (`src/server/telegram-pool*.mjs`): `/pool`, `/accounts`, `/proxy` and `/settings` show what the
+  window shows, each in one message that is edited. Reading always works; a change needs the second option and goes
+  through `src/server/pool-actions.mjs`, as the window's endpoints do. Buttons (`pool:…`) carry the value to set and
+  a hash of the account's id. A tap has no time in it, so it is answered first: when Telegram refuses that as too
+  old, or cannot be reached, nothing is done. What is stored but not taken over by the running proxy is reported as
+  that. Adding and signing in, keys, remote access and what Telegram may do stay in the app.
+- **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
+  message and does not change the pick; when the bot no longer knows that message (after a restart, or beyond the last
+  1000) it asks which chat is meant. Messages older than five minutes are not run. Messages are handled one after the
+  other, but buttons at once (`src/server/telegram-updates.mjs`).
+- **On the way** (`src/server/deliver.mjs`): one message at a time for each chat, in order, so that two programs never
+  write one session. A message can be dropped until it is handed over (`src/server/telegram-waiting.mjs`). Turning the
+  option off drops all that still waits, also in the program between the editor and Claude Code, and the user is told.
+  Quitting does the same, but there is no time to tell: the number for each chat, never the text, is kept in
+  `data/telegram-unsent.json` (mode 0600), and the user is told at the next start; it is kept
+  until Telegram took that (`src/server/telegram-unsent.mjs`).
+- **Waiting for the answer** (`src/server/telegram-sent.mjs`): a chat written to from Telegram is marked until its turn is
+  over, also when it was stopped or ended without an answer. Until then its answer and prompts go to Telegram whatever
+  the options say. Times are compared, as an answer from just before the message is not its answer. The end of a run in
+  the background ends only the wait for that run, and a closed tab only the wait for what went into it; words it had not
+  read yet are reported as not read. Claude Code writes many commands down in other words than were typed (`/review` as
+  `/code-review`), so a command is not waited for in the transcript: one sent while the agent is at work waits for the end
+  of the turns before its own. A path such as `/Users/me/x.txt` is no command. When the next turn begins at once, the
+  end of the one before ends no wait.
+- **Whose words** (`src/server/user-lines.mjs`): what waited while the agent was at work can become one line of the
+  transcript: joined with line breaks when all was plain text, else as blocks of one message (seen with Claude Code
+  2.1.356). Each message is reported once, and what came from Telegram is taken out.
 
 `AP_TELEGRAM_API` points the bot at another Bot API server and `AP_ALERT_MS` sets how often quota is
 looked at, for tests.

@@ -1,0 +1,96 @@
+/* Rokotix design system, dark, with one accent: Lime. Every colour, text size and corner of the page is named here.
+   The server hands out the fonts, so the app needs no network for them. */
+@font-face {
+  font-family: "Questrial";
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/questrial-400.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/plex-sans-400.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/plex-sans-500.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/plex-sans-ext-400.woff2) format("woff2");
+  unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/plex-sans-ext-500.woff2) format("woff2");
+  unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/plex-mono-400.woff2) format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Ink, Surface, Paper, Mist, Line, Line strong, Stone */
+  --bg: #0A0A0A;
+  --panel: #121211;
+  --ink: #FAFAF9;
+  --muted: #A8A8A4;
+  --line: #262624;
+  --rule: #34342F;
+  --stone: #8F8A7F;
+  /* Paper at 8 / 14 / 18 %: secondary buttons at rest, hover, pressed */
+  --hover: rgba(250, 250, 249, .08);
+  --hover2: rgba(250, 250, 249, .14);
+  --press: rgba(250, 250, 249, .18);
+  /* Lime, and text on it */
+  --accent: #C8F169;
+  --on-accent: #0A0A0A;
+  --ok: #9DB88A;
+  --warn: #F2C14E;
+  --bad: #FF7A70;
+  /* Behind and below what lies over the window */
+  --shade: rgba(10, 10, 10, .72);
+  --shadow: 0 24px 48px rgba(0, 0, 0, .6);
+
+  --title: "Questrial", system-ui, sans-serif;
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --text-tiny: 10px;
+  --text-chip: 10.5px;
+  --text-label: 11px;
+  --text-log: 11.5px;
+  --text-small: 12px;
+  --text-note: 12.5px;
+  --text-field: 13px;
+  --text-lead: 13.5px;
+  --text-body: 14px;
+  --text-result: 15px;
+  --text-brand-narrow: 16px;
+  --text-large: 18px;
+  --text-title: 20px;
+  --text-figure: 22px;
+  --text-icon: 34px;
+
+  /* Square everywhere, except dots */
+  --corner: 0;
+  --round: 50%;
+
+  --head: 52px;
+  --foot: 12px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* The arrow of a list to choose from, in Mist */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8A8A4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}

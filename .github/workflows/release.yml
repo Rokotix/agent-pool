@@ -2,7 +2,7 @@
 #
 # A push to main that changes "version" in package.json to one without a release (tag vX.Y.Z) builds
 # all three and publishes release vX.Y.Z. The app updates itself from the latest release,
-# so nothing else needs to change.
+# so nothing else needs to change. Nothing is built unless the tests (test.yml) pass on that commit.
 #
 # Run it by hand from the Actions tab for a test build (files come back as run artifacts) or, with
 # "Publish a release" ticked, to release the current version.
@@ -63,8 +63,15 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "v$version: release exists=$exists, build=$build, release=$release, targets=$TARGETS" >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  test:
     needs: plan
+    if: needs.plan.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: [plan, test]
     if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: true

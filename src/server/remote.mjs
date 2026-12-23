@@ -23,6 +23,9 @@ import { createConnection } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runCloudflared } from './cloudflared-command.mjs';
+import { isEnding } from './shutdown.mjs';
+import { cleanHeaders, deny, fail, headOf, isPath, passHead, refusedPath, UNREACHABLE } from './gateway-headers.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const WIN = process.platform === 'win32';
@@ -46,26 +49,6 @@ function portOpen(port) {
     s.once('error', () => done(false));
     s.setTimeout(800, () => done(false));
   });
-}
-
-// Headers that must not travel on: Cloudflare's own (they would also reach the upstream API, itself behind
-// Cloudflare), and any forwarding header the caller sent, which the gateway replaces with its own.
-function cleanHeaders(h, port) {
-  const out = {};
-  for (const [k, v] of Object.entries(h)) {
-    const lk = k.toLowerCase();
-    if (lk.startsWith('cf-') || lk === 'cdn-loop' || lk.startsWith('x-forwarded-') || lk === 'forwarded' || lk === 'x-real-ip' || lk === 'host') continue;
-    out[k] = v;
-  }
-  out['x-forwarded-for'] = String(h['cf-connecting-ip'] || 'tunnel').slice(0, 64);
-  out.host = `127.0.0.1:${port}`;
-  return out;
-}
-
-// Only inference goes through; the proxy's control routes stay on this machine (the engine also refuses them
-// to an inference-scoped key, status included).
-function refusedPath(url) {
-  return /^\/(teamclaude|teamrouter)(\/|$)/i.test(String(url || '').split('?')[0]);
 }
 
 export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatus, readConfig, demo, tap }) {
@@ -119,20 +102,16 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     return env;
   }
 
-  // Runs cloudflared to completion, logging its output. Returns { code, out }.
+  // Runs cloudflared to completion, logging its output. Returns { code, out }; throws when the app is closing.
   function cf(args, { onLine, timeoutMs = 120_000 } = {}) {
-    return new Promise(resolve => {
-      const bin = binary();
-      if (!bin) return resolve({ code: -1, out: 'cloudflared is not installed' });
-      const child = spawn(bin, args, { cwd: DIR, env: cfEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-      s.op = child;
-      let out = '';
-      const take = d => { const t = d.toString(); out += t; log(t.replace(/\n$/, '')); if (onLine) for (const l of t.split('\n')) onLine(l); };
-      child.stdout.on('data', take);
-      child.stderr.on('data', take);
-      const timer = setTimeout(() => { log('[agent-pool] timed out, stopping cloudflared'); child.kill(); }, timeoutMs);
-      child.on('error', e => { clearTimeout(timer); s.op = null; resolve({ code: -1, out: e.message }); });
-      child.on('close', code => { clearTimeout(timer); s.op = null; resolve({ code, out }); });
+    return runCloudflared(binary(), args, {
+      cwd: DIR, env: cfEnv(), timeoutMs,
+      onChild: child => { s.op = child; },
+      onTimeout: () => log('[agent-pool] timed out, stopping cloudflared'),
+      onText(t) {
+        log(t.replace(/\n$/, ''));
+        if (onLine) for (const l of t.split('\n')) onLine(l);
+      },
     });
   }
 
@@ -220,40 +199,41 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     const device = (await readConfig().catch(() => null))?.proxy?.clientKeys?.find?.(k => k?.key === key)?.name;
     return device ? tap.open({ method: req.method, url: req.url, headers: req.headers, device }) : null;
   }
+  // A device gets a fixed sentence; what happened, with internal addresses, is for the log on this computer.
+  function failed(e, answer) {
+    log(`[agent-pool] a request to the proxy failed: ${e.message}`);
+    answer();
+  }
   async function ensureGateway() {
     if (s.gateway) return;
-    const deny = (res, code, message) => {
-      res.writeHead(code, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ type: 'error', error: { type: code === 401 ? 'authentication_error' : 'api_error', message } }));
-    };
-    const gw = createServer(async (req, res) => {
+    const serve = async (req, res) => {
       if (!req.headers['x-api-key']) return deny(res, 401, 'Agent Pool: this device has no key (x-api-key).');
+      if (!isPath(req.url)) return deny(res, 400, 'Agent Pool: the address must be a path that starts with "/".');
       if (refusedPath(req.url)) return deny(res, 403, 'Agent Pool: control routes are only available on the host machine.');
       const port = await proxyPort();
       if (!port || !(await portOpen(port))) return deny(res, 503, 'Agent Pool: the proxy on the host machine is off.');
       const watch = tap ? await watcher(req) : null;
       const up = httpRequest({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: cleanHeaders(req.headers, port) }, r => {
-        res.writeHead(r.statusCode || 502, r.headers);
+        const unreadable = passHead(r, res);
+        if (unreadable) return up.destroy(unreadable);
         if (watch) { watch.response(r.statusCode, r.headers); r.on('data', watch.data); r.on('end', watch.end); }
         r.pipe(res);
       });
-      up.on('error', e => { if (!res.headersSent) deny(res, 502, `Agent Pool: ${e.message}`); else res.destroy(); });
+      // A device that left has ended the request to the proxy itself.
+      up.on('error', e => res.destroyed || failed(e, () => deny(res, 502, e.sentence || UNREACHABLE)));
       res.on('close', () => { if (!res.writableFinished) up.destroy(); });
       if (watch) req.on('data', watch.body);
       req.pipe(up);
-    });
-    gw.on('upgrade', async (req, socket, head) => {
-      const fail = (code, text) => { socket.end(`HTTP/1.1 ${code} ${text}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`); };
-      socket.on('error', () => {});
-      if (!req.headers['x-api-key']) return fail(401, 'Unauthorized');
-      if (refusedPath(req.url)) return fail(403, 'Forbidden');
+    };
+    const serveUpgrade = async (req, socket, head) => {
+      if (!req.headers['x-api-key']) return fail(socket, 401, 'Unauthorized');
+      if (!isPath(req.url)) return fail(socket, 400, 'Bad Request');
+      if (refusedPath(req.url)) return fail(socket, 403, 'Forbidden');
       const port = await proxyPort();
-      if (!port || !(await portOpen(port))) return fail(503, 'Service Unavailable');
+      if (!port || !(await portOpen(port))) return fail(socket, 503, 'Service Unavailable');
       const up = httpRequest({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: cleanHeaders(req.headers, port) });
       up.on('upgrade', (r, upSock, upHead) => {
-        const lines = [`HTTP/1.1 ${r.statusCode} ${r.statusMessage}`];
-        for (let i = 0; i < r.rawHeaders.length; i += 2) lines.push(`${r.rawHeaders[i]}: ${r.rawHeaders[i + 1]}`);
-        socket.write(lines.join('\r\n') + '\r\n\r\n');
+        socket.write(headOf(r));
         if (upHead?.length) socket.write(upHead);
         if (head?.length) upSock.write(head);
         upSock.on('error', () => socket.destroy());
@@ -261,13 +241,17 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
         upSock.pipe(socket); socket.pipe(upSock);
       });
       up.on('response', r => {
-        const lines = [`HTTP/1.1 ${r.statusCode} ${r.statusMessage}`];
-        for (let i = 0; i < r.rawHeaders.length; i += 2) lines.push(`${r.rawHeaders[i]}: ${r.rawHeaders[i + 1]}`);
-        socket.write(lines.join('\r\n') + '\r\n\r\n');
+        socket.write(headOf(r));
         r.pipe(socket);
       });
-      up.on('error', () => fail(502, 'Bad Gateway'));
+      up.on('error', e => failed(e, () => fail(socket, 502, 'Bad Gateway')));
       up.end();
+    };
+    // Whatever goes wrong with one request must not end the app.
+    const gw = createServer((req, res) => serve(req, res).catch(e => failed(e, () => deny(res, 502, UNREACHABLE))));
+    gw.on('upgrade', (req, socket, head) => {
+      socket.on('error', () => {});
+      serveUpgrade(req, socket, head).catch(e => failed(e, () => fail(socket, 502, 'Bad Gateway')));
     });
     gw.on('clientError', (e, socket) => socket.destroy());
     await new Promise((res, rej) => { gw.once('error', rej); gw.listen(0, '127.0.0.1', res); });
@@ -277,7 +261,7 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
   // ── run ──
   function runTunnel() {
     clearTimeout(s.restartTimer); s.restartTimer = null;
-    if (s.tunnel || !saved.enabled) return;
+    if (s.tunnel || !saved.enabled || isEnding()) return;
     const bin = binary();
     if (!bin || !saved.tunnelId || !existsSync(CRED)) { s.error = 'The tunnel is not set up.'; return; }
     s.connected = false; s.stopping = false;
@@ -354,12 +338,12 @@ export function createRemote({ dataDir, engineDir, childEnv, proxyPort, getStatu
     });
   }
 
-  async function reloadProxy() {
+  async function reloadProxy() {       // false: it runs, but did not take over the change
     const port = await proxyPort();
     if (!port || !(await portOpen(port))) return;
-    await new Promise(res => {
-      const r = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/teamclaude/reload', timeout: 8000 }, x => { x.resume(); x.on('end', res); });
-      r.on('error', res); r.on('timeout', () => { r.destroy(); res(); });
+    return new Promise(res => {
+      const r = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/teamclaude/reload', timeout: 8000 }, x => { x.resume(); x.on('close', () => res(x.complete && x.statusCode < 300)); });
+      r.on('error', () => res(false)); r.on('timeout', () => { r.destroy(); res(false); });
       r.end();
     });
   }

@@ -1,0 +1,88 @@
+// The markup of Settings, Telegram: linking a bot, then what is sent and what may be done from there.
+// `t` is the answer of /api/telegram.
+
+import { esc } from '../base/dom.mjs';
+import { state } from '../base/pool-state.mjs';
+import { fmtAgo } from '../base/text-format.mjs';
+
+const hint = text => `<p class="shint" style="margin-top:12px">${text}</p>`;
+const errorBox = t => (t.error ? `<div class="callout warn" style="margin:0 0 12px">${esc(t.error)}</div>` : '');
+
+const tokenView = () => `<ol class="tgsteps">
+    <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>
+      and send <b>/newbot</b>.</li>
+    <li>Copy the token it gives you and paste it here.</li></ol>
+  <div class="tgrow"><input id="tgToken" type="password" placeholder="123456789:AAE…" autocomplete="off" aria-label="Bot token">
+    <button class="primary" data-tg="connect">Connect</button></div>
+  ${hint(`Once linked, the answers of all chats in the pool are sent to your own bot; you can choose which, or turn it off.
+    They leave this computer and pass through Telegram's servers, code included.`)}`;
+
+const waitingView = t => `<div class="rm-status"><span class="spin"></span>
+    <span>Waiting for you to press Start in <b>@${esc(t.bot)}</b></span></div>
+  <div class="tgrow" style="margin-top:12px"><button class="primary" data-tg="open">Open Telegram</button>
+    <button data-tg="copy">Copy link</button><span class="spacer"></span>
+    <button class="ghost" data-tg="disconnect">Cancel</button></div>
+  ${hint(`Telegram on your phone? Send yourself the link and open it there.
+    Only the first person to use it is linked.`)}`;
+
+// A row with a switch. `attribute` says which one it is.
+const switchRow = (t, { title, note, attribute, on, label = title, more = '', tip = '' }) =>
+  `<div class="tgchat" ${more}><div><b ${tip}>${title}</b><small>${note}</small></div>
+    <label class="switch"><input type="checkbox" ${attribute} aria-label="${label}" ${on ? 'checked' : ''} ${t.demo ? 'disabled' : ''}>
+      <span></span></label></div>`;
+
+function chatRow(t, c) {
+  const title = esc(c.label), facts = [c.agent, c.where, c.active ? 'active' : fmtAgo(c.lastSeen)];
+  return switchRow(t, {
+    title,
+    tip: `title="${title}"`,
+    note: esc(facts.filter(Boolean).join(' · ')),
+    attribute: `data-tgf="${esc(c.id)}"`,
+    label: `Follow ${title}`,
+    on: c.followed,
+  });
+}
+function chatRows(t) {
+  const none = state?.up ? 'No chats yet. A chat shows up after its first message through the pool.' : 'The proxy is off.';
+  return t.chats.map(c => chatRow(t, c)).join('') || `<div class="rempty">${none}</div>`;
+}
+const optionRow = (t, key, title, note) => switchRow(t, { title, note, attribute: `data-tgo="${key}"`, on: t[key] });
+
+function statusRow(t) {
+  const off = t.demo ? 'disabled' : '', who = t.linked ? `@${esc(t.bot)} → ${esc(t.chatName)}` : 'Not linked (demo)';
+  return `<div class="rm-status"><span class="statusdot ${t.linked ? 'up' : ''}"></span><span>${who}</span><span class="spacer"></span>
+    <button class="ghost" data-tg="test" ${off}>Send test</button>
+    <button class="danger" data-tg="disconnect" ${off}>Disconnect</button></div>`;
+}
+function sendRow(t) {
+  let note = 'Off. Nothing is sent';
+  if (t.send) note = t.all ? 'Every finished answer is sent to your bot' : 'Answers of the chats chosen below are sent';
+  const more = 'style="margin-top:12px"';
+  return switchRow(t, { title: 'Send answers to Telegram', note, attribute: 'data-tgsend', on: t.send, more });
+}
+const allRow = t => switchRow(t, {
+  title: 'All chats', note: 'New ones too', attribute: 'data-tgall', label: 'Follow all chats', on: t.send && t.all,
+});
+
+const ABOUT_CHATS = `You get the final answer of each turn. In Telegram, /chats opens a chat and /exit leaves it.
+  For no sound, mute the bot in Telegram. Chats on your other devices show up after their first message through remote access.`;
+const ABOUT_CONTROL = `Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram.
+  Pick a chat in Telegram and type, or send a picture. A chat open in VS Code or a similar editor gets it right there,
+  even while the agent is working. Chats that were already open when you turned this on have to be opened again once.
+  A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
+const HOOK_NOTE = 'Claude Code only. Adds a hook to its settings';
+const HOOKS_NOTE = 'Claude Code on this computer only. Adds hooks to its settings';
+
+const linkedView = t => `${statusRow(t)}${sendRow(t)}
+  <h4 class="shead">Chats in the pool</h4>
+  ${allRow(t)}${chatRows(t)}${hint(ABOUT_CHATS)}
+  <h4 class="shead">Also send</h4>
+  ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
+  <h4 class="shead">Control from Telegram</h4>
+  ${optionRow(t, 'prompts', 'Answer permission prompts and questions', HOOK_NOTE)}
+  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${hint(ABOUT_CONTROL)}`;
+
+export function telegramHtml(t) {
+  if (t.linked || t.demo) return errorBox(t) + linkedView(t);
+  return errorBox(t) + (t.bot ? waitingView(t) : tokenView());
+}
