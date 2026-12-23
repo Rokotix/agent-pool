@@ -20,9 +20,9 @@ file is created.
 
 | Path | What it is |
 |---|---|
-| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`), automatic account order (`auto-order.mjs`), keep awake (`awake.mjs`) |
+| `src/server/` | Local HTTP server: API, jobs, proxy control (`server.mjs`), IDE setup (`ide.mjs`; `editors.mjs`, `editor-settings.mjs`, `jsonc.mjs`), remote access (`remote.mjs`; `remote-*.mjs`, `cloudflared.mjs`), global rules (`rules.mjs`), requests per minute (`activity.mjs`), automatic account order (`auto-order.mjs`), keep awake (`awake.mjs`) |
 | `src/ui/` | The single-page UI (`index.html`) |
-| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
+| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |

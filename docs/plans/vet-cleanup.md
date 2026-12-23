@@ -1,5 +1,5 @@
 # Vet cleanup: the server modules, the desktop shell and the smoke test
-Status: in work. Written by: AGP
+Status: done, waiting for review. Written by: AGP
 
 ## Goal: what is needed, and what "done" means
 
@@ -67,4 +67,4 @@ Imports go one way: public entry, then the modules above, then `remote-state.mjs
 
 ## Questions and answers
 
-None.
+None. Open for the owner: the same check in the engine itself, see the last commits.
