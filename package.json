@@ -2,7 +2,7 @@
   "name": "agent-pool",
   "productName": "Agent Pool",
   "private": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Pool Claude and Codex accounts behind one local proxy, managed from a web UI.",
   "type": "module",
   "main": "src/desktop/main.cjs",
