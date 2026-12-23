@@ -151,3 +151,11 @@ test('a read-only or unwritable editor is logged without its path, and the next 
     assert.equal(wrapperOf(after), '/p');
   }
 });
+
+test('a variables setting that is not a list is refused without the folder of the file', async () => {
+  const world = editor(JSON.stringify({ [ENV_KEY]: 5 }));
+  const message = `VS Code: "${ENV_KEY}" in settings.json is not a list. `
+    + 'Change it to a list ([ ]) or delete that setting, then try again.';
+  await assert.rejects(world.ide.connect('vscode'), { message });
+  await assert.rejects(world.ide.disconnect('vscode'), { message });
+});

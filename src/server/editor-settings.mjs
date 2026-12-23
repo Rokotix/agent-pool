@@ -18,7 +18,10 @@ export async function readSettings(ide) {
     if (m) {
       const v = parseValue(text.slice(m.valueStart, m.valueEnd));
       if (Array.isArray(v)) entries = v;
-      else problem = `"${KEY}" in ${path} is not a list. Change it to a list ([ ]) or delete that setting, then try again.`;
+      else {
+        problem = `${ide.name}: "${KEY}" in settings.json is not a list. `
+          + 'Change it to a list ([ ]) or delete that setting, then try again.';
+      }
     }
   }
   return { path, text, entries, problem };
