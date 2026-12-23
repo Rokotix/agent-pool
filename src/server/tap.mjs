@@ -11,8 +11,9 @@ const ID = /^[A-Za-z0-9._-]{1,128}$/;
 export function answerReader(kind) {
   const dec = new StringDecoder('utf8');
   let buf = '', text = '', stop = null, done = null;
-  function event(d) {
-    let e; try { e = JSON.parse(d); } catch { return; }
+  // It only looks on: an event in a shape it does not know must not end anything.
+  function event(d) { try { read(JSON.parse(d)); } catch { /* not for us */ } }
+  function read(e) {
     if (kind === 'claude') {
       if (e.type === 'content_block_start' && e.content_block?.type === 'text' && text) text += '\n\n';
       else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta' && text.length < MAX_ANSWER) text += e.delta.text;

@@ -833,9 +833,9 @@ const server = createServer(async (req, res) => {
   // DNS-rebinding guard: only our own host names.
   const host = String(req.headers.host || '');
   if (host !== `127.0.0.1:${UI_PORT}` && host !== `localhost:${UI_PORT}`) return send(res, 403, { error: 'bad host' });
-  const url = new URL(req.url, `http://${host}`);
-  const p = url.pathname;
-
+  const base = `http://${host}`;
+  if (!URL.canParse(req.url, base)) return send(res, 400, { error: 'This address cannot be read.' });
+  const url = new URL(req.url, base), p = url.pathname;
   try {
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
       const html = (await readFile(join(ROOT, 'src', 'ui', 'index.html'), 'utf8')).replace('__UI_TOKEN__', TOKEN);
