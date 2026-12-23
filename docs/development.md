@@ -193,6 +193,11 @@ Two options let Telegram act on this computer. They are off by default and can o
   lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
   asks, and ends it (SIGTERM) before going on, but never while the agent is at work. Waking the open session
   from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
+- **The pool itself** (`src/server/telegram-pool*.mjs`): `/pool`, `/accounts`, `/proxy` and `/settings` show what the
+  window shows, each in one message that is edited. Reading always works; a change needs the second option and goes
+  through `src/server/pool-actions.mjs`, as the window's endpoints do. Buttons (`pool:…`) carry the value to set and
+  a hash of the account's id. A tap has no time in it, so it is answered first: when Telegram refuses that as too
+  old, nothing is done. Adding and signing in, keys, remote access and what Telegram may do stay in the app.
 - **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
   message and does not change the pick. Messages older than five minutes are not run.
 
