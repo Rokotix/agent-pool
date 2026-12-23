@@ -232,7 +232,10 @@ export function createPrompts(ui) {
     settleAll(session, at) { for (const p of [...open.values()]) if (p.session === session && p.at < at) finish(p, null, 'No longer waiting.'); },
     /** Whether the chat is waiting for the user. */
     asks: session => [...open.values()].some(p => p.session === session),
-    closeAll() { for (const p of [...open.values()]) finish(p, null, 'No longer waiting here. Answer on the computer.'); },
+    closeAll() {
+      stale.clear();        // another bot has other messages with these ids
+      for (const p of [...open.values()]) finish(p, null, 'No longer waiting here. Answer on the computer.');
+    },
   };
 }
 

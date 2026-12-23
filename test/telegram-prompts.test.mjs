@@ -114,3 +114,12 @@ test('it cannot be asked again: that is told, and both copies close with one ans
   assert.equal(command.answer.behavior, 'allow');
   assert.equal(f.live().length, 1, 'only the plan still waits');
 });
+
+test('ids of a bot that was disconnected are not deleted in the window of the next one', async () => {
+  const f = open();
+  f.ask({ command: 'ls' }, 'Bash');
+  await sleep(50);
+  await f.prompts.askAgain(f.w.last);      // the first message is to be deleted, which did not happen
+  f.prompts.closeAll();
+  assert.deepEqual(await f.prompts.askAgain(0), []);
+});
