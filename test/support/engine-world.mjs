@@ -26,23 +26,28 @@ function writeConfig(world, port) {
 }
 
 async function receiver(t) {
-  const got = [];
+  const got = [], upstream = {};
+  upstream.answer = (req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end('{"from":"upstream"}');
+  upstream.upgrade = (req, socket) => socket.end('HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\n\r\n');
   const server = createServer((req, res) => {
     got.push({ host: req.headers.host, url: req.url, headers: req.headers });
-    res.writeHead(200, { 'content-type': 'application/json' }).end('{"from":"upstream"}');
+    upstream.answer(req, res);
   });
   server.on('upgrade', (req, socket) => {
     got.push({ host: req.headers.host, url: req.url, headers: req.headers });
-    socket.end('HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\n\r\n');
+    upstream.upgrade(req, socket);
   });
   const { port, close } = await listen(server);
   t.after(close);
-  return { got, port };
+  return { got, port, upstream };
 }
 
-/** `got` is what arrived anywhere, `hosts()` every host the proxy connected to, `port` the proxy, `gateway` the gateway. */
+/**
+ * `got` is what arrived anywhere, `hosts()` every host the proxy connected to, `port` the proxy, `gateway` the gateway.
+ * `upstream.answer` and `upstream.upgrade` can be replaced to answer in any other way.
+ */
 export async function engineWorld(t) {
-  const { got, port: receiverPort } = await receiver(t);
+  const { got, port: receiverPort, upstream } = await receiver(t);
   const world = await remoteWorld(t);
   const port = await freePort(), log = join(world.data, 'hosts');
   writeConfig(world, port);
@@ -56,5 +61,5 @@ export async function engineWorld(t) {
   await until('the proxy', () => ask(port, { path: '/teamclaude/x', key: DEVICE_KEY }).catch(() => null), 30_000);
   world.port = port;
   const hosts = () => (existsSync(log) ? [...new Set(readFileSync(log, 'utf8').trim().split('\n'))] : []);
-  return { got, hosts, port, gateway: await openGateway(world) };
+  return { got, upstream, hosts, port, gateway: await openGateway(world) };
 }

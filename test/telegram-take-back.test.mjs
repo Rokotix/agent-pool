@@ -1,5 +1,5 @@
-// /stop while messages wait in the program between the editor and Claude Code: they are taken back and counted. In the
-// whole app with a fake Claude Code.
+// /stop, or turning writing off, while messages wait in the program between the editor and Claude Code: they are taken
+// back and counted. In the whole app with a fake Claude Code.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
@@ -14,8 +14,9 @@ async function setUp() {
 }
 const got = runs => runs().map(r => r.got || r.start).filter(Boolean);
 
-test('/stop takes back what went to the editor as one, and counts each message', { skip }, async () => {
-  const { tg, runs, open } = await setUp();
+/** Two messages that waited for a run, on their way as one into a tab that has said nothing yet. */
+async function twoHeldBack() {
+  const all = await setUp(), { tg, open } = all;
   tg.say('LONG one');
   await tg.wait(/Working on it/);
   tg.say('two');
@@ -23,11 +24,26 @@ test('/stop takes back what went to the editor as one, and counts each message',
   tg.say('three');
   await sleep(500);
   assert.equal(tg.all(/still working/).length, 2);
-  const tab = open();                       // it says nothing yet, so the program holds back what comes
+  const tab = open();
   await tg.wait(/ANSWER to LONG one/, 15_000);
   await sleep(1500);
+  return { ...all, tab };
+}
+
+test('/stop takes back what went to the editor as one, and counts each message', { skip }, async () => {
+  const { tg, runs, tab } = await twoHeldBack();
   tg.say('/stop');
   await tg.wait(/2 messages that were waiting were not sent\./);
+  tab.stdin.write(FIRST_LINE);
+  await sleep(1500);
+  assert.deepEqual(got(runs), ['LONG one']);
+  assert.equal(tg.all(/Not sent/).length, 0, 'told once');
+});
+
+test('turning writing off counts them too', { skip }, async () => {
+  const { tg, api, runs, tab } = await twoHeldBack();
+  await api('/api/telegram/options', { control: false });
+  await tg.wait(/turned off, so 2 messages that were waiting were not sent\./);
   tab.stdin.write(FIRST_LINE);
   await sleep(1500);
   assert.deepEqual(got(runs), ['LONG one']);
