@@ -84,6 +84,18 @@ a stand-in Claude Code and a stand-in Telegram through the whole way in a throwa
 is part of Windows, and copies the Node it runs on, into `build/windows/` (git-ignored). When working from source
 on Windows, run it once by hand; `npm run dist:win` runs it itself.
 
+Thirteen of the cases in `test/telegram-delivery.test.mjs`, `telegram-take-back.test.mjs` and
+`telegram-next-turn.test.mjs` run on Windows. Six do not, and each says its own reason in the test output rather
+than only "Windows", so that whoever lifts them knows what to build:
+
+- Five need **a Windows stand-in for Claude Code**. A run in the background starts Claude Code itself, and
+  `findClaude()` (`src/server/runner.mjs`) looks for `claude.exe`, while `test/support/telegram-app.mjs` copies
+  `fake-claude.mjs` to `bin/claude`, which Windows will not run under that name. The shipping code is right: the
+  real `claude.exe` that the IDE extension brings sits exactly where `findClaude()` looks for it
+  (`~/.vscode/extensions/anthropic.claude-code-<version>/resources/native-binary/claude.exe`), and was found
+  there on a real Windows machine. Only the fixture is wrong, so do not "fix" `findClaude()` for this.
+- One needs to hold a program still, which is `SIGSTOP` and `SIGCONT`: Node has neither on Windows.
+
 ## Desktop app
 
 The desktop app is the same UI in its own window. It starts the server itself, on its own Electron
@@ -250,6 +262,14 @@ Two options let Telegram act on this computer. They are off by default and can o
   own, or Claude Code directly when something is missing. Instead of the socket there is a named pipe with a new
   name at each start; `data/route.json` tells it, with the key the app has to prove (`editor-door.mjs`). The
   setting is written only when a trial run of the launcher succeeds.
+  How the launcher tells a chat from any other call is its weak point, and on Windows it is the only switch there
+  is: it looks for the text ` --input-format stream-json ` in its raw command line. Extension 2.1.355 and 2.1.357
+  were both read, and both pass those as separate words, so it matches. Two things follow, and were measured by
+  running the launcher. An extension that one day writes `--input-format=stream-json`, or reorders the words,
+  would quietly stop matching: Claude Code would still start, messages from Telegram would simply never arrive.
+  And an argument whose own text contains those words, such as a one-off `-p "use --input-format stream-json"`,
+  is taken for a chat and goes through `route-wrapper.mjs`; that is harmless, because it passes everything
+  through unchanged, but it is why the switch cannot be made stricter by looking at quoting alone.
   What is typed in a followed chat on the computer is sent to Telegram as well (read from the transcript; the
   program says when to look), so both sides show the same conversation.
 - **Open nowhere** (`src/server/background-runs.mjs`, `runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The
