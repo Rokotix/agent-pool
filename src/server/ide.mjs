@@ -10,11 +10,11 @@
 // settings.json is JSONC: it is edited in place, member by member (jsonc.mjs), so the user's
 // comments and formatting survive. A full copy of the file is kept in data/ide-backups/ first.
 
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXTENSION_ID, IDES, extensionVersion, findCli, installExtension, runningApps, userDir } from './editors.mjs';
-import { KEY, atomicWrite, backup, describe, readSettings } from './editor-settings.mjs';
+import { KEY, atomicWrite, backup, describe, readSettings, writeTarget } from './editor-settings.mjs';
 import { parseValue, scan, setMember } from './jsonc.mjs';
 
 export { EXTENSION_ID };
@@ -24,12 +24,46 @@ const MANAGED = new Set(['ANTHROPIC_BASE_URL', 'HTTPS_PROXY', 'HTTP_PROXY', 'htt
   'NO_PROXY', 'no_proxy', 'NODE_EXTRA_CA_CERTS']);
 export const SUPPORTED = IDES.map(i => i.name);
 
+/** Why the wrapper of one editor could not be changed, without the paths and file contents system errors carry. */
+function wrapFailure(ide, e) {
+  if (e.plain) return e.message;
+  const why = e.code ? `could not be changed (${e.code}).` : 'is not valid, so it was not changed.';
+  return `${ide.name}: settings.json ${why}`;
+}
+
+/** One editor's part of wrap. True when a wrapper of the user's own is where ours should be. */
+async function wrapOne({ ide, dataDir, port, program, ours }) {
+  let cur;
+  try { cur = await readSettings(ide); } catch { return false; }
+  if (!cur.text.trim()) return false;
+  const m = scan(cur.text).members.find(x => x.key === WRAPPER);
+  const now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
+  const want = program && describe(cur.entries, port).state === 'connected' ? program : null;
+  if (now && now !== ours) return !!want;
+  if ((now || null) === want) return false;
+  const text = setMember(cur.text, want, WRAPPER);
+  parseValue(text);
+  await writeTarget(ide);                     // refused before a copy is made
+  await backup(dataDir, ide, cur.text);
+  await atomicWrite(ide, text);
+  return false;
+}
+
 export function createIde({ dataDir, port: getPort }) {
   const stateFile = join(dataDir, 'ide-state.json');
-  const loadState = async () => {
-    try { return JSON.parse(await readFile(stateFile, 'utf8')); } catch { return {}; }
+  // What was there before connecting. Null when the file is there but cannot be understood.
+  const readRecord = async () => {
+    try {
+      const s = JSON.parse(await readFile(stateFile, 'utf8'));
+      return s && typeof s === 'object' ? s : null;
+    } catch (e) { return e.code === 'ENOENT' ? {} : null; }
   };
-  const saveState = s => writeFile(stateFile, JSON.stringify(s, null, 2) + '\n');
+  const loadState = async () => await readRecord() ?? {};
+  // It can hold proxy passwords: closed to others before anything is written into it.
+  const saveState = async s => {
+    await chmod(stateFile, 0o600).catch(e => { if (e.code !== 'ENOENT') throw e; });
+    await writeFile(stateFile, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
+  };
   const byId = id => {
     const ide = IDES.find(i => i.id === id);
     if (!ide) throw new Error(`Unknown IDE: ${id}`);
@@ -82,6 +116,7 @@ export function createIde({ dataDir, port: getPort }) {
     const ide = byId(id), port = await getPort();
     if (!port) throw new Error('No proxy port in the config.');
     const log = [];
+    await writeTarget(ide);                   // refused before anything is installed or written
     await ensureExtension(ide, log);
 
     const cur = await readSettings(ide);
@@ -97,7 +132,7 @@ export function createIde({ dataDir, port: getPort }) {
     parseValue(text);                                            // never write something that no longer parses
     const bak = await backup(dataDir, ide, cur.text);
     await mkdir(userDir(ide), { recursive: true });
-    await atomicWrite(cur.path, text);
+    await atomicWrite(ide, text);
     await saveState(state);
     log.push(`Wrote ${KEY} in ${cur.path}: ANTHROPIC_BASE_URL=http://localhost:${port}`);
     if (bak) log.push(`Backup of the previous file: ${bak}`);
@@ -107,15 +142,21 @@ export function createIde({ dataDir, port: getPort }) {
   async function disconnect(id) {
     const ide = byId(id);
     const cur = await readSettings(ide);
-    const state = await loadState();
+    const record = await readRecord();
+    const state = record ?? {};
     const snap = state[ide.id];
-    const keep = (cur.entries || []).filter(e => !MANAGED.has(e.name));
+    // With a damaged record, an editor that points at this pool is still taken off it; nothing else is touched.
+    const lost = !record && describe(cur.entries, await getPort()).state === 'connected';
+    if (!snap && !lost) return { ok: true, log: [`${ide.name} was not connected by Agent Pool: nothing was changed.`] };
+    await writeTarget(ide);
+    const ours = e => (snap ? MANAGED.has(e.name) : e.name === 'ANTHROPIC_BASE_URL');
+    const keep = (cur.entries || []).filter(e => !ours(e));
     const restored = [...keep, ...(snap?.previous || [])];
     const next = restored.length || snap?.keyExisted ? restored : null;
     const text = setMember(cur.text, next, KEY);
     parseValue(text);
     const bak = await backup(dataDir, ide, cur.text);
-    await atomicWrite(cur.path, text);
+    await atomicWrite(ide, text);
     delete state[ide.id];
     await saveState(state);
     const log = [snap?.previous?.length
@@ -127,27 +168,17 @@ export function createIde({ dataDir, port: getPort }) {
 
   /**
    * Has the extension of the connected IDEs start Claude Code through `program` (null: as before). One that the
-   * user set themselves is left alone. Returns the names of the IDEs where that is so.
+   * user set themselves is left alone. Returns the names of the IDEs where that is so. An editor that cannot be
+   * changed does not stop the others: it is named in the error thrown after them.
    */
   async function wrap(program, ours) {
-    const port = await getPort(), taken = [];
+    const port = await getPort(), taken = [], failed = [];
     for (const ide of IDES) {
-      let cur;
-      try { cur = await readSettings(ide); } catch { continue; }
-      if (!cur.text.trim()) continue;
-      const m = scan(cur.text).members.find(x => x.key === WRAPPER);
-      const now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
-      const want = program && describe(cur.entries, port).state === 'connected' ? program : null;
-      if (now && now !== ours) {
-        if (want) taken.push(ide.name);
-        continue;
-      }
-      if ((now || null) === want) continue;
-      const text = setMember(cur.text, want, WRAPPER);
-      parseValue(text);
-      await backup(dataDir, ide, cur.text);
-      await atomicWrite(cur.path, text);
+      try {
+        if (await wrapOne({ ide, dataDir, port, program, ours })) taken.push(ide.name);
+      } catch (e) { failed.push(wrapFailure(ide, e)); }
     }
+    if (failed.length) throw new Error(failed.join(' '));
     return taken;
   }
 

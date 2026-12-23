@@ -1,7 +1,7 @@
 // The settings.json of one editor: what it says about Claude Code's variables, a copy before it is changed, and
 // the write itself.
 
-import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, stat, lstat, realpath, access, chmod, readdir, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { userDir } from './editors.mjs';
 import { scan, parseValue } from './jsonc.mjs';
@@ -40,11 +40,39 @@ export function describe(entries, port) {
   return { state: 'none', text: 'Direct (no proxy)' };
 }
 
-export async function atomicWrite(path, text) {
-  let mode = 0o644;
-  try { mode = (await stat(path)).mode & 0o777; } catch { /* no file yet, or the write below fails and says why */ }
+const refusal = (ide, why) => Object.assign(new Error(`${ide.name}: settings.json ${why}`), { plain: true });
+const can = (path, how) => access(path, how).then(() => true, () => false);
+
+/**
+ * The file a change of this editor's settings goes to: the one a link points at, so that the link stays. Refuses a
+ * link that points nowhere and a read-only file.
+ */
+export async function writeTarget(ide) {
+  let path = join(userDir(ide), 'settings.json');
+  const found = await lstat(path).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (!found) return path;
+  if (found.isSymbolicLink()) {
+    path = await realpath(path).catch(() => {
+      throw refusal(ide, 'is a link that points to no file. Repair or remove the link, then try again.');
+    });
+  }
+  // A file that cannot even be read is left to the reading, which says so.
+  if (await can(path, constants.R_OK) && !await can(path, constants.W_OK)) {
+    throw refusal(ide, 'is read-only. Make it writable, then try again.');
+  }
+  return path;
+}
+
+export async function atomicWrite(ide, text) {
+  const path = await writeTarget(ide);
+  let mode = 0o644, kept = false;
+  try {
+    mode = (await stat(path)).mode & 0o777;
+    kept = true;
+  } catch { /* no file yet, or the write below fails and says why */ }
   const tmp = `${path}.agent-pool-${process.pid}.tmp`;
   await writeFile(tmp, text, { mode });
+  if (kept) await chmod(tmp, mode);          // the umask must not narrow the file's own mode
   await rename(tmp, path);
 }
 
@@ -52,7 +80,10 @@ export async function backup(dataDir, ide, text) {
   if (!text) return null;
   const dir = join(dataDir, 'ide-backups');
   await mkdir(dir, { recursive: true });
+  // A copy can hold proxy passwords. Older ones are closed too; one that cannot be changed stops nothing.
+  const older = (await readdir(dir)).filter(n => n.endsWith('.settings.json'));
+  await Promise.allSettled(older.map(n => chmod(join(dir, n), 0o600)));
   const f = join(dir, `${ide.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.settings.json`);
-  await writeFile(f, text);
+  await writeFile(f, text, { mode: 0o600 });
   return f;
 }
