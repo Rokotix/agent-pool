@@ -44,11 +44,15 @@ test('words of a run in the background are not taken for what is typed later', {
 });
 
 test('a stopped turn ends the wait for an answer', async () => {
-  const { tg, talk, ask, editor, mute } = await setUp();
+  const { tg, talk, ask, editor, mute, runs } = await setUp();
   await editor();
   await mute();
   tg.say('HANG here');
   const working = await tg.wait(/Working on it/);
+  // The stand-in drops an interrupt that reaches it before the turn has begun, and HANG would then never end.
+  // The notice is no proof that it has: measured here the turn begins 41 ms before the notice is seen, and a
+  // loaded machine loses that order. Its own record of the turn is proof.
+  await until('the turn began', () => runs().some(r => r.got === 'HANG here'));
   tg.press(tg.button(working, /Stop/));
   await sleep(1500);
   assert.equal(await Promise.race([ask('for the computer'), sleep(1500)]), '');
