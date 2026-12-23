@@ -172,7 +172,7 @@ Two options let Telegram act on this computer. They are off by default and can o
   pool. Claude Code shows its own dialog at the same time and takes the first answer; it does not close
   the hook's request when that is the dialog's, so the transcript is what tells. With the app closed the
   hook fails and Claude Code asks as usual. A request can be accepted or refused; Details shows the exact
-  content. Questions are asked one by one and answered with a button or by typing.
+  content. If the next of several questions cannot be sent, the rest is asked on the computer. Questions are asked one by one and answered with a button or by typing.
 - **Model, effort, ultracode, mode**: in an open chat through the control requests the extension itself uses
   (`set_model`, `apply_flag_settings`, `set_permission_mode`), for that session only. They are read back, as an
   unknown value is ignored in silence. For a chat open nowhere the choice is kept in `telegram.json` and passed to
@@ -194,7 +194,17 @@ Two options let Telegram act on this computer. They are off by default and can o
   asks, and ends it (SIGTERM) before going on, but never while the agent is at work. Waking the open session
   from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
 - **Where typing goes**: to the chat the user picked, until they pick another. A reply goes to the chat of its
-  message and does not change the pick. Messages older than five minutes are not run.
+  message and does not change the pick; when the bot no longer knows that message (after a restart, or beyond the last
+  1000) it asks which chat is meant. Messages older than five minutes are not run. Messages are handled one after the
+  other, but buttons at once (`src/server/telegram-updates.mjs`).
+- **On the way** (`src/server/deliver.mjs`): one message at a time for each chat, in order, so that two programs never
+  write one session. Turning the option off, or disconnecting, drops all that still waits.
+- **Waiting for the answer** (`src/server/telegram-sent.mjs`): a chat written to from Telegram is marked until its turn is
+  over, also when it was stopped or ended without an answer. Until then its answer and prompts go to Telegram whatever
+  the options say. Times are compared, as an answer from just before the message is not its answer.
+- **Whose words** (`src/server/user-lines.mjs`): what waited while the agent was at work can become one line of the
+  transcript: joined with line breaks when all was plain text, else as blocks of one message (seen with Claude Code
+  2.1.356). Each message is reported once, and what came from Telegram is taken out.
 
 `AP_TELEGRAM_API` points the bot at another Bot API server and `AP_ALERT_MS` sets how often quota is
 looked at, for tests.

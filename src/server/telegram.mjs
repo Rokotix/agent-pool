@@ -14,6 +14,8 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createPrompts } from './approvals.mjs';
+import { createSent } from './telegram-sent.mjs';
+import { createUpdates } from './telegram-updates.mjs';
 import { prose } from './words.mjs';
 
 const API = process.env.AP_TELEGRAM_API || 'https://api.telegram.org';
@@ -198,8 +200,9 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   const heading = c => `**${plainLabel(c)}**\n${[c.agent, where(c)].filter(Boolean).join(' · ')}`;
   const chosenSince = id => !cfg.send ? null
     : cfg.all ? (cfg.mute.includes(id) ? null : activeSince) : Object.hasOwn(cfg.follow, id) ? Math.max(cfg.follow[id], activeSince) : null;
-  const expected = new Map();     // chat id -> when the user wrote to it: that answer is sent, muted or off, and nothing else changes
-  const followedSince = id => chosenSince(id) ?? expected.get(id) ?? null;
+  // The answer to a message from here is sent, muted or off, and nothing else changes.
+  const sent = createSent(), { atWork, works, turnEnded } = sent;
+  const followedSince = id => chosenSince(id) ?? sent.since(id);
 
   // A copy of a chat begins with all of the original's lines, times included: each is reported once.
   const told = new Set();
@@ -211,28 +214,24 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     return false;
   }
   function answer(chat, a) {
-    const since = followedSince(chat.id);
+    const since = followedSince(chat.id);      // before the turn ends, which takes the mark away
+    turnEnded(chat.id, a.at);
     if (!cfg.chatId || since == null || a.at < since || repeated(a.at, a.text)) return;
-    prompts.settleAll(chat.id, a.at); atWork.delete(chat.id);
-    live.delete(chat.id); expected.delete(chat.id);
+    prompts.settleAll(chat.id, a.at); live.delete(chat.id);
     show(chat, a.text);
   }
   // What the user types on the computer is shown here too, so that both sides read the same. What they sent from
   // here is on their screen already.
-  const own = [];                 // { id, text, at }: sent from here, not yet seen in the chat
-  const bare = t => t.replace(/\[image\]/g, '').trim();
   // A bot cannot write in the user's name: their words stand in a frame, so that they are not taken for the agent's.
   const quote = t => '```said\n' + t.trim().replace(/^```/gm, '') + '\n```';
   function said(chat, u) {
     if (!cfg.chatId) return;
-    if (u.stopped) return void atWork.delete(chat.id);
+    if (u.stopped) return turnEnded(chat.id, u.at);
     if (u.at > Date.now() - 60_000) works(chat.id);
-    const i = own.findIndex(o => o.id === chat.id && o.text === bare(u.text));
-    const since = chosenSince(chat.id);
-    if (i >= 0) own.splice(i, 1);
+    const typed = sent.foreign(chat.id, u.parts, u.at).join('\n'), since = chosenSince(chat.id);
     if (since == null || u.at < since || repeated(u.at, u.text)) return;
     live.delete(chat.id);         // the steps that follow come below it
-    if (i < 0) split(cut(prose(u.text), 3000)).forEach((p, k) => push(`${k ? '' : `**You, on the computer**${chat.id === cfg.current ? '' : ` · ${plainLabel(chat)}`}\n`}${quote(p)}`, { disable_notification: true }, chat.id));
+    if (typed) split(cut(prose(typed), 3000)).forEach((p, k) => push(`${k ? '' : `**You, on the computer**${chat.id === cfg.current ? '' : ` · ${plainLabel(chat)}`}\n`}${quote(p)}`, { disable_notification: true }, chat.id));
   }
   // ── files an answer names: the user gets one by tapping its button, nothing is sent by itself ──
   const offered = new Map();      // key -> { file, chat }
@@ -254,8 +253,6 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   }
 
   // ── "typing…" while the agent of the open chat is at work ──
-  const atWork = new Map();       // chat id -> when it last did something
-  const works = id => { atWork.delete(id); atWork.set(id, Date.now()); if (atWork.size > 200) atWork.delete(atWork.keys().next().value); };
   let typingAt = 0;
   setInterval(() => {
     const id = cfg.current, at = atWork.get(id);
@@ -390,11 +387,12 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     if (kind === 'p' || kind === 'q') return { notice: prompts.press(data) };
     if (kind === 'x') return { notice: cfg.control && await cancelRun(getChats().find(c => keyOf(c.id) === key)?.id) ? 'Stopping…' : 'It is not running any more.' };
     if (kind === 'r' || kind === 's') {
+      if (!cfg.control) return { notice: 'Writing to agents is off. Turn it on in Agent Pool.' };
       const m = held.get(key), c = kind === 'r' ? m?.chat : getChats().find(x => keyOf(x.id) === arg);
       held.delete(key);
       if (!m || !c || Date.now() - m.at > STALE_S * 1000) return { notice: 'That message is no longer waiting. Send it again.' };
-      if (kind === 's') await pick(c.id);
-      await deliver(c, m.msg, kind === 'r');
+      if (kind === 's' && !m.reply) await pick(c.id);
+      deliver(c, m.msg, kind === 'r');
       return { markup: { inline_keyboard: [] } };
     }
     if (kind === 'm') {
@@ -435,7 +433,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     if (kind === 'e') { await openChat(c, Number(arg) || 0); return {}; }
     return {};
   }
-  /** @param msg { text, images: [{ type, data }] } */
+  /** Not waited for: it can take a minute, and buttons go on meanwhile. @param msg { text, images: [{ type, data }] } */
   async function deliver(chat, msg, closed) {
     try { await sendToAgent(chat, msg, closed); } catch (e) { push(`**${plainLabel(chat)}**\nNot sent: ${e.message}`, {}, chat.id); }
   }
@@ -462,7 +460,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     if (!id) return onText(m, [m]);
     if (albums.has(id)) return void albums.get(id).push(m);
     const all = [m]; albums.set(id, all);
-    setTimeout(() => { albums.delete(id); onText({ ...m, caption: all.map(x => x.caption).filter(Boolean).join('\n') }, all).catch(() => {}); }, 1000);
+    setTimeout(() => { albums.delete(id); updates.inTurn(() => onText({ ...m, caption: all.map(x => x.caption).filter(Boolean).join('\n') }, all)); }, 1000);
   }
   // ── model ──
   const modelName = (list, v) => { const m = list.find(x => x.value === v) || list.find(x => x.id === v && x.value !== 'default') || list.find(x => x.id === v); return m ? m.about?.split(' · ')[0] || m.name : v; };
@@ -587,13 +585,13 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     const msg = { text, images };
     // What is typed goes to the chat the user picked, until they pick another. Only a reply goes elsewhere, to the
     // chat of its message, and that does not change the pick.
-    const chat = getChat((to && messages.get(to)) || cfg.current);
+    const lost = to && !messages.has(to), chat = lost ? null : getChat(to ? messages.get(to) : cfg.current);   // lost: from before a restart
     if (chat && !images.length && prompts.typed(chat.id, text)) return;
-    if (chat) return deliver(chat, msg);
+    if (chat) { remember(m, chat.id); return void deliver(chat, msg); }
     const choice = getChats().filter(canWrite).slice(0, 30);
     if (!choice.length) return push('No Claude Code chat is running in the pool right now, so there is nothing to write to.', menu());
-    const key = hold({ msg });
-    push(cfg.current ? 'The chat you picked is not in the pool any more. Which chat is this for?' : 'Which chat is this for?', { reply_markup: { inline_keyboard: choice.map(c => [{ text: label(c).slice(0, 120), callback_data: `s:${key}:${keyOf(c.id)}` }]) } });
+    const key = hold({ msg, reply: !!to });
+    push(lost ? 'I no longer know which chat that message is from. Which chat is this for?' : cfg.current ? 'The chat you picked is not in the pool any more. Which chat is this for?' : 'Which chat is this for?', { reply_markup: { inline_keyboard: choice.map(c => [{ text: label(c).slice(0, 120), callback_data: `s:${key}:${keyOf(c.id)}` }]) } });
   }
   const howTo = () => `Use the buttons below. Tap **Chats** to open one${cfg.control ? ', then just type to write to it' : ''}.`;
   async function onUpdate(u) {
@@ -619,6 +617,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     await (m.photo || m.document ? onPicture(m) : onText(m));
   }
 
+  const updates = createUpdates({ failed: e => { error = e.message; } });
   async function poll(signal) {
     let offset = cfg.offset ?? undefined;
     while (!signal.aborted) {
@@ -630,7 +629,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
         for (const u of list) {
           if (signal.aborted) return;
           offset = u.update_id + 1;
-          await onUpdate(u).catch(e => { error = e.message; });
+          updates.take(u, async () => { if (!signal.aborted) await onUpdate(u); });
         }
       } catch (e) {
         if (signal.aborted) return;
@@ -674,6 +673,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
   async function setOptions(o) {
     const patch = {};
     for (const k of ['alerts', 'prompts', 'control']) if (typeof o[k] === 'boolean') patch[k] = o[k];
+    if (patch.control === false) held.clear();
     await save(patch);
   }
 
@@ -687,8 +687,9 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     notice(chat, text, cancelId) {
       push(`**${plainLabel(chat)}**\n${text}`, cancelId ? { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } } : {}, cancelId || chat.id);
     },
-    /** The user wrote to this chat, so its answer is sent even if it is muted or sending is off. */
-    async expectAnswer(id) { if (!expected.has(id)) expected.set(id, Date.now()); },
+    sending: sent.sending, turnEnded, runEnded: sent.runEnded,
+    /** Whether the user waits for an answer to something sent from here. */
+    awaits: id => sent.since(id) != null,
     /** Only one place can write to a chat at a time: the user decides. */
     offer(chat, msg, { open }) {
       // Written while the last question is still open: one question for all of it.
@@ -701,7 +702,6 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
     get linked() { return !!cfg.chatId; },
     answer, said, setFollow,
     modelOf: id => cfg.models[id] || null, effortOf: id => cfg.efforts[id] || null, modeOf: id => cfg.modes[id] || null,
-    fromHere(id, text) { works(id); own.push({ id, text: bare(text) }); if (own.length > 100) own.shift(); },
     async init() {
       if (demo) return;
       try {
@@ -711,7 +711,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
       } catch { return; }
       if (cfg.token) start();
       setTimeout(takeName, 8000).unref();      // when the chats are known
-      if (cfg.chatId && !cfg.keys) { await save({ keys: true }); push(`Agent Pool was updated. ${howTo()}`, { ...menu(), disable_notification: true }); }
+      if (cfg.chatId && !cfg.keys) { await save({ keys: true }).catch(() => {}); push(`Agent Pool was updated. ${howTo()}`, { ...menu(), disable_notification: true }); }
       if (cfg.chatId) call('setMyCommands', { commands: COMMANDS.map(([command, description]) => ({ command, description })) }).catch(() => {});
     },
     async connect(token) {
@@ -731,7 +731,7 @@ export function createTelegram({ dataDir, demo = false, getChats, getChat, conve
       clearTimeout(nameTimer); await naming;
       if (cfg.ownName && cfg.name && cfg.name !== cfg.ownName) await call('setMyName', { name: cfg.ownName }).catch(() => {});
       abort?.abort(); abort = null; code = null; error = null; queue.length = 0; messages.clear(); live.clear(); prompts.closeAll();
-      cfg = { ...EMPTY };
+      cfg = { ...EMPTY }; held.clear(); sent.clear();
       await saving;
       await rm(FILE, { force: true });
     },
