@@ -185,7 +185,10 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
         const n = quit ? waiting.drop(id) : waiting.dropKept(id);
         if (n) (quit ? unsent.quit : unsent.off)(chatOf(id), n);
       }
-      if (quit) entering.each((id, n) => unsent.quit(chatOf(id), n));
+      entering.each((id, n) => {
+        if (quit) unsent.quit(chatOf(id), n);
+        else if (n > 1) entering.takeBack(id).then(lost => { if (lost) unsent.off(chatOf(id), lost); });
+      });
       routes.withdraw(OFF);
       runner.close();
     },
