@@ -3,7 +3,7 @@
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { codexRuns, isUnder, processes, rests } from './chat-process.mjs';
+import { codexRuns, codexWrites, isUnder, processes, rests } from './chat-process.mjs';
 import { titlesOf } from './chat-titles.mjs';
 
 const VALID_MS = 10_000;         // the extension looks every second. Later it no longer acts on what was asked
@@ -50,7 +50,7 @@ export function createReopen({ dataDir, helper, openChats, chats }) {
   async function ask(tab, host, all) {
     const n = ++count, { id, file: list } = tab, file = join(dir, `${id}.ask`);
     const about = { n, id, host, list, titles: await titlesOf(transcript(id)), others: await beside(tab, host, all) };
-    about.othersWork = codexRuns(all, host) || await codexWorks();
+    about.othersWork = codexRuns(all, host) || await codexWrites() || await codexWorks();
     await cleared;
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await rm(join(dir, `${id}.answer`), { force: true });

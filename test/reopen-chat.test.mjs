@@ -15,6 +15,7 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const BESIDE = '22222222-2222-4222-8222-222222222222', UNKNOWN = '33333333-3333-4333-8333-333333333333';
 after(stopAll);
 
+process.env.CODEX_HOME = throwawayFolder();        // never the user's own Codex
 const IDLE = 'setInterval(() => {}, 1000)';
 // The shell reads from a pipe of the chat's process, so it ends with that process at the latest.
 const SHELL = `
@@ -58,7 +59,8 @@ test('an idle chat is asked for: who, by which process, its title and how long t
   const { n, ...ask } = await s.asked();
   assert.equal(Number.isInteger(n), true);
   assert.deepEqual(ask, {
-    id: ID, host: process.pid, list: s.made.tab.file, titles: ['from the transcript'], others: [], othersWork: false, until: Date.now() + 10_000,
+    id: ID, host: process.pid, list: s.made.tab.file, titles: ['from the transcript'], others: [], othersWork: false,
+    until: Date.now() + 10_000,
   });
   assert.equal((await stat(s.file('ask'))).mode & 0o777, 0o600);
   assert.equal((await stat(dirname(s.file('ask')))).mode & 0o777, 0o700);
@@ -114,8 +116,24 @@ test('a Codex in the window that runs a command is at work, wherever its request
   const all = (...lines) => new Map(lines.map(([pid, parent, line]) => [pid, { parent, line }]));
   const codex = [20, 10, '/x/bin/codex app-server'];
   assert.equal(codexRuns(all(codex), 10), false);
-  assert.equal(codexRuns(all(codex, [30, 20, '/usr/bin/sandbox-exec -p x'], [40, 30, '/bin/zsh -lc npm test']), 10), true);
-  assert.equal(codexRuns(all(codex, [30, 20, '/bin/zsh -lc npm test']), 11), false, 'in another window');
+  assert.equal(codexRuns(all(codex, [30, 20, '/usr/bin/sandbox-exec -p x'], [40, 30, 'sleep 3']), 10), true, 'zsh -c gives way to a plain command');
+  assert.equal(codexRuns(all(codex, [30, 20, 'npm test']), 11), false, 'in another window');
+});
+
+test('a Codex that wrote to its chat within the last minute is at work, also one the pool does not know', WIN, async t => {
+  const home = throwawayFolder(), before = process.env.CODEX_HOME, now = new Date(), two = n => String(n).padStart(2, '0');
+  const day = join(home, 'sessions', String(now.getFullYear()), two(now.getMonth() + 1), two(now.getDate())), chat = join(day, 'rollout.jsonl');
+  process.env.CODEX_HOME = home;
+  t.after(() => { process.env.CODEX_HOME = before; });
+  await mkdir(day, { recursive: true });
+  await writeFile(chat, '');
+  const first = setup();
+  await first.step();
+  assert.equal((await first.asked()).othersWork, true);
+  await utimes(chat, new Date(0), new Date(0));
+  const second = setup();
+  await second.step();
+  assert.equal((await second.asked()).othersWork, false);
 });
 
 test('opened again without getting a way in: not opened a second time for the next message', WIN, async t => {

@@ -3,7 +3,7 @@
   "publisher": "agent-pool",
   "displayName": "Agent Pool: reopen chats",
   "description": "Opens a Claude Code chat again that was open before Telegram was linked, so that messages from Telegram reach it.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "engines": { "vscode": "^1.89.0" },
   "extensionKind": ["ui"],
   "activationEvents": ["onStartupFinished"],
