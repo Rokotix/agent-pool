@@ -170,4 +170,17 @@ test('a settings file behind a link: the file it points to is changed and the li
   await w.app.disconnect();
   assert.equal(lstatSync(join(w.dir, APP)).isSymbolicLink(), true);
   assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')), OWN[APP]);
+  writeFileSync(real, '{}');
+  await w.app.connect();
+  await w.app.disconnect();
+  assert.deepEqual([lstatSync(join(w.dir, APP)).isSymbolicLink(), readFileSync(real, 'utf8')], [true, '{}\n']);
+});
+
+test('our entry taken out in the app: the mode we set does not count as the user\'s', async () => {
+  const w = world();
+  await w.app.connect();
+  writeFileSync(join(w.dir, META), '{"appliedId":"","entries":[]}');
+  await w.app.connect();
+  await w.app.disconnect();
+  assert.equal(existsSync(join(w.dir, APP)), false);
 });

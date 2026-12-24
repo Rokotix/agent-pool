@@ -5,7 +5,7 @@
 // files when it starts, so the user has to quit and reopen it.
 
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
@@ -71,11 +71,12 @@ async function write(path, value) {
   await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   await rename(tmp, file);
 }
-/** Sets one member, or removes it when `value` is undefined; without any left the file goes too. */
+/** Sets one member, or removes it when `value` is undefined; without any left the file goes too, unless it is a link. */
 async function writeMember(file, object, name, value) {
   const { [name]: _, ...rest } = object;
   const next = value === undefined ? rest : { ...rest, [name]: value };
-  if (Object.keys(next).length) await write(file, next);
+  const link = await lstat(file).then(s => s.isSymbolicLink(), () => false);
+  if (link || Object.keys(next).length) await write(file, next);
   else await rm(file, { force: true });
 }
 
@@ -88,9 +89,11 @@ async function readAll(p) {
 /** What disconnecting puts back. Connecting again must not take ours for the user's, nor miss what they chose since. */
 function whatWasThere(before, known, { meta, app, developer }) {
   const ours = meta.appliedId === ENTRY.id;
+  // Without another configuration in use, the mode for gateways is the one we set.
+  const ourMode = app[MODE] === '3p' && (ours || (known && !meta.appliedId));
   return {
     appliedId: ours ? before.appliedId : meta.appliedId,
-    mode: ours && app[MODE] === '3p' ? before.mode : app[MODE],
+    mode: ourMode ? before.mode : app[MODE],
     developer: known ? before.developer : developer[DEV],
   };
 }
