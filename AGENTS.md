@@ -21,6 +21,18 @@ Never touch or commit:
 - `dist/` may be in use by the app that runs on this computer. Build into another folder.
 - The owner's real data folder (`~/Library/Application Support/Agent Pool`), its bot token and accounts. Tests use `AP_DATA_DIR` and ports of their own.
 
+You may be running through the app you are changing:
+
+The owner develops Agent Pool with agents whose requests go through Agent Pool itself. If its proxy breaks or stops, you and every other agent are cut off midway, and nobody is left to repair it. So:
+
+- Never stop, restart, update or replace the running app or its proxy, and never change its config, accounts or port, without the owner's yes. Say first that agents will be cut off.
+- Never kill by name or by port (`pkill`, `killall`). Stop only the process ids you started.
+- Try changes in a second copy: `AP_DATA_DIR` (desktop: `AP_USER_DATA`), `UI_PORT` and `TC_PORT` of its own. The default proxy port 3466 belongs to the owner's app. `TC_PORT` counts only when the data folder is new.
+- Test changes to `engine/`, the proxy, routes, hooks or editor settings in that copy, with a request through it, before the owner's app gets them.
+- Never point Claude Code's, Codex's or an editor's real settings at a test copy.
+- Before a risky step, save the work and note in the plan or task file where it stands, so another session can go on. Commit only as section 10 allows.
+- If requests start failing, suspect the proxy first. Stop, and tell the owner what changed last and how to undo it.
+
 Differs from the shared rules in:
 
 - Plain JavaScript modules, no TypeScript, React or Rust, and no database: those parts apply in spirit only.
