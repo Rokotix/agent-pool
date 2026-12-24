@@ -80,6 +80,7 @@ export function createLive(t) {
     end(id, answer, at) {
       const l = all.get(id);
       all.delete(id);
+      if (l) l.instead = null;
       const text = prose(answer), said = (l?.said || []).filter(x => x && x !== text);
       return { html: answerHtml(answer, { note: noteOf(l, at), said }), ready: l?.busy || null };
     },

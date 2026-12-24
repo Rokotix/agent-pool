@@ -17,6 +17,7 @@ export function createLinking(t) {
     const why = t.topics.on() ? 'Agent Pool was updated.' : 'Telegram does not give each chat a topic any more.';
     out.push(`${why} ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
     t.pinned.keep();
+    t.name.take();
   }
   function forget() {
     out.clear();

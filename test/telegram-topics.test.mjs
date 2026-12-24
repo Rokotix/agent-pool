@@ -85,6 +85,22 @@ test('a rich message that is refused comes the old way', async () => {
   const asked = await w.wait(/Asks to/);
   assert.deepEqual(asked.reply_markup.inline_keyboard.flat().map(b => b.text), ['Accept', 'Refuse', 'Details']);
 });
+test('what is refused after a disconnect is not kept for the next link', async () => {
+  const w = await topicWindow();
+  let refused;
+  w.trouble = m => (m === 'sendRichMessage' ? new Promise(r => { refused = () => r(refuse(400, 'Bad Request: no')); }) : null);
+  w.answer('A', 'from before');
+  await until('on its way', () => refused);
+  await w.telegram.disconnect();
+  refused();
+  await sleep(200);
+  assert.deepEqual(w.sent, []);
+  await w.telegram.connect(`123456789:${'B'.repeat(35)}`);
+  w.trouble = () => null;
+  w.say(`/start ${w.telegram.view().link.split('=')[1]}`);
+  await w.wait(/Linked to Agent Pool/);
+  assert.equal(w.find(/from before/), undefined);
+});
 test('a long one that is refused comes in full, in parts, in its topic', async () => {
   const w = await topicWindow();
   w.trouble = m => (m === 'sendRichMessage' ? refuse(400, 'Bad Request: RICH_MESSAGE_INVALID') : null);

@@ -40,8 +40,8 @@ export function createPinned({ link, topics, overview }) {
     const { pinned_message: now } = await link.call('getChat', chat());
     // Telegram names the newest pinned message: one the user pinned later stays that, so it is pinned again only once for it.
     if (now?.message_id === link.cfg.pinned || (now && now.message_id === over)) return;
-    over = now?.message_id ?? null;
     await pin();
+    over = now?.message_id ?? null;
   }
   /** One look at a time. What fails is tried again at the next. */
   function keep() {

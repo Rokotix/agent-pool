@@ -71,6 +71,20 @@ test('where drafts are refused, that it works is said in a message, once', async
   }
   assert.deepEqual([w.drafts().length, w.sent.filter(m => /Working on it/.test(m.html)).length], [3, 1]);
 });
+test('a first draft refused after the answer is there says nothing more', async () => {
+  const w = await topicWindow(), [chat] = w.chats;
+  await w.withTopic('A');
+  let refused;
+  w.trouble = m => (m === 'sendRichMessageDraft' ? new Promise(r => { refused = () => r(refuse(400, 'Bad Request: no')); }) : null);
+  w.telegram.sending('A', { text: 'go' });
+  w.telegram.notice(chat, 'Working on it.', 'A');
+  await until('on its way', () => refused);
+  w.answer('A', 'the end', soon());
+  refused();
+  await w.wait(/the end/);
+  await sleep(200);
+  assert.equal(w.find(/Working on it/), undefined);
+});
 test('an agent that was not heard of for long has no drafts, until it goes on', async t => {
   const w = await topicWindow(), [chat] = w.chats, real = Date.now;
   await w.withTopic('A');
@@ -129,6 +143,7 @@ function pinning() {
     async call(method, b) {
       p.calls.push(method);
       if (p.trouble) throw p.trouble;
+      if (p.noPin && method === 'pinChatMessage') throw Object.assign(new Error('Bad Gateway'), { code: 502 });
       return methods[method](b);
     },
   };
@@ -149,7 +164,12 @@ test('the pinned quota: changed only with the figures, pinned again, sent again'
   p.pinned = 77;
   assert.deepEqual(await p.look(), ['getChat', 'pinChatMessage']);
   assert.equal(p.pinned, 1);
-  p.pinned = 77;                     // pinned later by the user: Telegram goes on naming that one
+  p.pinned = 78;
+  p.noPin = true;
+  await p.look();
+  p.noPin = false;
+  assert.deepEqual(await p.look(), ['getChat', 'pinChatMessage'], 'what failed is tried again');
+  p.pinned = 78;                     // pinned later by the user: Telegram goes on naming that one
   assert.deepEqual(await p.look(), ['getChat']);
   p.pinned = null;
   assert.deepEqual(await p.look(), ['getChat', 'pinChatMessage']);

@@ -76,6 +76,7 @@ export function createOutbox({ link, wait, menu, topics, reads }) {
   }
   /** One that is not taken whole goes the old way: in parts, the buttons under the last. */
   function takeApart(m) {
+    if (queue[0] !== m) return;          // disconnected meanwhile
     const all = inParts(m.text), last = all.pop() ?? m.text, { reply_markup: _, ...extra } = m.extra;
     const before = all.map((text, i) => ({ ...m, text, extra, old: true, part: i > 0, delivered: null }));
     Object.assign(m, { text: last, old: true, part: before.length > 0 });
