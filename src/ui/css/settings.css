@@ -41,6 +41,23 @@
   min-width: 0;
 }
 .sfield .ctl.row > .switch { flex: none; }
+#warmList { padding: 8px 0 12px; border-bottom: 1px solid var(--line); }
+.early {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: var(--text-note);
+  color: var(--muted);
+}
+.early .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.early.bad span:last-child { color: var(--warn); }
 #settingsModal .drawer-body { display: flex; flex-direction: column; }
 .spanel { flex: none; }
 .spanel[data-panel=rotation]:not([hidden]) {

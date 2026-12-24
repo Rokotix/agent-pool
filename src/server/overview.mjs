@@ -15,6 +15,12 @@ async function look(cfg, port) {
   return { up, status: up ? await askProxy(cfg, '/teamclaude/status') : null };
 }
 
+/** Which accounts had their 5-hour window started early, and why it did not work. */
+const warmView = warm => (warm ? {
+  nextRunAt: warm.nextRunAt ?? null,
+  accounts: warm.accounts.map(({ name, status, error }) => ({ name, status, error })),
+} : null);
+
 export function createOverview({ proxy, settings, settingsView, views, awake, remote, activity }) {
   return async () => {
     const cfg = await readConfig();
@@ -41,6 +47,7 @@ export function createOverview({ proxy, settings, settingsView, views, awake, re
       awake: { wanted: settings.current.keepAwake, active: awake.active, supported: awake.supported },
       sessions: status?.sessions ? { active: status.sessions.active ?? null, known: status.sessions.known ?? null } : null,
       remote: remote.summary(),
+      warm: warmView(status?.warm),
       activity: DEMO ? demoActivity() : activity.view(),
     };
   };

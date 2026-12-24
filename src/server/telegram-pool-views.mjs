@@ -119,7 +119,7 @@ function settings(s, control) {
       `Auto order: ${onOff(s.autoOrder)}`, `Prefer expiring quota: ${onOff(st.expiry)}`, `Keep awake: ${awakeText(s)}`,
       `Switch threshold: ${st.threshold}%`, `Spread sessions: ${spreadName(spreadOf(st))}`, `Check quota: ${checkText(st.probe)}`,
       `Stop when out of quota: ${ruleText(st)}`,
-      `Keep-warm: ${onOff(st.warmup > 0 || st.warmupSchedule)} (changed in the app only, as it spends quota)`,
+      `Start 5-hour windows early: ${onOff(st.warmup > 0 || st.warmupSchedule)} (changed in the app only, as it spends quota)`,
     ],
     rows: [...(control ? changes : []), [go('Pool', 'home'), go('Refresh', 'settings')]],
   };

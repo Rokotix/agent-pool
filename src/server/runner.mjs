@@ -4,31 +4,11 @@
 // own rules do not allow is asked for in Telegram (approvals.mjs), or refused.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { findClaude } from './claude-program.mjs';
 import { CLOSING, isEnding } from './shutdown.mjs';
 
-const WIN = process.platform === 'win32';
 const POLL_MS = 250;
-
-export function findClaude() {
-  const home = homedir(), bin = WIN ? 'claude.exe' : 'claude';
-  const dirs = [...(process.env.PATH || '').split(delimiter), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
-    ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])];
-  for (const d of dirs) if (d && existsSync(join(d, bin))) return join(d, bin);
-  // The IDE extension brings its own.
-  for (const e of ['.vscode', '.cursor', '.windsurf', '.vscode-insiders', '.vscode-oss', '.antigravity']) {
-    const root = join(home, e, 'extensions');
-    let names = [];
-    try { names = readdirSync(root).filter(n => n.startsWith('anthropic.claude-code-')); } catch { continue; }
-    for (const n of names.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
-      const f = join(root, n, 'resources', 'native-binary', bin);
-      if (existsSync(f)) return f;
-    }
-  }
-  return null;
-}
 
 // Not ours to pass on: this app may itself have been started from an agent's terminal.
 const NOT_OURS = /^(ELECTRON_RUN_AS_NODE|CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION_ID))$/;

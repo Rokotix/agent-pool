@@ -547,7 +547,10 @@ export class Warmer {
       command: this.commandFn(),
       // `--bare -p`: minimal, non-interactive, auth strictly via ANTHROPIC_API_KEY
       // (which this proxy strips and replaces with the pinned account's token).
-      args: ['-p', '--bare', '--model', this.model, '--output-format', 'text', this.prompt],
+      // Agent Pool: without the user's settings, whose `env` would win over the one below and send the warm-up to
+      // whichever account is in use, and without a chat left behind.
+      args: ['-p', '--bare', '--setting-sources=', '--no-session-persistence', '--model', this.model,
+        '--output-format', 'text', this.prompt],
       env: {
         ...process.env,
         ANTHROPIC_BASE_URL: baseUrl,

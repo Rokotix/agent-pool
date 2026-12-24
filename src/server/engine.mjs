@@ -34,6 +34,7 @@ export function childEnv() {
   env.TEAMCLAUDE_CONFIG = CONFIG_PATH;
   env.TEAMROUTER_CONFIG = CONFIG_PATH;
   env.AGENT_POOL_RULES = rulesFile(DATA_DIR);
+  env.AGENT_POOL_CLAUDE_FINDER = new URL('claude-program.mjs', import.meta.url).href;
   env.TEAMCLAUDE_DISABLE_AUTOUPDATE = '1';
   env.TEAMROUTER_DISABLE_AUTOUPDATE = '1';
   env.NO_COLOR = '1';

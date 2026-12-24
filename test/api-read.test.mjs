@@ -88,7 +88,7 @@ function checkAccounts(accounts) {
 test('GET /api/overview', async () => {
   const o = await json('/api/overview');
   assertKeys(o, 'demo configPath cliEntry runLine platform desktop port up managed pid startedAt settings accounts '
-    + 'current currents stopped autoOrder awake sessions remote activity', 'overview');
+    + 'current currents stopped autoOrder awake sessions remote warm activity', 'overview');
   assert.deepEqual([o.demo, o.up, o.managed, o.pid, o.startedAt, o.autoOrder, o.desktop], [true, true, false, null, null, false, false]);
   assertKeys(o.settings, 'threshold distribute scoring expiry probe warmup warmupSchedule stop routes', 'settings');
   assertKeys(o.settings.stop, 'mode accounts', 'stop');
