@@ -223,7 +223,8 @@ survive. The previous proxy variables are saved in `data/ide-state.json` and a c
 It takes one press. The extension reads its variables for every chat it starts, so new chats are right at once. In VS Code and
 VSCodium a window with a chat from before, or that shows only the sign-in, loads itself again (`window-switch.mjs`): our small
 extension (`src/editor-helper/switch.js`) is put into the editor for as long as that takes, and a window goes once its chats
-rest and nobody touched it for a while, for an hour at most. Text typed and not sent is lost then. The app asks in
+rest and nobody touched it for a while, for an hour at most. Text typed and not sent is lost then, and so is the work of an
+agent of another extension (Copilot, Cline): nothing tells whether one is at work. The app asks in
 `data/switch/<IDE>/ask.json`, a window answers beside it under its process id. Just before it goes it looks at Claude's own list
 of chats once more, so that one that began meanwhile holds it back. Windows of another computer (SSH, containers) read the
 settings there and are left alone. The row says to reload the window once where it cannot be done: other editors, whose own

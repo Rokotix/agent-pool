@@ -88,6 +88,7 @@ test('Claude Code that could not be installed is said, and can be tried again', 
 test('windows that are still open are named in words, connected or not', async () => {
   for (const state of ['connected', 'none']) {
     assert.match(await drawn(null, state, { switching: 'waiting' }), /Windows with older ones reload when idle: text not sent yet is lost/);
+    assert.match(await drawn('missing', state, { switching: 'waiting' }), /text not sent yet is lost/, 'before the sign-in');
     assert.match(await drawn(null, state, { switching: 'manual' }), /reload the window once/);
   }
 });

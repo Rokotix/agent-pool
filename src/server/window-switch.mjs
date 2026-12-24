@@ -11,7 +11,8 @@ const LOOK_MS = 3000;
 const VALID_MS = 10_000;         // what was seen of a window counts this long
 const ANSWERS_MS = 30_000;       // by then every window that has the extension has said that it is there, also on a busy computer
 const LIMIT_MS = 3_600_000;
-/** The others have an agent of their own, which would end with the window, and nothing tells whether it works. */
+/** The others come with an agent of their own, which would end with the window, and nothing tells whether it works. The same goes
+ *  for one the user added to these, such as Copilot or Cline: only the time that nobody touched the window speaks for it. */
 const LOADED_AGAIN = new Set(['vscode', 'vscode-insiders', 'vscodium']);
 
 /** @param helper createEditorHelper() @param rest createWindowRest() */

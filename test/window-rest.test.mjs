@@ -1,11 +1,17 @@
 // What is known of an editor's window before it is loaded again. The processes and the open chats are made up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
+import { codexWrites } from '../src/server/chat-process.mjs';
+import { listed, sessionsFolder } from '../src/server/open-sessions.mjs';
 import { createWindowRest } from '../src/server/window-rest.mjs';
 import { throwawayFolder } from './support/cleanup.mjs';
 
 process.env.CODEX_HOME = throwawayFolder();        // never the user's own chats
 process.env.CLAUDE_CONFIG_DIR = throwawayFolder();
+process.env.AP_DATA_DIR = throwawayFolder();
 const HOST = 100, LIVE = process.pid, ALSO = process.ppid, GONE = 2 ** 30;
 const HOST_LINE = '/made/up/Code Helper (Plugin)';
 const CLAUDE = '/home/user/.vscode/extensions/anthropic.claude-code-2.1.358/resources/native-binary/claude';
@@ -59,4 +65,47 @@ test('Codex is looked for each time where nobody else does, and counts as at wor
   assert.equal((await rest([], chats, { looks: false }).of(HOST, processes([]))).othersWork, false);
   chats.scan = async () => { throw new Error('made up'); };
   assert.equal((await rest([], chats, { looks: false }).of(HOST, processes([]))).othersWork, true);
+});
+
+test('when a chat began is read from the file Claude Code keeps of it', async () => {
+  mkdirSync(sessionsFolder(), { recursive: true });
+  const about = { pid: LIVE, sessionId: 'a', startedAt: 1798129478194, entrypoint: 'claude-vscode', status: 'idle' };
+  writeFileSync(join(sessionsFolder(), `${LIVE}.json`), JSON.stringify(about));
+  const [open] = await listed();
+  assert.deepEqual([open.began, open.editor, open.idle], [1798129478194, true, true]);
+});
+
+test('a turn of Codex goes on until its transcript says it is over, or nothing was heard of it for long', async () => {
+  const now = new Date(), two = n => String(n).padStart(2, '0'), day = [now.getMonth() + 1, now.getDate()].map(two);
+  const file = join(process.env.CODEX_HOME, 'sessions', String(now.getFullYear()), ...day, 'rollout-1.jsonl');
+  mkdirSync(dirname(file), { recursive: true });
+  const line = type => `${JSON.stringify({ type: 'event_msg', payload: { type } })}\n`;
+  const after = async (minutes, ...types) => {
+    writeFileSync(file, types.map(line).join(''));
+    utimesSync(file, now, new Date(Date.now() - minutes * 60_000));
+    return codexWrites();
+  };
+  assert.equal(await after(3, 'task_started', 'agent_reasoning'), true);
+  assert.equal(await after(3, 'task_started', 'task_complete'), false);
+  assert.equal(await after(3, 'task_started', 'turn_aborted'), false);
+  assert.equal(await after(3, 'task_complete', 'task_started'), true);
+  assert.equal(await after(20, 'task_started'), false);
+});
+
+test('a proxy that does not answer is not taken for one without sessions, where that matters', async t => {
+  let answers = true;
+  const proxy = createServer((req, res) => {
+    if (!answers) return req.socket.destroy();
+    res.end(JSON.stringify({ sessions: [] }));
+  });
+  await new Promise(done => { proxy.listen(0, '127.0.0.1', done); });
+  t.after(() => proxy.close());
+  const { CONFIG_PATH } = await import('../src/server/environment.mjs');
+  const { poolSessions, poolSessionsForSure } = await import('../src/server/pool-sessions.mjs');
+  mkdirSync(dirname(CONFIG_PATH), { recursive: true });
+  writeFileSync(CONFIG_PATH, JSON.stringify({ proxy: { port: proxy.address().port, apiKey: 'made-up' }, accounts: [] }));
+  assert.deepEqual([await poolSessions(), await poolSessionsForSure()], [[], []]);
+  answers = false;
+  assert.deepEqual(await poolSessions(), []);
+  await assert.rejects(poolSessionsForSure(), /did not say/);
 });

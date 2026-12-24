@@ -327,6 +327,20 @@ test('held while a round is under way that began without it', { skip: SKIP }, as
   assert.deepEqual([verbs(w), said.mock.callCount()], [['--install-extension'], 0]);
 });
 
+test('what is being installed is noted before, and no longer when that failed', { skip: SKIP }, async t => {
+  t.mock.method(console, 'error', () => {});
+  const w = world(t, { wrapper: null }), note = join(w.dataDir, 'reopen-chats.json'), noted = () => readFileSync(note, 'utf8');
+  const program = join(w.home, 'bin', 'codium'), then = join(w.home, 'noted');
+  const text = readFileSync(program, 'utf8').replace('const fs =', `require('node:fs').copyFileSync('${note}', '${then}');\nconst fs =`);
+  writeFileSync(program, text);
+  await w.helper.hold(CODIUM);
+  assert.deepEqual([readFileSync(then, 'utf8'), noted()], ['["vscodium"]', '["vscodium"]']);
+  w.has(null);
+  w.broken();
+  await createEditorHelper({ dataDir: w.dataDir, program: w.program }).hold(CODIUM);
+  assert.equal(noted(), '[]');
+});
+
 test('held, but it cannot be installed', { skip: SKIP }, async t => {
   t.mock.method(console, 'error', () => {});
   const w = world(t, { wrapper: null });
