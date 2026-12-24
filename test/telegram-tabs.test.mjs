@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, folder, fromApp, ROOT, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
 
+const NAMED = '--title=claude';         // newer Node calls itself MainThread on Linux, whatever it was started as
 const WIN = { skip: process.platform === 'win32' && 'a link to Node stands in for Claude Code' };
 let tg, a;
 before(async () => {
@@ -52,8 +53,8 @@ function extensionsThere(at) {
 /** A chat open in a process that messages cannot get into, listed as Claude Code lists it. */
 function oldTab(entrypoint = 'claude-vscode') {
   const named = a.at('claude-code'), fake = fileURLToPath(new URL('support/fake-claude.mjs', import.meta.url));
-  if (!existsSync(named)) symlinkSync(process.execPath, named);      // the name of a process is what it was started as
-  const child = start(named, [fake, '--input-format', 'stream-json'], { stdio: ['pipe', 'ignore', 'inherit'], env: {
+  if (!existsSync(named)) symlinkSync(process.execPath, named);      // the name of a process on macOS
+  const child = start(named, [NAMED, fake, '--input-format', 'stream-json'], { stdio: ['pipe', 'ignore', 'inherit'], env: {
     ...process.env, FAKE_LOG: a.at('tab.log'), FAKE_TRANSCRIPT: a.at('tab.jsonl') } });
   const file = a.at(`claude/sessions/${child.pid}.json`);
   mkdirSync(a.at('claude/sessions'), { recursive: true });

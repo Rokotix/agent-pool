@@ -137,7 +137,8 @@ test('a terminal is not closed when its agent went to work after the question', 
   const { tg, at, talk } = await setUp({ from: 'cli' });
   mkdirSync(at('terminal'));
   symlinkSync(process.execPath, at('terminal/claude'));
-  const terminal = start(at('terminal/claude'), ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  // Newer Node calls itself MainThread on Linux, whatever it was started as.
+  const terminal = start(at('terminal/claude'), ['--title=claude', '-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   const { port, secret } = JSON.parse(readFileSync(at('data/telegram-hook.json'), 'utf8'));
   await fetch(`http://127.0.0.1:${port}/hooks/agent-pool-open`, {
     method: 'POST', headers: { authorization: `Bearer ${secret}`, 'x-pid': String(terminal.pid) },
