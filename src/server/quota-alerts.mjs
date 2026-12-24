@@ -2,7 +2,7 @@
 // stopping or going on. The first status after a gap only sets the baseline, so starting the app does
 // not repeat what was already so.
 
-const NEAR = 0.9, BACK = 0.8;
+const NEAR = 0.9, BACK = 0.8, SPENT = 0.98;
 const WINDOWS = [['h5', '5-hour'], ['d7', 'Weekly']];
 
 const WHEN = { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false };
@@ -16,6 +16,7 @@ export const percent = share => Math.floor(Math.round(share * 1000) / 10);
 export function createQuotaAlerts() {
   let prev = null;   // "account|window" -> ok | near | out
   const resets = new Map();   // the same key -> when that window resets
+  const shares = new Map();   // the same key -> the share that was measured last
 
   /** @param accounts the page's account rows, or null while the proxy is off. Returns lines to send. */
   return function check(accounts, { threshold = 0.98, stopped = [] } = {}) {
@@ -24,9 +25,10 @@ export function createQuotaAlerts() {
     for (const a of accounts) {
       if (a.disabled || a.type === 'apikey') continue;
       for (const [k, name] of WINDOWS) {
-        const key = `${a.name}|${k}`, v = a.quota?.[k], was = prev?.get(key);
+        const key = `${a.id ?? a.name}|${k}`, v = a.quota?.[k], was = prev?.get(key), before = shares.get(key);
         const due = a.quota?.[`${k}Reset`] ?? resets.get(key);
         if (due) resets.set(key, due);
+        if (v != null) shares.set(key, v);
         // Not measured yet says nothing new.
         let now = hasReset(due) ? 'ok' : v == null ? was ?? 'ok' : v >= threshold ? 'out' : v >= NEAR ? 'near' : 'ok';
         // Hovering around 90% is one event, not several.
@@ -34,10 +36,13 @@ export function createQuotaAlerts() {
         next.set(key, now);
         if (!was || was === now) continue;
         const quota = `**${a.name}**: ${name} quota`;
+        // Neither past its reset nor less used than before: only the threshold was raised.
+        if (now === 'ok' && !hasReset(due) && v >= before) continue;
         if (now === 'ok') lines.push(`${quota} has reset.`);
         else if (now === 'out' || was === 'ok') {
           const share = `${percent(v)}%`;
-          lines.push((now === 'out' ? `${quota} is used up (${share}).` : `${quota} is at ${share}.`) + at(a.quota[`${k}Reset`]));
+          const out = v >= SPENT ? `is used up (${share}).` : `is at ${share}, the limit you set for switching.`;
+          lines.push(`${quota} ${now === 'out' ? out : `is at ${share}.`}${at(a.quota[`${k}Reset`])}`);
         }
       }
     }
@@ -47,7 +52,7 @@ export function createQuotaAlerts() {
       const was = prev?.get(key);
       if (!was || was === next.get(key)) continue;
       lines.push(s
-        ? `${name} requests are stopped. Out of quota: ${s.accounts.join(', ')}.${at(s.until)}`
+        ? `${name} requests are stopped. ${s.signIn ? 'Need a new sign-in' : 'Out of quota'}: ${s.accounts.join(', ')}.${at(s.until)}`
         : `${name} requests are served again.`);
     }
     prev = next;

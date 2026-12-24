@@ -124,12 +124,33 @@ describe('the text', () => {
     for (let i = 1; i <= 100; i++) {
       const check = createQuotaAlerts(), at = h5 => check([account('a', { quota: { h5 } })], { threshold: 0.01 });
       at(0);
-      assert.deepEqual(at(i / 100), [`**a**: 5-hour quota is used up (${i}%).`]);
+      const what = i >= 98 ? `is used up (${i}%).` : `is at ${i}%, the limit you set for switching.`;
+      assert.deepEqual(at(i / 100), [`**a**: 5-hour quota ${what}`]);
     }
   });
   test('rounding does not move an alert', () => {
     const check = createQuotaAlerts(), at = h5 => check([account('a', { quota: { h5 } })]);
     assert.deepEqual([at(0), at(0.8999), at(0.9), at(0.9799), at(0.98)].map(l => l.length), [0, 0, 1, 0, 1]);
+  });
+  test('another threshold is no reset, and only what is used is called used up', () => {
+    const check = createQuotaAlerts(), at = (h5, threshold) => check([account('a', { quota: { h5 } })], { threshold });
+    at(0.5, 0.7);
+    assert.deepEqual(at(0.72, 0.7), ['**a**: 5-hour quota is at 72%, the limit you set for switching.']);
+    assert.deepEqual(at(0.72, 0.98), []);
+    at(0.99, 0.98);
+    assert.deepEqual(at(0.02, 0.98), ['**a**: 5-hour quota has reset.']);
+  });
+  test('two accounts of one name have alerts of their own', () => {
+    const check = createQuotaAlerts();
+    const at = (one, two) => check([account('a', { id: '1', quota: { h5: one } }), account('a', { id: '2', quota: { h5: two } })]);
+    at(0.99, 0.1);
+    assert.deepEqual(at(0.99, 0.1), []);
+  });
+  test('accounts that need a new sign-in are not called out of quota', () => {
+    const stopped = [{ provider: 'anthropic', accounts: ['a'], until: null, signIn: true }], check = createQuotaAlerts();
+    assert.match(text(view([account('a')], { stopped })), /\*\*Claude\*\* is stopped: the chosen accounts need a new sign-in\./);
+    check([account('a')]);
+    assert.deepEqual(check([account('a')], { stopped }), ['Claude requests are stopped. Need a new sign-in: a.']);
   });
   test('no accounts: what to do', () => {
     assert.equal(text(view([])), 'There are no accounts yet. Add one in Agent Pool: Add account.');
