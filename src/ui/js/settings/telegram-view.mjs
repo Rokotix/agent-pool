@@ -8,14 +8,24 @@ import { fmtAgo } from '../base/text-format.mjs';
 const hint = text => `<p class="shint" style="margin-top:12px">${text}</p>`;
 const errorBox = t => (t.error ? `<div class="callout warn" style="margin:0 0 12px">${esc(t.error)}</div>` : '');
 
-const tokenView = () => `<ol class="tgsteps">
+// Said before a bot is linked: what it will be able to do, and which settings are changed for that.
+const EDITOR_SETTING = ` and sets claudeCode.claudeProcessWrapper in the editors connected to it, so that messages reach the chat that is
+  open there. While that setting is in place, the extension does not let you delete sessions from its list, let Claude read
+  your terminal output, or dictate to it`;
+const beforeLinking = t => `Once linked, you can also answer the prompts of agents and write to them from Telegram. What you write is run
+  by Claude Code on this computer; what your own rules do not allow is asked for in Telegram first. For this Agent Pool adds
+  hooks to ~/.claude/settings.json${t.setsEditors ? EDITOR_SETTING : ''}. Copies are kept, and all of it is removed when you
+  disconnect. <b>Whoever controls your Telegram account can do the same</b>, so turn on two-step verification there.`;
+
+const tokenView = t => `<ol class="tgsteps">
     <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>
       and send <b>/newbot</b>.</li>
     <li>Copy the token it gives you and paste it here.</li></ol>
   <div class="tgrow"><input id="tgToken" type="password" placeholder="123456789:AAE…" autocomplete="off" aria-label="Bot token">
     <button class="primary" data-tg="connect">Connect</button></div>
   ${hint(`Once linked, the answers of all chats in the pool are sent to your own bot; you can choose which, or turn it off.
-    They leave this computer and pass through Telegram's servers, code included.`)}`;
+    They leave this computer and pass through Telegram's servers, code included.`)}
+  ${hint(beforeLinking(t))}`;
 
 const waitingView = t => `<div class="rm-status"><span class="spin"></span>
     <span>Waiting for you to open <b>@${esc(t.bot)}</b> with this link and press Start</span></div>
@@ -68,21 +78,19 @@ const allRow = t => switchRow(t, {
 const ABOUT_CHATS = `You get the final answer of each turn. In Telegram, /chats opens a chat and /exit leaves it.
   For no sound, mute the bot in Telegram. Chats on your other devices show up after their first message through remote access.`;
 const IN_EDITOR = `A chat open in VS Code or a similar editor gets it right there,
-  even while the agent is working. Chats that were already open when you turned this on have to be opened again once.
+  even while the agent is working. For chats that were open before you linked Telegram, reload the editor's window once.
   A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
 const NOT_IN_EDITOR = `On this computer a message cannot get into a chat that is open, in VS Code or in a terminal:
   that chat has to be closed first, and you are asked before it is. Messages to closed chats work.`;
-// Turned on, what a trial run of the program for editors found; turned off, what turning it on would do. Saying
-// a message cannot get into an open chat while nothing has been tried yet would state a negative as a fact.
-const reaches = t => (t.control ? t.reachesEditors : t.setsEditors);
-const aboutControl = t => `Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram.
-  Pick a chat in Telegram and type, or send a picture. ${reaches(t) ? IN_EDITOR : NOT_IN_EDITOR}`;
-const HOOK_NOTE = 'Claude Code only. Adds a hook to its settings';
-const HOOKS_NOTE = 'Claude Code on this computer only. Adds hooks to its settings';
+const aboutControl = t => `Whoever controls your Telegram account can do this too, so turn on two-step verification in Telegram.
+  Pick a chat in Telegram and type, or send a picture. ${t.reachesEditors ? IN_EDITOR : NOT_IN_EDITOR}`;
 // The program for editors was there but would not run, most often because antivirus took it away.
 const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
-  can go into it. Open Agent Pool again to put the program back and try it once more.</div>` : '');
+  can go into it.</div>` : '');
+
+const setupProblem = t => (t.setupProblem ? `<div class="callout warn" style="margin:12px 0 0">
+  <b>Not working yet:</b> ${esc(t.setupProblem)} Agent Pool tries again every minute.</div>` : '');
 
 const linkedView = t => `${statusRow(t)}${sendRow(t)}
   <h4 class="shead">Chats in the pool</h4>
@@ -90,10 +98,10 @@ const linkedView = t => `${statusRow(t)}${sendRow(t)}
   <h4 class="shead">Also send</h4>
   ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
   <h4 class="shead">Control from Telegram</h4>
-  ${optionRow(t, 'prompts', 'Answer permission prompts and questions', HOOK_NOTE)}
-  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${editorProblem(t)}${hint(aboutControl(t))}`;
+  <p class="shint">You can answer permission prompts and questions, and send messages to agents: Claude Code on this computer only.</p>
+  ${setupProblem(t)}${editorProblem(t)}${hint(aboutControl(t))}`;
 
 export function telegramHtml(t) {
   if (t.linked || t.demo) return errorBox(t) + linkedView(t);
-  return errorBox(t) + (t.bot ? waitingView(t) : tokenView());
+  return errorBox(t) + (t.bot ? waitingView(t) : tokenView(t));
 }

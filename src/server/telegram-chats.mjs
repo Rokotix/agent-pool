@@ -5,7 +5,7 @@ import { prose } from './words.mjs';
 
 const PAGE = 3;                           // turns shown of a chat at a time
 const AT_WORK_MS = 10 * 60_000;
-export const OFF = 'Writing to agents is off. Turn it on in Agent Pool: Settings → Telegram.';
+export const OFF = 'Writing to agents is off. Open Agent Pool again to turn it on.';
 export const MENU = { chats: 'Chats', exit: 'Exit chat', model: 'Model', mode: 'Mode' };
 const clock = at => new Date(at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 

@@ -46,6 +46,7 @@ export function createTelegramService({ ide, overview, pool }) {
     pool,
     sendToAgent: (chat, msg, sure) => deliver.sendToAgent(chat, msg, sure),
     cancelRun: id => deliver.cancelRun(id),
+    onLinked: () => hook.sync(),
     dropWaiting: id => deliver.takeBack(id),
   });
   const deliver = createDeliver({

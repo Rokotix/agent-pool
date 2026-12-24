@@ -1,5 +1,5 @@
 // The pool from Telegram: /pool, /accounts, /proxy and /settings. Each answers with one message that is edited while
-// the user taps about. Changing something needs the option "Send messages to agents"; reading does not.
+// the user taps about. Changing something needs writing to agents to be on; reading does not.
 
 import { CHANGES } from './telegram-pool-changes.mjs';
 import { createPoolMessages } from './telegram-pool-message.mjs';

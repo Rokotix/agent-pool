@@ -9,6 +9,7 @@ import { createOpenChats } from './open-chats.mjs';
 import { createOpenElsewhere } from './open-elsewhere.mjs';
 import { createRoutes } from './routes.mjs';
 import { createEntering } from './telegram-entering.mjs';
+import { createTabs } from './telegram-tabs.mjs';
 import { createUnsent } from './telegram-unsent.mjs';
 import { createWaiting } from './telegram-waiting.mjs';
 import { joined } from './telegram.mjs';
@@ -16,7 +17,7 @@ import { joined } from './telegram.mjs';
 const MOVED_MS = 400;          // Claude Code writes down what was said a moment after saying it
 const ENDED_MS = 2000;         // by then the answer of a turn that is over is in the transcript too
 const RUN_ENDS_MS = 40_000, RUN_STOPS_MS = 10_000;
-const OFF = 'writing to agents is off. Turn it on in Agent Pool: Settings → Telegram.', STOPPED = 'it was stopped before the agent had it.';
+const OFF = 'writing to agents is off. Open Agent Pool again to turn it on.', STOPPED = 'it was stopped before the agent had it.';
 
 /**
  * @param dataDir    where the socket and the settings of runs are kept
@@ -65,6 +66,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
   });
   const openChats = createOpenChats({ dataDir });
   const elsewhere = createOpenElsewhere({ chats, telegram, openChats, reachable: () => reaches() && !wrapTaken().length });
+  const tabs = createTabs({ routes, openChats, waiting, ready: chat => sendKept(chat), notice: (...told) => telegram.notice(...told) });
   const chatOf = id => chats.get(id) || { id };
 
   /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */
@@ -105,6 +107,20 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
     waiting.keep(chat.id, msg);
     telegram.notice(chat, 'It is still working. This is sent as soon as it has answered.');
   }
+  function onceReopened(chat, msg, way) {
+    way.arrived();
+    tabs.keep(chat, msg);
+  }
+  /** What was kept for a chat goes there now. @param after Promise: waited for first */
+  function sendKept(chat, after = null) {
+    if (!waiting.has(chat.id)) return;
+    inLine(chat.id, 0, async way => {
+      await after;
+      if (way.over()) return;
+      const next = waiting.take(chat.id, way);      // only now: they may have been dropped meanwhile
+      if (next.length) await pass(chat, joined(next), 'closed', way);
+    }).catch(e => telegram.notice(chat, `Not sent: ${e.message}`));
+  }
 
   function ended(chat, { error, cancelled }) {
     const at = Date.now();
@@ -113,26 +129,24 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
     telegram.runOver(chat.id, at);         // at once; that its answer is waited for ends only when it was read
     // The answer goes out before the next turn begins.
     const answered = scanAfresh().then(() => telegram.runEnded(chat.id, at));
-    if (!waiting.has(chat.id)) return;
-    inLine(chat.id, 0, async way => {
-      await answered;
-      if (way.over()) return;
-      const next = waiting.take(chat.id, way);      // only now: they may have been dropped meanwhile
-      if (next.length) await pass(chat, joined(next), false, way);
-    }).catch(e => telegram.notice(chat, `Not sent: ${e.message}`));
+    sendKept(chat, answered);
   }
 
+  /** @param sure true: the user wants it closed where it is open. 'closed': it was seen to be closed, or was in our own run. */
   async function pass(chat, msg, sure, way) {
     if (chat.remote) throw new Error('that chat runs on another device, so it can only be read here.');
     const src = chats.source(chat.id);
     if (!src) throw new Error('its transcript is no longer on this computer.');
     if (src.kind !== 'claude') throw new Error('Codex chats can only be read here. Claude Code chats take messages.');
-    if (routes.has(chat.id)) return intoEditor(chat, msg, way);
+    if (routes.has(chat.id)) return intoEditor(chat, waiting.before(chat.id, msg, way), way);
     if (runner.busy(chat.id)) return later(chat, msg, way);
+    if (tabs.has(chat.id) && waiting.has(chat.id)) return onceReopened(chat, msg, way);      // in the order they were sent
     const port = await proxyPort();
     if (!port) throw new Error('the proxy is off.');
     const state = await openChats.state(chat.id);
-    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return elsewhere.ask(chat, msg, state, way.over);
+    if (sure !== true && await elsewhere.fromBefore(chat, state)) return way.over() ? undefined : onceReopened(chat, msg, way);
+    const asks = state === 'open' ? sure !== true : state === 'unknown' && !sure && !src.oneOff;
+    if (asks) return elsewhere.ask(chat, msg, state, way.over);
     if (state === 'open') await elsewhere.close(chat.id, way.over);
     // Looked at again, with nothing in between: it may have been opened, or turned off or dropped, while this waited.
     if (way.over()) return;

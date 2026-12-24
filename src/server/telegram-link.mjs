@@ -7,10 +7,11 @@ import { wholeText } from './telegram-text.mjs';
 // send: whether answers are sent at all. all: from every chat but the muted; otherwise from those in
 // follow, session id -> when it was turned on.
 // ownName: what the bot was called before it took the name of a chat; name: what it is called now.
+// prompts, control: answering an agent's prompts and writing to agents from Telegram. On whenever the app starts with a bot.
 // current: the chat that what is typed goes to. offset: the next update to take from Telegram.
 const EMPTY = {
-  token: null, bot: null, chatId: null, chatName: null, send: true, all: true, follow: {}, mute: [], alerts: true, prompts: false,
-  control: false, current: null, offset: null, keys: false, ownName: null, name: null, models: {}, efforts: {}, modes: {},
+  token: null, bot: null, chatId: null, chatName: null, send: true, all: true, follow: {}, mute: [], alerts: true, prompts: true,
+  control: true, current: null, offset: null, keys: false, ownName: null, name: null, models: {}, efforts: {}, modes: {},
 };
 
 export function createLink({ dataDir, api }) {
@@ -19,6 +20,7 @@ export function createLink({ dataDir, api }) {
   const link = {
     cfg: { ...EMPTY },
     code: null,                     // links the chat that sends it
+    wasOff: false,                  // the user had not turned both on, in a version that let them choose
     error: null,                    // shown in the app
     activeSince: Date.now(),        // answers from before the app started or the bot was linked are not sent
     async save(patch) {
@@ -32,7 +34,9 @@ export function createLink({ dataDir, api }) {
       try {
         const saved = JSON.parse(await readFile(file, 'utf8'));
         // Before 0.2.4 there was no `send`, and nothing was followed until chosen: leave it so.
-        link.cfg = { ...EMPTY, ...saved, send: saved.send ?? !!(saved.all || Object.keys(saved.follow || {}).length) };
+        const send = saved.send ?? !!(saved.all || Object.keys(saved.follow || {}).length);
+        link.cfg = { ...EMPTY, ...saved, send, prompts: true, control: true };
+        link.wasOff = !(saved.prompts && saved.control);
         return true;
       } catch { return false; }
     },

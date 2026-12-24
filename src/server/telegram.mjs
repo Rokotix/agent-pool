@@ -1,6 +1,6 @@
 // Telegram: sends the answers of the chats the user follows to their own bot, their steps and quota
-// alerts if wanted. Two further things are off until the user turns them on in the app, never from
-// Telegram: answering an agent's prompts (approvals.mjs) and sending messages to agents (runner.mjs).
+// alerts if wanted. Two further things are on for a linked bot: answering an agent's
+// prompts (approvals.mjs) and sending messages to agents (deliver.mjs).
 //
 // The user makes a bot with @BotFather and pastes its token. The app then shows a link with a one-time
 // code; the private chat that opens the bot through it is the only one the bot ever talks to. The bot
@@ -72,7 +72,7 @@ const clearOf = ({ link, out, chats, prompts, turns, held }) => createClear({
 
 /** All parts of the bot. The order matters: a part takes those above it when it is made, and those below when it runs. */
 function assemble(given) {
-  const t = { demo: false, dropWaiting: () => 0, folder: () => null, ...given };
+  const t = { demo: false, dropWaiting: () => 0, folder: () => null, onLinked: async () => {}, ...given };
   t.link = createLink({ dataDir: t.dataDir, api: API });
   t.sent = createSent();
   t.chats = createChatViews(t);
@@ -123,7 +123,7 @@ export function createTelegram(given) {
     step: t.turns.step, answer: t.turns.answer, said: t.turns.said,
     sending: sent.sending, queued: sent.queued, turnOver: sent.turnOver, turnEnded: sent.turnEnded,
     runOver: sent.runOver, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
-    init: t.linking.init, connect: t.linking.connect, disconnect: t.linking.disconnect, close: t.polling.stop,
+    init: t.linking.init, ready: t.linking.ready, connect: t.linking.connect, disconnect: t.linking.disconnect, close: t.polling.stop,
     get linked() { return linked(); },
     get options() {
       const { prompts: asks, control, alerts } = link.cfg;

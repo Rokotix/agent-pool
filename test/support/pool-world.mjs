@@ -115,7 +115,7 @@ export async function poolWorld({ special = {}, control = true } = {}) {
   const { link } = await app.api('/api/telegram/connect', { token: TOKEN });
   w.say(`/start ${link.split('=')[1]}`);
   await w.until('linked', () => [...w.messages.values()].some(m => /^Linked/.test(m.text)));
-  if (control) await app.api('/api/telegram/options', { control });
+  if (!control) await app.api('/api/telegram/options', { control });
   /** Everything this file had the bot send, and all the app wrote down. */
   w.nothingSecret = () => {
     const all = w.sent.filter(x => /Message/.test(x.method)).map(x => JSON.stringify(x.b)).join('\n');

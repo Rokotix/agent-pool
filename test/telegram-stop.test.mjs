@@ -7,6 +7,7 @@ import {
 } from './support/telegram-window.mjs';
 
 test('/stop: stops the open chat, and says so when there is nothing to stop', async () => {
+  await tg.setOptions({ control: false });
   await say('/stop', /Writing to agents is off/);
   await tg.setOptions({ control: true });
   await say('/stop', /Open a chat first/);

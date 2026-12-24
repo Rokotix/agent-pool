@@ -154,14 +154,18 @@ export function createIde({ dataDir, port: getPort }) {
   /**
    * Has the extension of the connected IDEs start Claude Code through `program` (null: as before). One that the
    * user set themselves is left alone. Returns the names of the IDEs where that is so. An editor that cannot be
-   * changed stops neither the others nor the caller: it is named in the server's log.
+   * changed stops neither the others nor the caller: `onFailure` gets why, and it is in the server's log.
    */
-  async function wrap(program, ours) {
-    const port = await getPort(), taken = [];
+  async function wrap(program, ours, onFailure = () => {}) {
+    const port = await getPort(), state = await loadState(), taken = [];
     for (const ide of IDES) {
       try {
-        if (await wrapOne({ ide, dataDir, port, program, ours })) taken.push(ide.name);
-      } catch (e) { console.error(wrapFailure(ide, e)); }
+        if (await wrapOne({ ide, dataDir, port, program, ours, connected: !!state[ide.id] })) taken.push(ide.name);
+      } catch (e) {
+        const why = wrapFailure(ide, e);
+        console.error(why);
+        onFailure(why);
+      }
     }
     return taken;
   }

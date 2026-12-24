@@ -5,6 +5,8 @@
 // one message. One typed while the agent is idle is queued too, for a moment: the next line takes it out again.
 
 const TAGS = /<(ide_[a-z_]+|system-reminder|command-[a-z]+|local-command-[a-z]+|task-notification)>[\s\S]*?<\/\1>/g;
+// Queued like the user's own words, but from another agent: the report of a subagent, a message of another session.
+const FROM_AGENT = /^\s*(Another Claude session sent [^\n]*\n\s*)?<(agent-message|cross-session-message)[\s>]/;
 const MAX_EARLY = 20;
 
 /** The words themselves, without what the CLIs put around them. */
@@ -18,7 +20,7 @@ const blocks = content => {
 
 function claudeLine(o, at) {
   if (o.type === 'queue-operation') {
-    if (o.operation !== 'enqueue' || typeof o.content !== 'string') return null;
+    if (o.operation !== 'enqueue' || typeof o.content !== 'string' || FROM_AGENT.test(o.content)) return null;
     const text = strip(o.content);
     return text ? { text, parts: [text], at, queued: true } : null;
   }

@@ -31,7 +31,7 @@ export async function answerTap(call, id, text) {
 export const createStopButton = ({ call, control, stop, say }) => ({
   owns: data => String(data || '').startsWith('x:'),
   async press(q) {
-    if (!control()) return void await answerTap(call, q.id, 'Writing to agents is off. Turn it on in Agent Pool.');
+    if (!control()) return void await answerTap(call, q.id, 'Writing to agents is off. Open Agent Pool again to turn it on.');
     const late = await answerTap(call, q.id, 'Stopping…');
     if (late) return say(late);
     if (!control()) return;                       // turned off, or unlinked, while Telegram was answering

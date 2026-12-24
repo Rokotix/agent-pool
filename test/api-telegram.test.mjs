@@ -8,7 +8,7 @@ import { fakeTelegram, TOKEN } from './support/fake-telegram.mjs';
 
 const ACTIONS = ['connect', 'disconnect', 'follow', 'test', 'options'];
 const VIEW = 'demo bot linked chatName error send all alerts prompts control link chats reachesEditors editorProblem'
-  + ' setsEditors';
+  + ' setsEditors setupProblem';
 const refused = error => ({ status: 409, body: { error } });
 const UNLINKED = refused('Link Telegram first.');
 const NOT_TOKEN = refused('That is not a bot token. It looks like 123456789:AAE… and comes from @BotFather.');
@@ -103,6 +103,7 @@ async function switchOptions(w) {
   assert.equal(broken.status, 409);
   assert.match(broken.body.error, /settings\.json is not valid JSON, so it was left alone/);
   assert.equal((await w.get('/api/telegram')).body.prompts, false, 'taken back');
+  await w.post('/api/telegram/options', { control: false });
   writeFileSync(file, '{}');
   assert.equal((await options({ prompts: true })).prompts, true);
   assert.match(readFileSync(file, 'utf8'), /PermissionRequest/);

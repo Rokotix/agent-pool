@@ -40,12 +40,13 @@ async function askHook(at, command) {
 }
 
 /** The whole app with one chat, already linked and allowed to write to agents. */
-export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
+export async function app(tg, { from = 'sdk-cli', slow = false, settings } = {}) {
   const dir = folder(), at = name => join(dir, name), work = at('work');
   for (const d of ['data', 'work', 'home', 'bin', 'claude/projects/p']) mkdirSync(at(d), { recursive: true });
   copyFileSync(join(HERE, 'fake-claude.mjs'), at('bin/claude'));
   chmodSync(at('bin/claude'), 0o755);
   if (slow) slowLook(at);
+  if (settings) writeFileSync(at('claude/settings.json'), settings);
   const talk = transcript(at(`claude/projects/p/${SESSION}.jsonl`), work);
   talk.answer('from before', from, -60_000);
   const port = await listen(createServer((_, res) => {
@@ -57,7 +58,7 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
     ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !FOREIGN.test(k))),
     HOME: at('home'), USERPROFILE: at('home'), APPDATA: at('appdata'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), AP_DATA_DIR: at('data'),
     PATH: `${at('bin')}${delimiter}${process.env.PATH}`, UI_PORT: String(ui), TC_PORT: String(await freePort()),
-    AP_TELEGRAM_API: tg.url, FAKE_LOG: at('runs.log'), FAKE_TRANSCRIPT: talk.file,
+    AP_HOOK_RETRY_MS: process.env.AP_HOOK_RETRY_MS || '', AP_TELEGRAM_API: tg.url, FAKE_LOG: at('runs.log'), FAKE_TRANSCRIPT: talk.file,
   };
   const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
   let server = boot();
@@ -76,7 +77,6 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
   const { link } = await api('/api/telegram/connect', { token: TOKEN });
   tg.say(`/start ${link.split('=')[1]}`);
   await tg.wait(/Linked/);
-  await api('/api/telegram/options', { control: true });
   await until('the chat', async () => (await api('/api/telegram')).chats.length);
   tg.say('/chats');
   const list = await tg.wait(/Tap a chat/);

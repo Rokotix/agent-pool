@@ -4,7 +4,7 @@
 import { ANSWER_MS, answerTap, passing, pause } from './telegram-tap.mjs';
 
 const TRIES = 3;
-const CONTROL_OFF = 'Changing things from here is off. Turn it on in Agent Pool: Settings → Telegram → Send messages to agents.';
+const CONTROL_OFF = 'Changing things from here is off. Open Agent Pool again to turn it on.';
 
 /** A view as Telegram takes it. `say` is what a tap has done. */
 function message({ title, lines, rows, say }, control) {
