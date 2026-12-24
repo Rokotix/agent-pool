@@ -13,7 +13,8 @@ const TIMES = { look: 10, answers: 150, limit: 20_000 };
 // The windows: made-up ids. Their chats: ids that are alive for certain, this process and its parent, and one no computer gives.
 const A = 101, B = 102, CHAT = process.pid, OTHER = process.ppid, GONE = 2 ** 30;
 
-function world(t, { installs = true, possible = true, chats = [], times = {}, ide = IDE } = {}) {
+/** @param answers false: no window ever says anything */
+function world(t, { installs = true, answers = true, possible = true, chats = [], times = {}, ide = IDE } = {}) {
   const asks = join(throwawayFolder(), 'switch'), dir = join(asks, ide.id), held = [];
   const all = new Map([[7, { parent: 1, line: '/made/up/code' }]]);
   const it = { all, rest: { others: [], othersWork: false }, unknown: false, processes: () => new Map(all), chats, lists: 0 };
@@ -21,6 +22,9 @@ function world(t, { installs = true, possible = true, chats = [], times = {}, id
     asks, possible,
     hold: async ({ id }) => {
       held.push(`hold ${id}`);
+      // The time to answer begins with this, however slow the computer is: so it waits until a window said something.
+      if (answers && installs) await until('a window answers', () => readdirSync(dir).some(name => /^\d+\.json$/.test(name)));
+      it.installed = true;
       return installs;
     },
     release: ({ id }) => { held.push(`release ${id}`); },
@@ -154,7 +158,7 @@ test('an editor that is closed needs nothing, and one that closes meanwhile neit
 });
 
 for (const [what, options] of [['the extension cannot be installed', { installs: false }],
-  ['a window has an older one that does not answer', {}]]) {
+  ['a window has an older one that does not answer', { answers: false }]]) {
   test(`${what}: the user is told, until those chats are gone`, async t => {
     const w = world(t, options);
     w.open(A, CHAT);
@@ -187,7 +191,7 @@ test('the editor is quit before the next change: the extension of the first one 
   const first = w.windows.start(IDE);
   await asked(w);
   w.says(A, 'at-work');
-  await until('it is held', () => w.held.length);
+  await until('it is there', () => w.installed);
   w.all.clear();
   await Promise.all([first, w.windows.start(IDE)]);
   assert.deepEqual([w.held.at(-1), w.windows.state(IDE.id)], ['release vscode', null]);
@@ -210,9 +214,11 @@ test('disconnected again meanwhile: only the newer change counts', async t => {
   w.open(A, CHAT);
   const first = w.windows.start(IDE), { at } = await asked(w);
   w.says(A, 'at-work');
+  await until('it is there', () => w.installed);
   const second = w.windows.start(IDE);
   await first;
   await until('it asks anew', () => w.ask()?.at > at);
+  w.says(A, 'at-work');
   assert.equal(w.windows.state(IDE.id), 'waiting');
   w.close(A, CHAT);
   await second;
@@ -236,7 +242,7 @@ test('a computer too busy to list its processes is asked again', async t => {
 });
 
 test('the app ends: nothing is asked any more, and what an earlier run asked is gone at the start', async t => {
-  const w = world(t);
+  const w = world(t, { answers: false });
   w.open(A, CHAT);
   const over = w.windows.start(IDE);
   await asked(w);
