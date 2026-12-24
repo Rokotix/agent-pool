@@ -52,7 +52,7 @@ async function turnGoesOn(file) {
       const marks = buffer.toString('utf8', 0, bytesRead).match(/"type":"(task_started|task_complete|turn_aborted)"/g);
       return !marks || marks.at(-1).includes('task_started');
     } finally { await h.close(); }
-  } catch { return false; }        // gone
+  } catch (e) { return e.code !== 'ENOENT'; }        // gone, or nobody knows
 }
 /** Whether any Codex of this computer is in a turn, or wrote down something just now, also one that does not go through the pool. */
 export async function codexWrites() {
