@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
+import { lacksFeatures, withFeatures } from './claude-app-features.mjs';
 
 const ENTRY = { id: 'a9e47b00-1c5d-4f0e-9b1a-3466c1a0de00', name: 'Agent Pool' };
 const MODE = 'deploymentMode', DEV = 'allowDevTools';
@@ -17,7 +18,7 @@ const MANAGED = {
 };
 const IS_MANAGED = 'Your organization manages the Claude app on this computer, so it cannot be connected here.';
 // The proxy asks no key of this computer, but the app wants one.
-const configuration = port => ({
+const connection = port => ({
   inferenceProvider: 'gateway', inferenceCredentialKind: 'static', inferenceGatewayAuthScheme: 'bearer',
   inferenceGatewayBaseUrl: `http://localhost:${port}`, inferenceGatewayApiKey: 'agent-pool',
 });
@@ -113,18 +114,19 @@ export function createClaudeApp({ dataDir, port: getPort, managedFiles = MANAGED
 
   async function stateOf(p, port) {
     const { meta, app } = await readAll(p);
-    if (typeof meta.appliedId !== 'string' || !meta.appliedId || app[MODE] === '1p') return 'none';
+    if (typeof meta.appliedId !== 'string' || !meta.appliedId || app[MODE] === '1p') return { state: 'none' };
     const applied = await readObject(p.entry(meta.appliedId));
-    if (!applied.inferenceProvider) return 'none';
-    const same = meta.appliedId === ENTRY.id && applied.inferenceGatewayBaseUrl === configuration(port).inferenceGatewayBaseUrl;
-    return same ? 'connected' : 'other';
+    if (!applied.inferenceProvider) return { state: 'none' };
+    const same = meta.appliedId === ENTRY.id && applied.inferenceGatewayBaseUrl === connection(port).inferenceGatewayBaseUrl;
+    return same ? { state: 'connected', outdated: lacksFeatures(applied) } : { state: 'other' };
   }
-  /** @returns { installed, state: 'none' | 'connected' | 'other', managed, error } */
+  /** @returns { installed, state: 'none' | 'connected' | 'other', outdated, managed, error }; `outdated`: connect again for what is new */
   async function status() {
-    const p = paths(), known = { installed: installed(p), state: 'none', managed: managedFiles.some(existsSync), error: null };
+    const p = paths(), managed = managedFiles.some(existsSync);
+    const known = { installed: installed(p), state: 'none', outdated: false, managed, error: null };
     if (!known.installed) return known;
     try {
-      return { ...known, state: await stateOf(p, await getPort()) };
+      return { ...known, ...(await stateOf(p, await getPort())) };
     } catch (e) {
       return { ...known, error: e.message };
     }
@@ -136,10 +138,11 @@ export function createClaudeApp({ dataDir, port: getPort, managedFiles = MANAGED
     if (!installed(p)) throw new Error('The Claude app was not found on this computer.');
     const { meta, app, developer } = await readAll(p);
     if (meta.hybridPointer || managedFiles.some(existsSync)) throw new Error(IS_MANAGED);
+    const entry = await readObject(p.entry(ENTRY.id));
     await write(stateFile, whatWasThere(await readObject(stateFile), existsSync(stateFile), { meta, app, developer }));
     await mkdir(p.library, { recursive: true, mode: 0o700 });
     await chmod(p.library, 0o700);
-    await write(p.entry(ENTRY.id), configuration(port));
+    await write(p.entry(ENTRY.id), withFeatures(entry, connection(port)));
     await writeMember(p.developer, developer, DEV, true);
     await write(p.meta, { ...meta, appliedId: ENTRY.id, entries: [...entriesOf(meta).filter(e => e.id !== ENTRY.id), ENTRY] });
     await writeMember(p.app, app, MODE, '3p');      // last: this is what switches the app over

@@ -15,7 +15,7 @@ globalThis.fetch = async () => new Response(JSON.stringify(answer), { status: an
 const { openClaudeApp } = await import('../src/ui/js/settings/claude-app.mjs');
 
 async function drawn(more) {
-  answer = { installed: true, state: 'none', managed: false, error: null, demo: false, ...more };
+  answer = { installed: true, state: 'none', outdated: false, managed: false, error: null, demo: false, ...more };
   await openClaudeApp();
   return element('#claudeAppRow').innerHTML;
 }
@@ -25,6 +25,7 @@ test('each state has a text and the button that fits', async () => {
     [{}, /Uses your claude\.ai sign-in/, /"connect" >Connect</],
     [{ state: 'other' }, /Uses another gateway/, /"connect" >Connect</],
     [{ state: 'connected' }, /Opens without a sign-in/, /"disconnect">Disconnect</],
+    [{ state: 'connected', outdated: true }, /New features can be turned on/, /"connect">Update<.*"disconnect">Disconnect</],
     [{ installed: false }, /Not installed/, /"connect" disabled>/],
     [{ managed: true }, /Set up by your organization/, /"connect" disabled>/],
     [{ error: '<b>broken' }, /&lt;b&gt;broken/, /"connect" disabled>/],
