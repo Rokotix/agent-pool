@@ -30,7 +30,7 @@ function world({ port = PORT, used = true, files = {} } = {}) {
 const META = join('configLibrary', '_meta.json'), APP = 'claude_desktop_config.json', DEV = 'developer_settings.json';
 const applied = w => w.read(join('configLibrary', `${w.read(META).appliedId}.json`));
 const FEATURES = {
-  claudeAiImport: { enabled: true, exportEnabled: true }, builtinBrowserEnabled: true, artifactsEnabled: true,
+  claudeAiImport: { enabled: true, exportEnabled: true }, allowedEgressHosts: ['*'], builtinBrowserEnabled: true, artifactsEnabled: true,
   artifactsDesignEnabled: true, artifactsSlidesEnabled: true, artifactsDesignSystemsEnabled: true, autoModeEnabled: true,
   projectCoordinatorEnabled: true, iosSimulatorEnabled: true, isDesktopExtensionEnabled: true,
 };
@@ -90,7 +90,10 @@ test('connected before a feature was added: connecting again adds it, and what t
   await w.app.connect();
   assert.equal((await w.app.status()).outdated, false);
   const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`);
-  const { builtinBrowserEnabled: _, ...older } = applied(w);
+  const { builtinBrowserEnabled: _, ...older } = applied(w), record = join(w.data, 'claude-app-state.json');
+  // The record as it was before that feature: it names only what was offered.
+  const { offered, ...rest } = JSON.parse(readFileSync(record, 'utf8'));
+  writeFileSync(record, JSON.stringify({ ...rest, offered: offered.filter(name => name !== 'builtinBrowserEnabled') }));
   writeFileSync(file, JSON.stringify({ ...older, autoModeEnabled: false, inferenceGatewayApiKey: 'sealed', theirs: 1 }));
   assert.deepEqual([await stateOf(w), (await w.app.status()).outdated], ['connected', true]);
   await w.app.connect();
@@ -98,6 +101,43 @@ test('connected before a feature was added: connecting again adds it, and what t
   assert.equal((await w.app.status()).outdated, false);
   await w.app.disconnect();
   assert.deepEqual(Object.keys(w.all()), [META]);
+});
+
+test('what the app took out since it was offered is not offered again', async () => {
+  const w = world();
+  await w.app.connect();
+  const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`);
+  const { artifactsDesignEnabled: a, artifactsSlidesEnabled: b, autoModeEnabled: c, ...left } = applied(w);
+  const chosen = { ...left, artifactsEnabled: false };
+  writeFileSync(file, JSON.stringify(chosen));
+  assert.equal((await w.app.status()).outdated, false);
+  const moved = w.make(PORT + 1);
+  await moved.connect();
+  assert.deepEqual(applied(w), { ...chosen, inferenceGatewayBaseUrl: `http://localhost:${PORT + 1}` });
+});
+
+test('our entry pointed at another gateway since then: nothing of that one is kept', async () => {
+  const w = world();
+  await w.app.connect();
+  const ours = applied(w), file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`);
+  for (const url of ['https://gateway.example.com', 'http://localhost:4000']) {
+    const { autoModeEnabled: _, ...theirs } = ours;
+    writeFileSync(file, JSON.stringify({ ...theirs, inferenceGatewayBaseUrl: url, inferenceModels: ['x'], inferenceCustomHeaders: { k: 'v' } }));
+    assert.equal(await stateOf(w), 'other');
+    await w.app.connect();
+    assert.deepEqual(applied(w), ours, url);
+  }
+});
+
+test('connected by a version that recorded no features: all of them are new', async () => {
+  const w = world();
+  await w.app.connect();
+  const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`), full = applied(w);
+  writeFileSync(file, JSON.stringify(Object.fromEntries(Object.entries(full).filter(([name]) => name.startsWith('inference')))));
+  writeFileSync(join(w.data, 'claude-app-state.json'), '{"appliedId":""}');
+  assert.equal((await w.app.status()).outdated, true);
+  await w.app.connect();
+  assert.deepEqual(applied(w), full);
 });
 
 test('a key the app has encrypted since then still counts as connected', async () => {

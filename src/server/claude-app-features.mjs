@@ -1,11 +1,12 @@
 // What the Claude app leaves off in its mode for gateways, until its configuration turns it on.
 //
-// Everything else that mode offers is on when unset, so it is not listed. Left out on purpose: `modelPrefer1mContext`,
-// which would hide the smaller context of every model, and settings that only restrict.
+// Left out on purpose: `sshHostAllowlist`, since a session on an SSH host cannot reach a proxy on this computer;
+// `modelPrefer1mContext`, which would hide the smaller context of every model; and settings that only restrict.
 // The keys: https://claude.com/docs/third-party/claude-desktop/configuration.md
 
 const FEATURES = {
   claudeAiImport: { enabled: true, exportEnabled: true },   // Settings, Import & export: an export of claude.ai, earlier sessions
+  allowedEgressHosts: ['*'],                                // unset, the Claude tab opens no web page and installs nothing
   builtinBrowserEnabled: true,
   artifactsEnabled: true, artifactsDesignEnabled: true, artifactsSlidesEnabled: true, artifactsDesignSystemsEnabled: true,
   autoModeEnabled: true,                                    // unset, only Code offers it
@@ -13,9 +14,13 @@ const FEATURES = {
   iosSimulatorEnabled: true,                                // shown on a Mac with Xcode only
   isDesktopExtensionEnabled: true,                          // loads those that are installed already
 };
+export const NAMES = Object.keys(FEATURES);
 
-/** Our entry with every feature in it. What the user set in the app's own window stays, also when it is off. */
-export const withFeatures = (entry, connection) => ({ ...FEATURES, ...entry, ...connection });
+// Offered once: the app deletes keys itself, and one that is gone since then was the user's choice.
+const news = (entry, offered) => NAMES.filter(name => !(name in entry) && !offered.includes(name));
 
-/** Whether the entry is from before one of the features was added. */
-export const lacksFeatures = entry => Object.keys(FEATURES).some(key => !(key in entry));
+/** Our entry with the features it was not offered before. What the user set in the app's own window stays. */
+export const withFeatures = (entry, connection, offered) => ({
+  ...Object.fromEntries(news(entry, offered).map(name => [name, FEATURES[name]])), ...entry, ...connection,
+});
+export const lacksFeatures = (entry, offered) => news(entry, offered).length > 0;

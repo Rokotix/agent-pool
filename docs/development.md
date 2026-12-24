@@ -229,11 +229,13 @@ the user quits and reopens it. The folder of its claude.ai mode is not touched. 
 `data/claude-app-state.json`. The folder and the library are documented by Anthropic; `deploymentMode` in
 `claude_desktop_config.json` and `developer_settings.json` were read in version 19.56994, so check them when it stops working.
 
-That mode leaves some features off until the configuration turns them on: import and export, the built-in browser, Design and Slides,
-Auto mode outside Code, projects that Claude coordinates, the iOS Simulator, desktop extensions. `claude-app-features.mjs` lists them.
-What the user sets in the app's own window stays. An entry from before a feature was added shows **Update** on the page.
+That mode leaves some features off until the configuration turns them on: import and export, web access in the Claude tab, the built-in
+browser, Design and Slides, Auto mode outside Code, projects that Claude coordinates, the iOS Simulator, desktop extensions. `claude-app-features.mjs` lists them.
+What the user sets in the app's own window stays until **Disconnect**: each feature is offered once, and `data/claude-app-state.json`
+notes which were. One added later shows **Update** on the page.
 Web search, the 1M context and the checks of Auto mode need no setting, only that the proxy passes them on unchanged
-(`test/claude-app-needs.test.mjs`). Duet, voice, Claude in Chrome and cloud sessions do not exist in that mode.
+(`test/claude-app-needs.test.mjs`, with a made-up upstream: what real accounts answer is not tested). Duet, voice, Claude in Chrome and
+cloud sessions do not exist in that mode. SSH sessions stay off: the proxy's address means nothing on another host.
 
 ## Automatic order
 

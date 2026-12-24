@@ -5,11 +5,17 @@ import { uiConfirm } from '../base/question-dialog.mjs';
 import { api } from '../base/server-api.mjs';
 import { toast } from '../base/toast.mjs';
 
-const ASK = 'Claude will open on Agent Pool, without a sign-in. Developer Mode is turned on for it.\n'
-  + 'Your claude.ai chats are not shown there. They stay in your account, and Disconnect brings them back.\n'
-  + 'New chats are kept on this computer only. To bring earlier ones over, use Settings, Import & export in Claude.\n'
-  + 'The built-in browser, Design, Slides and Auto mode are turned on. In Auto mode Claude decides itself what needs your approval.\n'
-  + 'Not available there: Duet, voice, Claude in Chrome, cloud sessions, sharing, and your chats on the phone and the web.';
+const ON = 'Turned on: import and export, web access, the built-in browser, Design and Slides, Auto mode, coordinated projects, '
+  + 'the iOS Simulator, and desktop extensions you have installed.\n\n'
+  + 'In Auto mode, which such projects start in, Claude decides itself what needs your approval, also in the browser on most sites '
+  + 'you are signed in to. Its commands may reach any website. The iOS Simulator runs apps outside the sandbox. The addresses of '
+  + 'public sites in the browser are checked with Anthropic.\n\n'
+  + 'You can turn each off in Claude: Developer, Configure Third-Party Inference.';
+const ASK = 'Claude will open on Agent Pool, without a sign-in. Developer Mode is turned on for it. '
+  + 'Your claude.ai chats are not shown there. They stay in your account, and Disconnect brings them back. New chats are kept on '
+  + `this computer only.\n\n${ON}\n\n`
+  + 'Not available there: Duet, voice, Claude in Chrome, SSH and cloud sessions, sharing, and your chats on the phone and the web.';
+const UPDATE = `This adds what is new since you connected. What you turned off in Claude stays off.\n\n${ON}`;
 let app = null;   // the server's answer: { installed, state, outdated, managed, error, demo }
 
 function note() {
@@ -21,7 +27,7 @@ function note() {
 }
 function draw() {
   const on = app.state === 'connected', off = app.demo || app.managed || !app.installed || app.error;
-  const update = on && app.outdated ? '<button class="primary" data-claude-app="connect">Update</button> ' : '';
+  const update = on && app.outdated && !off ? '<button class="primary" data-claude-app="connect">Update</button> ' : '';
   const button = on ? `${update}<button data-claude-app="disconnect">Disconnect</button>`
     : `<button class="primary" data-claude-app="connect" ${off ? 'disabled' : ''}>Connect</button>`;
   $('#claudeAppRow').innerHTML = `<div class="iderow">
@@ -45,7 +51,7 @@ $('#claudeAppRow').onclick = async e => {
   const action = button.dataset.claudeApp, connect = action === 'connect';
   const update = connect && app.state === 'connected';
   const title = update ? 'Update the Claude app\'s settings?' : 'Connect the Claude app?';
-  if (connect && !(await uiConfirm({ title, message: ASK, ok: update ? 'Update' : 'Connect' }))) return;
+  if (connect && !(await uiConfirm({ title, message: update ? UPDATE : ASK, ok: update ? 'Update' : 'Connect' }))) return;
   button.disabled = true;
   try {
     await api(`/api/claude-app/${action}`, {});

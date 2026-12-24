@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
-import { lacksFeatures, withFeatures } from './claude-app-features.mjs';
+import { lacksFeatures, NAMES, withFeatures } from './claude-app-features.mjs';
 
 const ENTRY = { id: 'a9e47b00-1c5d-4f0e-9b1a-3466c1a0de00', name: 'Agent Pool' };
 const MODE = 'deploymentMode', DEV = 'allowDevTools';
@@ -118,7 +118,8 @@ export function createClaudeApp({ dataDir, port: getPort, managedFiles = MANAGED
     const applied = await readObject(p.entry(meta.appliedId));
     if (!applied.inferenceProvider) return { state: 'none' };
     const same = meta.appliedId === ENTRY.id && applied.inferenceGatewayBaseUrl === connection(port).inferenceGatewayBaseUrl;
-    return same ? { state: 'connected', outdated: lacksFeatures(applied) } : { state: 'other' };
+    if (!same) return { state: 'other' };
+    return { state: 'connected', outdated: lacksFeatures(applied, (await readObject(stateFile)).offered || []) };
   }
   /** @returns { installed, state: 'none' | 'connected' | 'other', outdated, managed, error }; `outdated`: connect again for what is new */
   async function status() {
@@ -138,11 +139,16 @@ export function createClaudeApp({ dataDir, port: getPort, managedFiles = MANAGED
     if (!installed(p)) throw new Error('The Claude app was not found on this computer.');
     const { meta, app, developer } = await readAll(p);
     if (meta.hybridPointer || managedFiles.some(existsSync)) throw new Error(IS_MANAGED);
-    const entry = await readObject(p.entry(ENTRY.id));
-    await write(stateFile, whatWasThere(await readObject(stateFile), existsSync(stateFile), { meta, app, developer }));
+    const before = await readObject(stateFile), entry = await readObject(p.entry(ENTRY.id));
+    // Pointed at another gateway since then: nothing of that one is kept, so everything is offered anew.
+    const ours = [port, before.port].some(at => at && entry.inferenceGatewayBaseUrl === connection(at).inferenceGatewayBaseUrl);
+    const offered = ours ? before.offered || [] : [];
+    const back = whatWasThere(before, existsSync(stateFile), { meta, app, developer });
+    await write(stateFile, { ...back, port: before.port, offered });
     await mkdir(p.library, { recursive: true, mode: 0o700 });
     await chmod(p.library, 0o700);
-    await write(p.entry(ENTRY.id), withFeatures(entry, connection(port)));
+    await write(p.entry(ENTRY.id), withFeatures(ours ? entry : {}, connection(port), offered));
+    await write(stateFile, { ...back, port, offered: NAMES });
     await writeMember(p.developer, developer, DEV, true);
     await write(p.meta, { ...meta, appliedId: ENTRY.id, entries: [...entriesOf(meta).filter(e => e.id !== ENTRY.id), ENTRY] });
     await writeMember(p.app, app, MODE, '3p');      // last: this is what switches the app over
