@@ -41,8 +41,21 @@ test('each Claude account says whether its window runs, and why it could not be 
     said('codex', 'not-applicable'), said('key', 'not-applicable'), said('unmetered', 'not-applicable')] };
   await open();
   assert.match(list(), new RegExp(['^runs Running, resets in 2h 0m', 'over Not started yet', 'now Starting now',
-    'missing Could not be started: Claude Code was not found on this computer', 'refused&lt;b&gt; Could not be started: claude exited 1',
+    'missing Claude Code was not found on this computer',
+    'refused&lt;b&gt; Not started yet, another try follows: Claude Code ended with error 1',
     'off Account is off', 'Next look at \\d\\d:\\d\\d\\.$'].join(' ')));
+});
+
+test('it says why an account waits, and which of two with one name is meant', async () => {
+  const reset = Date.now() + 26 * HOUR, live = status => ({ live: { status } });
+  overview.accounts = [account('spent', { quota: { d7: 0.99, d7Reset: reset } }), account('new week', { quota: { d7: 0.99, d7Reset: 1 } }),
+    account('signed out', live('error')), account('limited', live('throttled')), account('closed', { cordoned: true }),
+    account('same', { id: 'a' }), account('same', { id: 'b' }), account('silent', { id: 'c' })];
+  overview.warm = { nextRunAt: null, accounts: [...overview.accounts.slice(0, 5).map(a => ({ name: a.name, status: 'never' })),
+    { id: 'a', name: 'same', status: 'never' }, { id: 'b', name: 'same', status: 'running' }, { id: 'c', name: 'silent', status: 'ok' }] };
+  await open();
+  assert.equal(list(), 'spent Weekly quota used up, resets in 1d 2h new week Not started yet signed out Needs to sign in again '
+    + 'limited Waits: the account is rate-limited closed Takes no new chats same Not started yet same Starting now silent Started');
 });
 
 test('nothing is listed while it is off, and without the proxy it says so', async () => {

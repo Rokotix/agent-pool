@@ -49,8 +49,9 @@
   font-size: var(--text-note);
   color: var(--muted);
 }
+.early span:last-child { text-align: right; }
 .early .nm {
-  flex: 1;
+  flex: 1 0 45%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

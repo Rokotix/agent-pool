@@ -10,8 +10,8 @@ const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const LOOK_EVERY = '600';      // seconds between two looks for accounts whose window is not running
 const CONFIRM = {
   title: 'Start 5-hour windows early?',
-  message: 'Each Claude account whose 5-hour window is not running gets a very short message to Claude Haiku. That uses a '
-    + 'little of its quota, about once every 5 hours. It does not add weekly quota.',
+  message: 'Each Claude account whose 5-hour window is not running gets a short message to Claude Haiku. That uses a '
+    + 'little of its quota, once per window at most. It does not add weekly quota.',
   ok: 'Turn on',
 };
 let before = null;             // what was set when the page was opened
@@ -21,29 +21,42 @@ function read() {
   return { mode, time: byClock ? $('#warmTime').value.trim() : '', zone: byClock ? $('#warmTz').value.trim() || TIME_ZONE : '' };
 }
 
+/** Why no window is started for an account for now. */
+function heldBack(a) {
+  const { d7, d7Reset } = a.quota || {}, out = d7 != null && d7 * 100 >= (state.settings.threshold ?? 98);
+  if (a.disabled) return 'Account is off';
+  if (a.live?.status === 'error') return 'Needs to sign in again';
+  if (a.cordoned) return 'Takes no new chats';
+  if (out && !(d7Reset <= Date.now())) return `Weekly quota used up${d7Reset ? `, ${fmtIn(d7Reset)}` : ''}`;
+  return a.live?.status === 'throttled' ? 'Waits: the account is rate-limited' : null;
+}
 /** What is to be said about one account. */
 function wordsFor(a, warm) {
-  const reset = a.quota?.h5Reset;
-  if (a.disabled) return { text: 'Account is off' };
-  if (reset > Date.now()) return { text: `Running, ${fmtIn(reset)}` };
+  const reset = a.quota?.h5Reset, held = heldBack(a);
+  if (!a.disabled && reset > Date.now()) return { text: `Running, ${fmtIn(reset)}` };
+  if (held) return { text: held };
   if (warm?.status === 'running') return { text: 'Starting now' };
+  if (warm?.status === 'ok' && !reset) return { text: 'Started' };       // it does not say when it resets
   if (warm?.status !== 'error') return { text: 'Not started yet' };
-  const missing = /ENOENT/.test(warm.error || '');
-  return { bad: true, text: `Could not be started: ${missing ? 'Claude Code was not found on this computer' : warm.error}` };
+  if (/ENOENT/.test(warm.error || '')) return { bad: true, text: 'Claude Code was not found on this computer' };
+  const code = warm.error?.match(/^claude exited (\d+)$/)?.[1];
+  return { bad: true, text: `Not started yet, another try follows: ${code ? `Claude Code ended with error ${code}` : warm.error}` };
 }
 function row(a, warm) {
   const { text, bad } = wordsFor(a, warm);
-  return `<div class="early${bad ? ' bad' : ''}"><span class="nm" title="${esc(a.name)}">${esc(a.name)}</span><span>${esc(text)}</span></div>`;
+  const name = `<span class="nm" title="${esc(a.name)}">${esc(a.name)}</span>`;
+  return `<div class="early${bad ? ' bad' : ''}">${name}<span>${esc(text)}</span></div>`;
 }
 /** The accounts it is for, once it is on. Drawn again with every overview. */
 export function drawEarly() {
   const { warmup, warmupSchedule } = state?.settings || {}, on = warmup > 0 || !!warmupSchedule, { warm } = state || {};
   $('#warmList').hidden = !on || !$('#warmOn').checked;
   if (!on) return;
-  const known = new Map((warm?.accounts || []).filter(w => w.status !== 'not-applicable').map(w => [w.name, w]));
-  const list = (state.accounts || []).filter(a => a.provider === 'anthropic' && a.type === 'oauth' && (!warm || known.has(a.name)));
+  const known = new Map((warm?.accounts || []).filter(w => w.status !== 'not-applicable').map(w => [w.id || w.name, w]));
+  const of = a => known.get(a.id) || known.get(a.name);
+  const list = (state.accounts || []).filter(a => a.provider === 'anthropic' && a.type === 'oauth' && (!warm || of(a)));
   const next = warm?.nextRunAt ? `<p class="shint">Next look at ${hhmm(warm.nextRunAt)}.</p>` : '';
-  const rows = list.map(a => row(a, known.get(a.name))).join('');
+  const rows = list.map(a => row(a, of(a))).join('');
   $('#warmList').innerHTML = state.up ? (rows || '<div class="rempty">No Claude accounts yet</div>') + next
     : '<div class="rempty">The proxy is off, so no window is started.</div>';
 }

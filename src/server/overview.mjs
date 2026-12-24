@@ -18,7 +18,7 @@ async function look(cfg, port) {
 /** Which accounts had their 5-hour window started early, and why it did not work. */
 const warmView = warm => (warm ? {
   nextRunAt: warm.nextRunAt ?? null,
-  accounts: warm.accounts.map(({ name, status, error }) => ({ name, status, error })),
+  accounts: (warm.accounts || []).map(({ id, name, status, error }) => ({ id: id ?? null, name, status, error })),
 } : null);
 
 export function createOverview({ proxy, settings, settingsView, views, awake, remote, activity }) {
