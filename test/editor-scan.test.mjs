@@ -122,6 +122,16 @@ test('an unknown editor that is gone while it was connected can still be disconn
   assert.deepEqual(await listed(world.ide), []);
 });
 
+test('two unknown editors with the same id: Disconnect only touches the one that was connected', async () => {
+  const world = editor('{}', { id: 'nova-edit' });
+  await world.ide.connect('nova-edit');
+  for (const name of readdirSync(world.programs)) rmSync(join(world.programs, name), { recursive: true });
+  placeEditor(world.programs, { ...PRODUCTS.nova, nameShort: 'nova-edit', nameLong: 'Another' });
+  assert.deepEqual((await listed(world.ide)).map(i => [i.name, i.state]), [['Nova Editor', 'connected']]);
+  await world.ide.disconnect('nova-edit');
+  assert.equal(variables(world.read()), undefined);
+});
+
 test('two editors connected at the same moment are both kept', async () => {
   const world = editor('{}');
   placeEditor(world.programs, PRODUCTS.cursor);

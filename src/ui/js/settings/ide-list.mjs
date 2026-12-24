@@ -62,7 +62,7 @@ function buttons(ide) {
 function note(ide) {
   if (ide.error) return `<span class="err">${esc(ide.error)}</span>`;
   const help = SIGN_IN[ide.signIn], open = SWITCHING[ide.switching];
-  if (help) return `<span class="warn">${help.text}</span>`;
+  if (help && ide.switching !== 'waiting') return `<span class="warn">${help.text}</span>`;
   if (open) return `<span class="${open.look}">${open.text}</span>`;
   if (ide.extension) return `Claude Code ${esc(ide.extension)}`;
   if (missing(ide)) return '<span class="err">Claude Code could not be installed here</span>';

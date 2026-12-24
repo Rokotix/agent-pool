@@ -40,8 +40,10 @@ export function createIde({ dataDir, port: getPort, switching = () => null }) {
   /** Those a scan finds, and those that were connected and are found no longer: they can still be disconnected. */
   const editors = async () => {
     const [found, saved] = await Promise.all([allEditors(), loadState()]);
-    const gone = Object.entries(saved).filter(([id, { editor }]) => editor && !found.some(ide => ide.id === id));
-    return [...found, ...gone.map(([id, { editor }]) => ({ ...editor, id, cli: null, program: null, root: null }))];
+    // Two unknown ones can have names so alike that they share an id: it belongs to the one that was connected.
+    const those = found.filter(({ id, dir }) => !saved[id]?.editor || saved[id].editor.dir === dir);
+    const gone = Object.entries(saved).filter(([id, { editor }]) => editor && !those.some(ide => ide.id === id));
+    return [...those, ...gone.map(([id, { editor }]) => ({ ...editor, id, cli: null, program: null, root: null }))];
   };
   const byId = async id => {
     const ide = (await editors()).find(i => i.id === id);
