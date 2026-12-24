@@ -13,7 +13,7 @@ const { pickPort } = require('./ui-port.cjs');
 const updates = require('./updates.cjs');
 const { background, followTheme } = require('./window-theme.cjs');
 
-const ROOT = join(__dirname, '..', '..');
+const ROOT = join(__dirname, '..', '..'), ICON = join(ROOT, 'build', 'icon.png');
 const SERVER = join(ROOT, 'src', 'server', 'server.mjs');
 // How long the server may take to end: 2.5 s, or on Windows 14 s while its proxy saves a sign-in (shutdown.mjs).
 const STOP_MS = process.platform === 'win32' ? 15_000 : 3000;
@@ -106,9 +106,8 @@ function createWindow() {
   win = new BrowserWindow({
     // One fixed size; shorter only where the screen is, since it cannot be resized to fit.
     width: 480, height: Math.min(860, screen.getPrimaryDisplay().workAreaSize.height),
-    resizable: false, maximizable: false, fullscreenable: false,
+    resizable: false, maximizable: false, fullscreenable: false, icon: existsSync(ICON) ? ICON : undefined,
     backgroundColor: background(), title: 'Agent Pool', show: false,
-    icon: existsSync(join(ROOT, 'build', 'icon.png')) ? join(ROOT, 'build', 'icon.png') : undefined,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.once('ready-to-show', () => win.show());
@@ -151,6 +150,7 @@ app.on('before-quit', e => {
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => app.quit());
 
 app.whenReady().then(async () => {
+  if (!app.isPackaged && existsSync(ICON)) app.dock?.setIcon(ICON);      // started from source, the Dock shows Electron's
   setMenu({
     checkForUpdates: () => updates.check(true),
     openLog: () => shell.openPath(logFile),
