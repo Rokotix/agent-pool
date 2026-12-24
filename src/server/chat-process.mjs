@@ -8,14 +8,15 @@ import { join } from 'node:path';
 const BETWEEN = 5;
 const FRESH_MS = 60_000;         // an agent of the chat wrote something this recently: it is at work
 
-/** Every process of this computer: Map of pid -> { parent, line }. Null when they cannot be listed. */
+/** Every process of this computer: Map of pid -> { parent, line }. Null when they cannot be listed. One that has ended
+ *  and was not cleared away by its parent (<defunct>) does nothing any more, and is left out. */
 export async function processes() {
   const list = () => new Promise(done => {
     execFile('ps', ['-axwwo', 'pid=,ppid=,command='], { timeout: 5000, maxBuffer: 3e7 }, (e, out) => done(e ? null : String(out)));
   });
   const out = await list() ?? await list();       // a computer under load can be too slow once
   if (out === null) return null;
-  const found = out.split('\n').map(line => line.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/)).filter(Boolean);
+  const found = out.split('\n').map(line => line.match(/^\s*(\d+)\s+(\d+)\s+(?!.*<defunct>\s*$)(.+)$/)).filter(Boolean);
   return new Map(found.map(([, pid, parent, line]) => [Number(pid), { parent: Number(parent), line }]));
 }
 /** Whether a file in a folder was written to a moment ago. */

@@ -1,12 +1,12 @@
 // Asking our editor extension to open a chat again.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { codexRuns } from '../src/server/chat-process.mjs';
+import { codexRuns, processes } from '../src/server/chat-process.mjs';
 import { createReopen } from '../src/server/reopen-chat.mjs';
 import { stopAll, throwawayFolder, track } from './support/cleanup.mjs';
 
@@ -118,6 +118,16 @@ test('a Codex in the window that runs a command is at work, wherever its request
   assert.equal(codexRuns(all(codex), 10), false);
   assert.equal(codexRuns(all(codex, [30, 20, '/usr/bin/sandbox-exec -p x'], [40, 30, 'sleep 3']), 10), true, 'zsh -c gives way to a plain command');
   assert.equal(codexRuns(all(codex, [30, 20, 'npm test']), 11), false, 'in another window');
+});
+
+test('a process that has ended and is only still listed is not counted', WIN, async () => {
+  // python3 leaves its child uncleared; its own line comes once that child has ended.
+  const script = 'import subprocess,time\np=subprocess.Popen(["true"])\ntime.sleep(1)\nprint(p.pid,flush=True)\ntime.sleep(60)';
+  const parent = track(spawn('python3', ['-I', '-c', script], { stdio: ['ignore', 'pipe', 'inherit'] }));
+  const dead = Number(String((await once(parent.stdout, 'data'))[0]));
+  assert.match(spawnSync('ps', ['-o', 'stat=', '-p', String(dead)], { encoding: 'utf8' }).stdout, /Z/, 'still listed');
+  const all = await processes();
+  assert.deepEqual([all.has(parent.pid), all.has(dead)], [true, false]);
 });
 
 test('a Codex that wrote to its chat within the last minute is at work, also one the pool does not know', WIN, async t => {
