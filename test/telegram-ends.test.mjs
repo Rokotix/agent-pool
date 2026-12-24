@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
-import { fakeTelegram, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
+import { AS_CLAUDE, calledClaude, fakeTelegram, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
 
 const skip = process.platform === 'win32' && 'chats in an editor cannot be written to on Windows';
 after(stopAll);
@@ -137,8 +137,8 @@ test('a terminal is not closed when its agent went to work after the question', 
   const { tg, at, talk } = await setUp({ from: 'cli' });
   mkdirSync(at('terminal'));
   symlinkSync(process.execPath, at('terminal/claude'));
-  // Newer Node calls itself MainThread on Linux, whatever it was started as.
-  const terminal = start(at('terminal/claude'), ['--title=claude', '-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const terminal = start(at('terminal/claude'), [...AS_CLAUDE, '-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  await calledClaude(terminal);
   const { port, secret } = JSON.parse(readFileSync(at('data/telegram-hook.json'), 'utf8'));
   await fetch(`http://127.0.0.1:${port}/hooks/agent-pool-open`, {
     method: 'POST', headers: { authorization: `Bearer ${secret}`, 'x-pid': String(terminal.pid) },
