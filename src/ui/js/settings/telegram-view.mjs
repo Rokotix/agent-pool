@@ -76,18 +76,6 @@ const allRow = t => switchRow(t, {
   title: 'All chats', note: 'New ones too', attribute: 'data-tgall', label: 'Follow all chats', on: t.send && t.all,
 });
 
-const ABOUT_CHATS = `You get the final answer of each turn. In Telegram, /chats opens a chat and /exit leaves it.
-  For no sound, mute the bot in Telegram. Chats on your other devices show up after their first message through remote access.`;
-const IN_EDITOR = `A chat open in VS Code or a similar editor gets it right there,
-  even while the agent is working. One that was open before you linked Telegram is opened again there by itself first, once its agent
-  has finished and you are not using the editor. For a chat in the side bar the whole window is loaded again, once no agent in it is at work.
-  Text you had typed there without sending it is lost.
-  On Windows, reload the editor's window for such a chat instead.
-  A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
-const NOT_IN_EDITOR = `On this computer a message cannot get into a chat that is open, in VS Code or in a terminal:
-  that chat has to be closed first, and you are asked before it is. Messages to closed chats work.`;
-const aboutControl = t => `Whoever controls your Telegram account can do this too, so turn on two-step verification in Telegram.
-  Pick a chat in Telegram and type, or send a picture. ${t.reachesEditors ? IN_EDITOR : NOT_IN_EDITOR}`;
 // The program for editors was there but would not run, most often because antivirus took it away.
 const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
@@ -96,14 +84,11 @@ const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="
 const setupProblem = t => (t.setupProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working yet:</b> ${esc(t.setupProblem)} Agent Pool tries again every minute.</div>` : '');
 
-const linkedView = t => `${statusRow(t)}${sendRow(t)}
+const linkedView = t => `${statusRow(t)}${setupProblem(t)}${editorProblem(t)}${sendRow(t)}
   <h4 class="shead">Chats in the pool</h4>
-  ${allRow(t)}${chatRows(t)}${hint(ABOUT_CHATS)}
+  ${allRow(t)}${chatRows(t)}
   <h4 class="shead">Also send</h4>
-  ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
-  <h4 class="shead">Control from Telegram</h4>
-  <p class="shint">You can answer permission prompts and questions, and send messages to agents: Claude Code on this computer only.</p>
-  ${setupProblem(t)}${editorProblem(t)}${hint(aboutControl(t))}`;
+  ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}`;
 
 export function telegramHtml(t) {
   if (t.linked || t.demo) return errorBox(t) + linkedView(t);
