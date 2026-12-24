@@ -6,7 +6,8 @@ const LOOK_MS = 2000;
 const CLOSED_MS = 10_000;        // an editor that loads its window again has the chat closed for a moment
 const LONG_MS = 5 * 60_000;
 const BY_ITSELF = 'Kept for a moment. This chat was opened in the editor before Telegram was linked, so it is opened there once more, by '
-  + 'itself: as soon as the agent has finished and nobody is typing in the editor. Then your message goes in.';
+  + 'itself: as soon as the agent has finished and nobody is typing in the editor. Then your message goes in. '
+  + 'Text typed there and not sent is lost.';
 const NOT_YET = 'Still kept: an agent (Claude or Codex), a task or a program being debugged is at work in that window, or somebody is using the editor. '
   + 'It goes in by itself after that. To send it now, reload the editor\'s window, which ends what runs there.';
 const BY_HAND = 'This chat has been open in the editor since before Telegram was linked, and it could not be opened again by itself. Your '

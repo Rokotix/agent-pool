@@ -46,6 +46,7 @@ test('a chat that cannot be opened again by itself: told to do it by hand, once 
   await looks(8);
   assert.equal(seen.notices.length, 2);
   assert.match(texts(seen)[0], /opened there once more/);
+  assert.match(texts(seen)[0], /Text typed there and not sent is lost\.$/);
   assert.match(texts(seen)[1], /could not be opened again by itself.*Reload Window/s);
   assert.deepEqual(seen.notices.map(([, id]) => id), [ID, ID]);
   assert.equal(seen.steps, 1, 'not tried again');
