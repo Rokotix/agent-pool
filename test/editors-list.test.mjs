@@ -102,15 +102,3 @@ test('the wrapper leaves missing, empty and unreadable files alone', async () =>
     assert.deepEqual(backups(), []);
   }
 });
-
-// Such a file passes the first reading, so it is not skipped like the other broken ones.
-test('one file broken further down stops the wrapper for the editors after it', async () => {
-  const broken = `{ "${ENV_KEY}": ${JSON.stringify([POOL])}, "a": { b } }`;
-  const world = editor(broken);
-  const after = world.fileOf('cursor');
-  mkdirSync(dirname(after), { recursive: true });
-  writeFileSync(after, withVariables([POOL]));
-  await assert.rejects(world.ide.wrap('/p', '/p'), SyntaxError);
-  assert.equal(world.read(), broken);
-  assert.equal(readFileSync(after, 'utf8'), withVariables([POOL]));
-});

@@ -21,14 +21,23 @@ export function createAwake() {
     const c = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'] });
     child = c;
     c.stdin.on('error', () => {});
-    const gone = () => { if (child === c) { child = null; on = false; } };
-    c.on('error', e => { console.error(`Keep awake: ${e.message}`); gone(); });
+    const gone = () => {
+      if (child !== c) return;
+      child = null;
+      on = false;
+    };
+    c.on('error', e => {
+      console.error(`Keep awake: ${e.message}`);
+      gone();
+    });
     c.on('close', gone);
   }
   function stop() {
     if (desktop) return void tellApp({ type: 'awake', on: false });
-    const c = child; child = null;
-    c?.stdin.end(); c?.kill();
+    const c = child;
+    child = null;
+    c?.stdin.end();
+    c?.kill();
   }
 
   return {

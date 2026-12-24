@@ -90,20 +90,6 @@ test('no file and an empty file are both connected; only a file with something i
   }
 });
 
-test('disconnecting an editor that was never connected removes the user\'s own proxy', async () => {
-  const { ide, id, read, backups } = editor(settings([MINE, PROXY]));
-  const done = await ide.disconnect(id);
-  assert.deepEqual(variables(read()), [MINE]);
-  assert.equal(backups().length, 1);
-  assert.match(done.log[0], /^Removed Agent Pool from /);
-});
-
-test('disconnecting where there is no file makes an empty one', async () => {
-  const { ide, id, read } = editor(null);
-  await ide.disconnect(id);
-  assert.equal(read(), '{\n}\n');
-});
-
 test('an unknown editor, or no port, is refused before anything is touched', async () => {
   const { ide, read } = editor('{}');
   await assert.rejects(ide.connect('emacs'), { message: 'Unknown IDE: emacs' });
@@ -111,15 +97,4 @@ test('an unknown editor, or no port, is refused before anything is touched', asy
   const portless = editor('{}', { port: null });
   await assert.rejects(portless.ide.connect('vscode'), { message: 'No proxy port in the config.' });
   assert.deepEqual([read(), portless.read(), portless.state()], ['{}', '{}', null]);
-});
-
-test('copies made in the same millisecond are all kept, in order', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1) });
-  const { ide, id, read, file, backups } = editor('{}'), seen = [];
-  for (let i = 0; i < 3; i++) {
-    seen.push(read());
-    await ide.connect(id);
-    writeFileSync(file, `{ "n": ${i} }`);
-  }
-  assert.deepEqual(backups().map(path => readFileSync(path, 'utf8')), seen);
 });

@@ -21,7 +21,8 @@ export function answerReader(kind) {
     } else if (e.type === 'response.completed') {
       const out = e.response?.output || [];
       if (out.some(o => /_call$/.test(o?.type || ''))) return;       // a step: the agent goes on
-      done = out.filter(o => o?.type === 'message' && o.phase !== 'commentary').flatMap(o => o.content || []).filter(c => c?.type === 'output_text').map(c => c.text).join('\n\n');
+      const parts = out.filter(o => o?.type === 'message' && o.phase !== 'commentary').flatMap(o => o.content || []);
+      done = parts.filter(c => c?.type === 'output_text').map(c => c.text).join('\n\n');
     }
   }
   return {
@@ -54,18 +55,23 @@ export function createTap({ wanted, onAnswer }) {
     let size = 0, reader = null;
     return {
       body(d) { if ((size += d.length) <= MAX_BODY) parts.push(d); },
-      response(status, h) { if (status === 200 && /event-stream/.test(h['content-type'] || '') && !h['content-encoding']) reader = answerReader(kind); },
+      response(status, h) {
+        if (status === 200 && /event-stream/.test(h['content-type'] || '') && !h['content-encoding']) reader = answerReader(kind);
+      },
       data(d) { reader?.write(d); },
       end() {
-        const text = reader?.end(); if (!reader) return;
+        if (!reader) return;
+        const text = reader.end();
         const raw = Buffer.concat(parts).toString('utf8');
         // Claude Code's own side requests (titles, summaries) carry no tools; the conversation does.
         if (kind === 'claude' && !/"tools":\s*\[\s*\{/.test(raw)) return;
         const cwd = raw.match(/[Ww]orking directory:\s*((?:[^"\\]|\\\\)+)/)?.[1] || raw.match(/<cwd>([^<"]+)<\/cwd>/)?.[1];
-        const c = chats.get(id) || { id, agent: kind === 'codex' ? 'Codex' : 'Claude', where: device, remote: true, title: '', project: '', answers: [] };
+        const agent = kind === 'codex' ? 'Codex' : 'Claude';
+        const c = chats.get(id) || { id, agent, where: device, remote: true, title: '', project: '', answers: [] };
         if (cwd) c.project = cwd.trim().split(/[\\/]+/).filter(Boolean).pop()?.slice(0, 60) || '';
         c.lastSeen = Date.now();
-        chats.delete(id); chats.set(id, c);
+        chats.delete(id);
+        chats.set(id, c);
         if (chats.size > MAX_CHATS) chats.delete(chats.keys().next().value);
         if (!text) return;
         const a = { text, at: Date.now() };
@@ -79,6 +85,9 @@ export function createTap({ wanted, onAnswer }) {
     open,
     list: () => [...chats.values()].filter(c => Date.now() - c.lastSeen < KNOWN_MS).map(view).reverse(),
     // What the user wrote on the device is not kept.
-    conversation: id => { const c = chats.get(id); return c ? { turns: c.answers.map(a => ({ answer: a.text, at: a.at })), steps: [] } : null; },
+    conversation(id) {
+      const c = chats.get(id);
+      return c ? { turns: c.answers.map(a => ({ answer: a.text, at: a.at })), steps: [] } : null;
+    },
   };
 }

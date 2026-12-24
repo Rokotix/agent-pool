@@ -8,7 +8,7 @@ Commands:
 - check a file: `node --check <file>`
 - test: `npm test`; that the app starts: `node scripts/smoke.mjs`, and with `--packaged` after a build
 - build for this Mac: `npx electron-builder --config electron-builder.config.cjs --mac dir --arm64 --publish never`
-- vet: not installed, so keep its limits by hand
+- vet: `node vet/check.mjs`, with `--staged` for what is about to be committed. After a fresh clone: `git config core.hooksPath .githooks`. It leaves out `engine/`
 
 Load target: one user, some thirty agents at once.
 Theme: the variables in `src/ui/css/theme.css`.

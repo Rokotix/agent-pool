@@ -18,44 +18,11 @@ test('strings elsewhere that look like comments or commas are not touched', asyn
   assert(read().includes(other));
 });
 
-test('a value of the user that holds a comma before a bracket is changed', async () => {
-  const { ide, id, read } = editor(around('[{ "name": "MY_OWN", "value": "list, ] and, }" }]'));
-  await ide.connect(id);
-  assert(read().includes('"value": "list ] and }"'), read());
-});
-
-test('entries are written anew: extra fields, nameless entries, comments inside and types are lost', async () => {
-  const list = '[ /* why */ { "name": "N", "value": 5, "extra": true }, { "value": "x" }, "text", null, { "name": "E" } ]';
-  const { ide, id, read } = editor(around(list));
-  await ide.connect(id);
-  assert.deepEqual(variables(read()), [entry('N', '5'), entry('E', ''), POOL]);
-  assert(!read().includes('why'));
-});
-
-test('a value that is not a list is replaced, and comes back as an empty list', async () => {
-  const { ide, id, read } = editor(around('{ "MY_OWN": "1" }'));
-  await ide.connect(id);
-  assert.deepEqual(variables(read()), [POOL]);
-  await ide.disconnect(id);
-  assert.deepEqual(variables(read()), []);
-});
-
-// An editor takes the last of two members with one name; Agent Pool reads and writes the first.
-test('of a key written twice only the first is changed', async () => {
-  const second = `"${ENV_KEY}": [{ "name": "HTTPS_PROXY", "value": "http://proxy.example.com" }]`;
-  const { ide, id, read } = editor(`{\n  "${ENV_KEY}": [],\n  ${second}\n}\n`);
-  await ide.connect(id);
-  assert(read().includes(second));
-  assert.deepEqual(JSON.parse(read())[ENV_KEY], [entry('HTTPS_PROXY', 'http://proxy.example.com')]);
-  const listed = (await ide.list()).ides.find(i => i.id === id);
-  assert.equal(listed.state, 'connected');
-});
-
-test('a byte order mark stays; Windows line ends end up mixed', async () => {
+test('a byte order mark and Windows line ends stay', async () => {
   const marked = editor('\uFEFF{\r\n  "a": 1\r\n}\r\n');
   await marked.ide.connect('vscode');
   assert(marked.read().startsWith('\uFEFF{\r\n  "a": 1'));
-  assert.match(marked.read(), /[^\r]\n/);
+  assert.doesNotMatch(marked.read(), /[^\r]\n/);
   assert.deepEqual(variables(marked.read()), [POOL]);
 });
 

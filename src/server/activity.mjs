@@ -39,7 +39,10 @@ export function createActivity() {
 /** Simulated activity for demo mode: a slow wave with some noise, the same for a given minute. */
 export function demoActivity(now = Date.now()) {
   const m = Math.floor(now / MIN);
-  const noise = k => { const x = Math.sin(k * 127.1) * 43758.5453; return x - Math.floor(x); };
+  const noise = k => {
+    const x = Math.sin(k * 127.1) * 43758.5453;
+    return x - Math.floor(x);
+  };
   return {
     start: (m - MINUTES) * MIN,
     perMinute: Array.from({ length: MINUTES }, (_, i) => {

@@ -22,7 +22,7 @@ file is created.
 |---|---|
 | `src/server/` | Local HTTP server, started by `server.mjs`; see below |
 | `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
-| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), updates (`updates.cjs`), page bridge (`preload.cjs`) |
+| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |
@@ -50,7 +50,8 @@ file is created.
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
 | `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `open-elsewhere.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write |
-| `remote.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs`, `ide.mjs`, `editor-backup.mjs`, `rules.mjs` | Remote access, chats of other devices, IDE setup, global rules |
+| `remote.mjs`, `remote-*.mjs`, `cloudflared.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs` | Remote access, chats of other devices |
+| `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `jsonc.mjs`, `claude-app.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
 
 ## Tests

@@ -9,7 +9,8 @@ import { execFile } from 'node:child_process';
 const PLACEHOLDER = { name: 'ANTHROPIC_AUTH_TOKEN', value: 'agent-pool' };
 const FIRST_WITH_STATUS = [2, 1, 41];   // an older one would take "auth status" for a prompt
 const LIMIT = 10_000;
-const isPlaceholder = e => e.name === PLACEHOLDER.name && e.value === PLACEHOLDER.value;
+// The list is the user's: anything can be in it.
+const isPlaceholder = e => e?.name === PLACEHOLDER.name && e.value === PLACEHOLDER.value;
 
 export const withoutPlaceholder = entries => entries.filter(e => !isPlaceholder(e));
 
@@ -25,7 +26,8 @@ function canTell(version) {
 function environment(entries) {
   const own = Object.entries(process.env)
     .filter(([name]) => name === 'CLAUDE_CONFIG_DIR' || !/^(ANTHROPIC_|CLAUDE)/.test(name));
-  return Object.fromEntries([...own, ...withoutPlaceholder(entries).map(e => [e.name, e.value])]);
+  const theirs = withoutPlaceholder(entries).filter(e => typeof e?.name === 'string').map(e => [e.name, String(e.value ?? '')]);
+  return Object.fromEntries([...own, ...theirs]);
 }
 
 /**

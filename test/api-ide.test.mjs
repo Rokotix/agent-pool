@@ -71,10 +71,8 @@ test('bad bodies, then connect and disconnect', async () => {
     for (const action of ACTIONS) await checkBadBodies(w, action);
     assert.equal(readFileSync(join(userFolder(w.env), 'settings.json'), 'utf8'), BEFORE);
     await connectAndBack(w);
-    // Odd: disconnecting an editor that is not there fails with the system's own message.
     const missing = await w.post('/api/ide/disconnect', { id: 'cursor' });
-    assert.equal(missing.status, 500);
-    assert.match(missing.body.error, /ENOENT/);
+    assert.deepEqual(missing.body, { ok: true, log: ['Cursor was not connected by Agent Pool: nothing was changed.'] });
   } finally {
     await w.close();
   }
