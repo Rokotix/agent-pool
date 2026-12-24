@@ -102,17 +102,17 @@ export async function signInWorld(t, { left = 60_000 } = {}) {
     SIGN_IN_URL: service.url, NO_ROOM: noRoom, NO_LINE: noLine, AFTER_SAVE: afterSave,
     REFUSED_LOG: join(dir, 'refused'),
   };
-  const run = (args, more) => {
+  const run = (args, more, ...ipc) => {
     const child = track(spawn(process.execPath, ['--import', PRELOAD, ENTRY, ...args],
-      { cwd: dir, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] }));
+      { cwd: dir, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe', ...ipc] }));
     child.said = '';
     for (const out of [child.stdout, child.stderr]) out.on('data', d => { child.said += d; });
     return child;
   };
-  const proxy = async more => {
+  const proxy = async (more, ...ipc) => {
     const port = await freePort(), whole = config.read();
     config.write({ ...whole, proxy: { ...whole.proxy, port } });
-    const child = run(['server', '--headless'], more);
+    const child = run(['server', '--headless'], more, ...ipc);
     await until('the proxy', () => child.said.includes('Run Claude through proxy'), 30_000, () => child.said);
     const reload = () => fetch(`http://127.0.0.1:${port}/teamclaude/reload`, { method: 'POST', headers: { 'x-api-key': KEY } });
     return { child, ask: account => ask(port, account), reload };

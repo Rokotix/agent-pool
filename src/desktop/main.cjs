@@ -14,6 +14,8 @@ const updates = require('./updates.cjs');
 
 const ROOT = join(__dirname, '..', '..');
 const SERVER = join(ROOT, 'src', 'server', 'server.mjs');
+// How long the server may take to end: 2.5 s, or on Windows 14 s while its proxy saves a sign-in (shutdown.mjs).
+const STOP_MS = process.platform === 'win32' ? 15_000 : 3000;
 
 // AP_USER_DATA points a test run at a throwaway folder.
 if (process.env.AP_USER_DATA) app.setPath('userData', process.env.AP_USER_DATA);
@@ -71,7 +73,18 @@ async function startServer() {
   });
 }
 
-// The server ends within 2.5 s of being asked (MAX_MS in shutdown.mjs), so it is gone before an update begins.
+async function startOrExit() {
+  try {
+    await startServer();
+    return true;
+  } catch (e) {
+    dialog.showErrorBox('Agent Pool could not start', `${e.message}\n\nLog: ${logFile}`);
+    app.exit(1);
+    return false;
+  }
+}
+
+// It is gone before an update begins.
 function stopServer() {
   return new Promise(res => {
     if (!server) return res();
@@ -79,7 +92,7 @@ function stopServer() {
     const t = setTimeout(() => {
       try { s.kill(); } catch { /* it cannot be stopped: the app still quits */ }
       res();
-    }, 3000);
+    }, STOP_MS);
     s.once('exit', () => {
       clearTimeout(t);
       res();
@@ -141,18 +154,19 @@ app.whenReady().then(async () => {
     openLog: () => shell.openPath(logFile),
     openData: () => shell.openPath(dataDir),
   });
-  try {
-    await startServer();
-  } catch (e) {
-    dialog.showErrorBox('Agent Pool could not start', `${e.message}\n\nLog: ${logFile}`);
-    return app.exit(1);
-  }
+  if (!(await startOrExit())) return;
   createWindow();
   updates.init({
     send: (ch, data) => win?.webContents.send(ch, data),
     beforeInstall() {
       quitting = true;
       return stopServer();
+    },
+    // The installer did not start: the app goes on, and the page of the new server shows why.
+    async notInstalled() {
+      quitting = false;
+      serverUrl = null;
+      if (await startOrExit()) await win?.loadURL(serverUrl);
     },
   });
 });

@@ -1398,6 +1398,8 @@ async function serverCommand() {
   // and the quota-state save; routed through the same funnel, a vanished
   // terminal is an orderly exit like any other.
   process.on('SIGHUP', shutdown);
+  // Agent Pool: on Windows a signal ends a process at once, so the app asks over IPC.
+  if (process.send) process.on('message', (/** @type {any} */ m) => { if (m?.type === 'shutdown' && !shuttingDown) shutdown(); });
 }
 
 // ── import ──────────────────────────────────────────────────

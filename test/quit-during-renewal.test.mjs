@@ -6,7 +6,7 @@ import { startApp } from './support/app-server.mjs';
 import { exited } from './support/cleanup.mjs';
 import { ask, signInWorld } from './support/sign-in-world.mjs';
 
-const windows = process.platform === 'win32' && 'a signal ends a process at once there';
+const onWindows = process.platform === 'win32', windows = onWindows && 'a signal ends a process at once there';
 const saved = world => world.config.read().accounts.every(world.service.alive);
 
 /** A request that makes the proxy renew a token. Its own answer is cut by the quit. */
@@ -53,7 +53,7 @@ async function appOf(world) {
   return app;
 }
 
-test('the app quits during the renewals of three accounts: all are saved, and the app does not wait', { skip: windows }, async t => {
+test('the app quits during the renewals of three accounts: all are saved, and the app waits only on Windows', async t => {
   const world = await signInWorld(t);
   world.addAccounts(['b', 'c']);
   const app = await appOf(world), asked = world.service.renewals;
@@ -65,12 +65,12 @@ test('the app quits during the renewals of three accounts: all are saved, and th
   }
   const start = Date.now();
   await app.close();
-  assert(Date.now() - start < 2000, `the app took ${Date.now() - start} ms`);
+  assert(Date.now() - start < (onWindows ? 8000 : 2000), `the app took ${Date.now() - start} ms`);
   await portFree(world, app.proxyUrl);
   await world.until('all sign-ins on disk', () => saved(world), 8000);
 });
 
-test('Stop pressed twice, then the app quits: the renewal is still saved', { skip: windows }, async t => {
+test('Stop pressed twice, then the app quits: the renewal is still saved', async t => {
   const world = await signInWorld(t);
   const app = await appOf(world);
   world.service.before = () => world.sleep(3000);

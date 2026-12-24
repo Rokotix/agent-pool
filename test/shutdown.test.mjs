@@ -117,7 +117,7 @@ for (const moment of ['pause', 'cleanup', 'delete']) {
 
 test('a step of the start that hangs does not hold the end longer than the desktop app waits', async () => {
   const main = readFileSync(join(ROOT, 'src', 'desktop', 'main.cjs'), 'utf8');
-  const waits = Number(main.match(/function stopServer[\s\S]*?\}, (\d+)\);/)[1]);
+  const waits = Number(main.match(/const STOP_MS = .* : (\d+);/)[1]);
   const module = pathToFileURL(join(ROOT, 'src', 'server', 'shutdown.mjs')).href;
   const script = `import { onShutdown, startUp } from ${JSON.stringify(module)};
     onShutdown(() => {});

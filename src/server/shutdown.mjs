@@ -3,7 +3,8 @@
 // Once the end has begun nothing is started any more: whatever starts a process asks isEnding() first.
 
 const LAST_MS = 300;        // for what was just asked to stop
-const MAX_MS = 2500;        // for a step of the start that does not end; the desktop app waits 3 s (stopServer in main.cjs)
+const MAX_MS = 2500;        // for a step of the start that does not end
+const CLOSE_MS = 14_000;    // for what close() waits for: the proxy on Windows. The desktop app waits a little longer (STOP_MS in main.cjs)
 
 export const CLOSING = 'Agent Pool is closing.';
 
@@ -15,15 +16,15 @@ export const isEnding = () => ending;
 
 let start = Promise.resolve();
 let stopAll = () => {};
+const pause = ms => new Promise(r => { setTimeout(r, ms); });
+const within = (ms, work) => Promise.race([work, pause(ms)]);
 
 async function end(code) {
   if (ending) return;       // asked twice: a signal, and the app that goes away
   ending = true;
-  setTimeout(() => process.exit(code), MAX_MS);
   try {
-    stopAll();
     // The step of the start that is under way may be writing a file.
-    await Promise.all([start, new Promise(r => { setTimeout(r, LAST_MS); })]);
+    await Promise.all([within(CLOSE_MS, stopAll()), within(MAX_MS, start), pause(LAST_MS)]);
   } catch (e) {
     console.error(`Closing: ${e.message}`);
   }
@@ -48,7 +49,7 @@ export function startUp(steps) {
   return start;
 }
 
-/** @param close stops everything that runs */
+/** @param close stops everything that runs, and gives a promise when some of it has to be waited for */
 export function onShutdown(close) {
   stopAll = close;
   const shutdown = () => end(0);

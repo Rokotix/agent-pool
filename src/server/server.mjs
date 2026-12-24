@@ -80,8 +80,8 @@ onShutdown(() => {
   remote.close();
   awake.set(false);
   closeTelegram();
-  proxy.close();
   jobs.close();
+  return proxy.close();
 });
 
 const server = createHttpServer([
