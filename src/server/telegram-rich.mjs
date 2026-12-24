@@ -2,6 +2,7 @@
 // end what it closes with, which is often a question to the user.
 
 import { blocks, escHtml, html, inline } from './telegram-blocks.mjs';
+import { fill } from './telegram-fit.mjs';
 import { prose } from './words.mjs';
 
 const SHORT = 500;                        // shown as it is: nothing to fold
@@ -47,36 +48,41 @@ function firstWords(text) {
   const end = text.slice(40).search(/[.!?…](?=\s)/);
   return end < 0 ? [text, ''] : [text.slice(0, end + 41), text.slice(end + 41).trim()];
 }
-function folded(all) {
-  const list = [...all];
-  const top = list[0]?.kind === 'head' ? html(list.shift()) : '';
+const all = list => list.map(html).join('');
+/** An answer as its pieces: { blocks, as: (html of them) => how they stand there }, and what it closes with. */
+function pieces(given) {
+  const list = [...given], out = [], plain = blocks => out.push({ blocks, as: x => x });
+  if (list[0]?.kind === 'head') plain([list.shift()]);
   const [lead, left] = isText(list[0]) ? firstWords(list.shift().text) : ['', ''];
+  if (lead) plain([{ kind: 'text', text: lead }]);
   if (left) list.unshift({ kind: 'text', text: left });
   const last = list.length > 1 && isText(list.at(-1)) && list.at(-1).text.length <= CLOSING ? html(list.pop()) : '';
-  const rest = parts(list).map(p => (p.body.length ? fold(inline(p.title.slice(0, MAX_TITLE)), p.body.map(html).join(''))
-    : `<h4>${inline(p.title)}</h4>`));
-  return [top, lead && `<p>${inline(lead)}</p>`, ...rest, last].filter(Boolean);
+  for (const { title, body } of parts(list)) {
+    if (body.length) out.push({ blocks: body, as: x => fold(inline(title.slice(0, MAX_TITLE)), x) });
+    else plain([{ kind: 'head', text: title }]);
+  }
+  return { out, last };
 }
 const countOf = part => part.match(/<(p|li|tr|h4|details|table|ul|ol|blockquote)\b/g)?.length || 0;
-/** As many whole parts as Telegram takes, and what stands below them. */
+const takes = text => text.length <= MAX_CHARS && countOf(text) <= MAX_BLOCKS;
+/** As much of the pieces as Telegram takes together with what stands below them. */
 function fitting(list, foot) {
-  const out = [];
-  let chars = foot.join('').length, count = countOf(foot.join(''));
-  for (const part of list) {
-    chars += part.length;
-    count += countOf(part);
-    if (chars > MAX_CHARS || count > MAX_BLOCKS) return [...out, TOO_LONG, ...foot].join('');
-    out.push(part);
+  let text = '';
+  for (const { blocks: own, as } of list) {
+    const shown = fill(own, some => takes(text + as(all(some)) + foot));
+    if (shown.length) text += as(all(shown));
+    if (shown.length < own.length || shown.at(-1) !== own.at(-1)) return { text: `${text}${TOO_LONG}${foot}`, cut: true };
   }
-  return [...out, ...foot].join('');
+  return { text: text + foot, cut: false };
 }
 
 /** An answer of an agent. @param note what stands small below it. said: what it wrote on the way to it */
 export function answerHtml(md, { note, said = [] } = {}) {
-  const text = prose(md), all = blocks(text), way = said.flatMap(blocks).map(html).join('');
-  const kept = way && way.length < MAX_CHARS / 3 && countOf(way) < MAX_BLOCKS / 3 ? [fold('On the way', way)] : [];
-  const foot = [...kept, ...(note ? [`<footer>${inline(note)}</footer>`] : [])];
-  return fitting(text.length <= SHORT ? all.map(html) : folded(all), foot);
+  const text = prose(md), list = blocks(text), way = said.flatMap(x => blocks(x)).map(html).join('');
+  const kept = way && way.length < MAX_CHARS / 3 && countOf(way) < MAX_BLOCKS / 3 ? fold('On the way', way) : '';
+  const { out, last } = text.length <= SHORT ? { out: [{ blocks: list, as: x => x }], last: '' } : pieces(list);
+  const foot = note ? `<footer>${inline(note)}</footer>` : '', whole = fitting(out, last + kept + foot);
+  return (whole.cut && kept ? fitting(out, last + foot) : whole).text;
 }
 /** Lines as they are, in one width. */
 export const blockOf = text => `<pre>${escHtml(text)}</pre>`;

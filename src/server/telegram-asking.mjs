@@ -19,9 +19,10 @@ export function createAsking({ out, topics }) {
   async function ask(text, buttons, chat, details) {
     const inTopic = topics.on(), folded = inTopic && !!details && details.length <= SHOWN;
     const rows = (folded ? buttons.map(r => r.filter(b => !DETAILS.test(b.callback_data))) : buttons).filter(r => r.length);
-    const html = folded ? richOf(text) + fold('Details', blockOf(details)) : null;
+    const html = folded ? words => richOf(words) + fold('Details', blockOf(details)) : null;
+    const plain = buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {};       // where the details are not in it
     const markup = rows.length ? { reply_markup: { inline_keyboard: inTopic ? rows.map(r => r.map(colored)) : rows } } : {};
-    const m = await out.now('sendMessage', text, { ...markup, ...(html ? { html } : {}) }, chat);
+    const m = await out.now('sendMessage', text, { ...markup, html, plain }, chat);
     out.remember(m, chat);
     return m.message_id;
   }

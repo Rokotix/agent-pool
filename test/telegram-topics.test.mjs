@@ -68,12 +68,87 @@ test('without a topic to be had it goes into the main window, with its name', as
   w.trouble = m => (m === 'createForumTopic' ? refuse(400, 'Bad Request: not enough rights') : null);
   await w.telegram.notice(w.chats[0], 'Something.');
   assert.match((await w.wait(/Something/)).html, /shop · first/);
+  w.answer('A', 'I am done');
+  assert.match((await w.wait(/I am done/)).html, /shop · first.*I am done/);
+  w.telegram.ask(w.chats[1], { tool: 'Bash', input: { command: 'ls' } });
+  const asked = await w.wait(/Asks to/);
+  assert.match(asked.html, /shop · second.*Asks to.*<details>/);
+  assert.deepEqual(w.sent.map(m => m.thread), [null, null, null]);
 });
 test('a rich message that is refused comes the old way', async () => {
   const w = await topicWindow();
   w.trouble = m => (m === 'sendRichMessage' ? refuse(400, 'Bad Request: RICH_MESSAGE_INVALID') : null);
   w.answer('A', '**All** done');
   assert.equal((await w.wait(/done/)).text, '<b>All</b> done');
+  const run = 'rm -rf x';
+  w.telegram.ask(w.chats[0], { tool: 'Bash', input: { command: run } });
+  const asked = await w.wait(/Asks to/);
+  assert.deepEqual(asked.reply_markup.inline_keyboard.flat().map(b => b.text), ['Accept', 'Refuse', 'Details']);
+});
+test('a long one that is refused comes in full, in parts, in its topic', async () => {
+  const w = await topicWindow();
+  w.trouble = m => (m === 'sendRichMessage' ? refuse(400, 'Bad Request: RICH_MESSAGE_INVALID') : null);
+  const words = Array.from({ length: 1200 }, (_, i) => `word${i}`), rows = '| a | b |\n|---|---|\n| one | two |';
+  w.answer('A', `${words.map((x, i) => x + (i % 9 ? ' ' : '.\n\n')).join('')}\n\n${rows}\n\nShall I go on?`);
+  await w.wait(/Shall I go on/);
+  const got = w.sent.map(m => m.text).join('\n');
+  for (const x of words) assert(got.includes(x), x);
+  assert.match(got, /<b>one<\/b>\n {3}b: two/);
+  assert.deepEqual([w.sent.length > 2, new Set(w.sent.map(m => m.thread)).size], [true, 1]);
+});
+test('what another chat says never lands in the topic that is answered in', async () => {
+  const w = await topicWindow({ sendToAgent: async () => {
+    w.answer('B', 'B is done');
+    await w.telegram.ask(w.chats[1], { tool: 'Bash', input: { command: 'ls' } });
+  } });
+  const a = await w.withTopic('A');
+  w.trouble = m => (m === 'createForumTopic' ? refuse(400, 'Bad Request: not enough rights') : null);
+  w.say('go', a);
+  for (const x of [/B is done/, /Asks to/]) {
+    const m = await w.wait(x);
+    assert.deepEqual([m.thread, /shop · second/.test(m.html)], [null, true]);
+  }
+});
+test('a topic that is never there is not made again and again', async () => {
+  const w = await topicWindow();
+  w.trouble = (m, b) => (b.message_thread_id ? refuse(400, 'Bad Request: message thread not found') : null);
+  w.answer('A', 'an answer');
+  const m = await w.wait(/an answer/);
+  assert.deepEqual([m.thread, /shop · first/.test(m.html), w.threads.length], [null, true, 2]);
+  w.telegram.ask(w.chats[1], { tool: 'Bash', input: { command: 'ls' } });
+  assert.deepEqual([(await w.wait(/Asks to/)).thread, w.threads.length], [null, 4]);
+});
+test('topics turned off while the app runs: it says so, and an old Stop key reaches no agent', async () => {
+  const w = await topicWindow({ saved: { current: 'B' } });
+  w.topics = false;
+  await sleep(100);
+  const real = Date.now, late = real() + 60_000;
+  Date.now = () => late;
+  w.trouble = m => (m === 'createForumTopic' ? refuse(400, 'Bad Request: the chat is not a forum') : null);
+  w.answer('A', 'one', late);
+  const m = await w.wait(/does not give each chat a topic/).finally(() => { Date.now = real; });
+  assert(keys(m).includes('Chats'));
+  w.say('Stop');
+  await w.wait(/Nothing/);
+  assert.deepEqual(w.got, []);
+});
+test('/clear asks again about a message that waits', async () => {
+  const w = await topicWindow(), a = await w.withTopic('A'), waiting = () => w.sent.filter(m => /open on the computer/.test(m.html));
+  w.telegram.offer(w.chats[0], { text: 'x', images: [] }, { open: true });
+  await until('asked', () => waiting().length === 1);
+  await sleep(50);
+  w.say('/clear', a);
+  await until('asked again', () => waiting().length === 2);
+  w.press(waiting()[1].reply_markup.inline_keyboard[0][0].callback_data, waiting()[1]);
+  await until('sent', () => w.got.length);
+  assert.equal(w.got[0][0], 'A');
+});
+test('a reply to a message of another chat stays in its topic', async () => {
+  const w = await topicWindow(), a = await w.withTopic('A');
+  await w.withTopic('B');
+  w.say('for a', a, { reply_to_message: { message_id: w.find(/begin B/).id } });
+  await until('sent', () => w.got.length);
+  assert.equal(w.got[0][0], 'A');
 });
 test('a request has colored buttons and its details in it, and closes', async () => {
   const w = await topicWindow(), run = 'rm -rf <x> && echo "ok"';

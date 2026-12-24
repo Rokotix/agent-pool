@@ -30,7 +30,8 @@ export function createMessages(t) {
   function answered(m) {
     const to = m.reply_to_message;
     if (!t.topics.on() || !to) return to?.message_id;
-    return to.forum_topic_created || to.message_id === m.message_thread_id || !out.knows(to.message_id) ? undefined : to.message_id;
+    const here = t.topics.here(), of = out.chatOf(to.message_id);
+    return of && (!here || of === here) ? to.message_id : undefined;          // a topic is never left
   }
   /** What is typed goes to the chat the user picked, until they pick another. Only a reply goes elsewhere, to the
    *  chat of its message, and that does not change the pick. */
@@ -43,7 +44,7 @@ export function createMessages(t) {
     deliver(chat, msg);
   }
   async function onText(m, pictures = []) {
-    const text = typed(m, t.topics.on()), to = answered(m);
+    const text = typed(m), to = answered(m);
     if (await command(text, m)) return;
     if (!text && !pictures.length) return out.push('Only text and pictures can be sent to an agent.');
     if (isOld(m)) return out.push(OLD);

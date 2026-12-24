@@ -6,23 +6,25 @@ import { prose } from './words.mjs';
 
 const TICK_MS = 300, APART_MS = 1000;     // one draft at a time, whatever the number of chats
 const STAYS_MS = 20_000, MAX_SAID = 20, MAX_WORDS = 20_000;
+const QUIET_MS = 30 * 60_000;             // nothing was heard of it for so long: it may have died
+const MAX_REFUSED = 3;                    // drafts of one turn, in a row
 const SOON_MS = 5000;                     // an answer does not wait longer for a draft that is on its way
 
 /** @param t the parts of the bot (telegram.mjs) */
 export function createLive(t) {
   const { link, chats, sent, topics } = t;
-  const all = new Map();        // chat id -> { draft, steps, said, words, begun, at, dirty, busy }
+  const all = new Map();        // chat id -> { draft, steps, said, words, begun, at, heard, dirty, busy, refused, instead }
   let quietUntil = 0, off = false, busy = false, number = Math.floor(Math.random() * 1e6);
 
   function of(id) {
-    if (!all.has(id)) all.set(id, { draft: ++number, steps: [], said: [], words: '', begun: null, at: 0, dirty: true, busy: null });
-    return all.get(id);
+    if (!all.has(id)) all.set(id, { draft: ++number, steps: [], said: [], words: '', begun: null, at: 0, dirty: true, busy: null, refused: 0 });
+    return Object.assign(all.get(id), { heard: Date.now() });
   }
   const html = l => draftHtml(l.words || l.said.at(-1) || '', l.words ? ['Writing'] : l.steps);
 
   function due(id, l) {
     const since = Date.now() - l.at;
-    return topics.known(id) && (l.dirty ? since >= APART_MS : since >= STAYS_MS);
+    return topics.known(id) && l.refused < MAX_REFUSED && Date.now() - l.heard < QUIET_MS && (l.dirty ? since >= APART_MS : since >= STAYS_MS);
   }
   async function show(id, l) {
     Object.assign(l, { dirty: false, at: Date.now() });
@@ -32,9 +34,14 @@ export function createLive(t) {
         chat_id: link.cfg.chatId, message_thread_id: topics.known(id), draft_id: l.draft, rich_message: { html: html(l) },
         ...(chat && chats.canWrite(chat) ? { can_stop: true } : {}),
       }, { timeout: SOON_MS });
+      Object.assign(l, { refused: 0, instead: null });
     } catch (e) {
       if (e.retryAfter) quietUntil = Date.now() + e.retryAfter * 1000;
       if (e.code === 404) off = true;              // a Telegram that does not know drafts
+      if (e.code !== 400 && e.code !== 404) return;
+      l.refused++;
+      l.instead?.();
+      l.instead = null;
     }
   }
   async function tick() {
@@ -49,10 +56,11 @@ export function createLive(t) {
   setInterval(tick, TICK_MS).unref();
 
   return {
-    /** The agent of a chat was given something to do. */
-    begin(id, at = Date.now()) {
-      if (off) return false;
-      Object.assign(of(id), { begun: at, dirty: true });
+    /** The agent of a chat was given something to do. @param instead says so when Telegram takes no draft */
+    begin(id, at = Date.now(), instead = null) {
+      if (off || all.get(id)?.refused >= MAX_REFUSED) return false;
+      const l = of(id);
+      Object.assign(l, { begun: at, dirty: true, instead: instead || l.instead });
       return true;
     },
     step(id, s) {
@@ -75,6 +83,8 @@ export function createLive(t) {
       const text = prose(answer), said = (l?.said || []).filter(x => x && x !== text);
       return { html: answerHtml(answer, { note: noteOf(l, at), said }), ready: l?.busy || null };
     },
+    /** Whether this is the draft of what the chat does now. */
+    isDraft: (id, draft) => all.get(id)?.draft === draft,
     clear: () => all.clear(),
   };
 }

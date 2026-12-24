@@ -9,7 +9,7 @@ const withoutTime = html => html.replace(/<footer>.*<\/footer>/, '');
 
 /** @param t the parts of the bot (telegram.mjs) */
 export function createPinned({ link, topics, overview }) {
-  let shown = { html: '', at: 0 }, running = null, quietUntil = 0;
+  let shown = { html: '', at: 0 }, running = null, quietUntil = 0, over = null;
   const chat = () => ({ chat_id: link.cfg.chatId });
   const rich = html => ({ rich_message: { html } });
 
@@ -38,7 +38,10 @@ export function createPinned({ link, topics, overview }) {
     const html = quotaHtml(o, 'all');
     if (!link.cfg.pinned || !await update(html)) return put(html);
     const { pinned_message: now } = await link.call('getChat', chat());
-    if (now?.message_id !== link.cfg.pinned) await pin();
+    // Telegram names the newest pinned message: one the user pinned later stays that, so it is pinned again only once for it.
+    if (now?.message_id === link.cfg.pinned || (now && now.message_id === over)) return;
+    over = now?.message_id ?? null;
+    await pin();
   }
   /** One look at a time. What fails is tried again at the next. */
   function keep() {

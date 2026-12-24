@@ -66,7 +66,7 @@ function assemble(given) {
   t.sent = createSent();
   t.topics = createTopics(t);
   t.chats = createChatViews(t);
-  t.out = createOutbox({ link: t.link, wait, menu: t.chats.menu, topics: () => t.topics, bare: t.chats.bare });
+  t.out = createOutbox({ link: t.link, wait, menu: t.chats.menu, topics: () => t.topics, reads: t.chats.reads });
   t.follow = createFollow(t);
   t.files = createFiles(t);
   t.prompts = createAsking(t);
@@ -99,6 +99,9 @@ function onUpdateOf(t) {
   async function onStopped(s) {
     const id = t.topics.chatOf(s.message_thread_id);
     if (s.chat?.id !== link.cfg.chatId || !id || !link.cfg.control) return;
+    if (!t.live.isDraft(id, s.draft_id)) {
+      return void t.out.push('That was over already, so nothing was stopped. Send /stop to stop what runs now.', {}, id);
+    }
     const { asked, dropped } = await t.stop.run(id);
     t.out.push(asked ? `Stopping. ${dropped}`.trim() : 'It is not running any more, or not where Telegram can stop it.', {}, id);
   }
@@ -149,9 +152,10 @@ export function createTelegram(given) {
     alert(line) { if (linked() && link.cfg.alerts) out.push(line); },
     notice(chat, text, cancelId) {
       // Its topic shows what it does, with a button that stops it.
-      if (cancelId && t.topics.on() && t.topics.known(chat.id) && text === 'Working on it.' && t.live.begin(chat.id)) return null;
       const stop = cancelId && { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } };
-      return out.push(`**${plainLabel(chat)}**\n${text}`, stop || {}, cancelId || chat.id);
+      const say = () => out.push(`**${plainLabel(chat)}**\n${text}`, stop || {}, cancelId || chat.id);
+      const drafted = cancelId && text === 'Working on it.' && t.topics.known(chat.id) && t.live.begin(chat.id, Date.now(), say);
+      return drafted ? null : say();
     },
     modelOf: id => link.cfg.models[id] || null, effortOf: id => link.cfg.efforts[id] || null, modeOf: id => link.cfg.modes[id] || null,
     test() {

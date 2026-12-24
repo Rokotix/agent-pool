@@ -84,6 +84,5 @@ body:has(#drawer.on) #btnAdd, body:has(#settingsModal.on):not(:has(#drawer.on)) 
   header { padding: 0 8px 0 16px; gap: 4px; }
 
   /* Logo only: makes room for the Update button */
-  header:has(.update-pill:not([hidden])) h1 { gap: 0; }
-  header:has(.update-pill:not([hidden])) h1 .name { display: none; }
+  header:has(.update-pill:not([hidden])) h1, header:has(.update-pill:not([hidden])) h1 * { font-size: 0; gap: 0; }
 }

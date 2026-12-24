@@ -71,7 +71,7 @@ export async function topicWindow({ topics = true, saved = {}, ...over } = {}) {
     ...(thread ? { message_thread_id: thread } : {}), ...more,
   } });
   w.press = (data, m) => push({ callback_query: { id: 'q', data, message: { message_id: m.id, chat: user, message_thread_id: m.thread } } });
-  w.stop = thread => push({ stopped_message_generation: { chat: user, message_thread_id: thread, draft_id: 1 } });
+  w.stop = (thread, draft) => push({ stopped_message_generation: { chat: user, message_thread_id: thread, draft_id: draft } });
   w.answer = (id, text, at = Date.now()) => w.telegram.answer(w.chats.find(c => c.id === id), { text, at });
   w.find = (pattern, from = 0) => w.sent.slice(from).find(m => pattern.test(m.html ?? m.text));
   w.wait = (pattern, from) => until(`${pattern}`, () => w.find(pattern, from), 8000, () => w.sent.map(m => m.html ?? m.text).join('\n'));

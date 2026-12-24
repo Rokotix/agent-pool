@@ -2,14 +2,16 @@
 
 import { within } from './telegram-link.mjs';
 import { richOf } from './telegram-rich.mjs';
-import { toHtml } from './telegram-text.mjs';
+import { inParts, toHtml } from './telegram-text.mjs';
 
 const MAX_QUEUE = 100, MAX_MESSAGES = 1000;
 const NO_PREVIEW = { link_preview_options: { is_disabled: true } };
 
+const MAX_REMADE = 1;                 // new topics for one message; then it goes into the main window
+
 /** @param link from createLink() @param wait (ms) @param menu (chat) the buttons under the text field
- *  @param topics gives createTopics() @param bare (text, chat): without the name of the chat, which its topic has */
-export function createOutbox({ link, wait, menu, topics, bare }) {
+ *  @param topics gives createTopics() @param reads (text, chat, own): how it reads in the topic of its chat, or elsewhere */
+export function createOutbox({ link, wait, menu, topics, reads }) {
   const { call } = link;
   const queue = [];
   const messages = new Map();           // Telegram message id -> the chat it is about, for replies
@@ -22,52 +24,71 @@ export function createOutbox({ link, wait, menu, topics, bare }) {
   };
   const threaded = thread => (thread ? { message_thread_id: thread } : {});
   const rich = html => ({ rich_message: { html } });
-  /** Where a message about a chat goes: its topic, or that of what is being answered. */
-  const placeOf = async (chat, given) => (chat && await topics().of(chat)) || given;
+  /** What a message says where it goes. @param html how the whole of it reads, or what makes that of the words */
+  function looks(text, html, chat, own) {
+    const words = topics().on() && chat ? reads(text, chat, !!own) : text;
+    if (typeof html === 'function') return { words, html: html(words) };
+    if (!html) return { words, html: richOf(words) };
+    return { words, html: words.length > text.length ? richOf(words.slice(0, -text.length)) + html : html };    // its name comes first
+  }
+  /** The topic of a chat, for a message that lost its topic so many times. */
+  const topicOf = (chat, lost) => (chat && lost <= MAX_REMADE ? topics().of(chat) : null);
+  /** What is about a chat never goes where another is answered. */
+  const apart = (chat, run) => (chat ? within.run(null, run) : run());
 
-  /** Sends or edits a formatted message now, as plain text if Telegram does not take the formatting. */
-  async function now(method, given, { html, ...extra } = {}, chat = null) {
-    const on = topics().on(), thread = method === 'editMessageText' ? null : await placeOf(chat);
-    const text = on && chat ? bare(given, chat) : given;
-    const base = { chat_id: link.cfg.chatId, ...threaded(thread), ...extra };
-    if (on) {
-      const as = method === 'sendMessage' ? 'sendRichMessage' : method;
-      try { return await call(as, { ...base, ...rich(html ? bare(html, chat) : richOf(text)) }); } catch (e) {
-        if (chat && await topics().lost(e, chat)) return now(method, given, { html, ...extra }, chat);
+  /** Sends or edits a formatted message now, as plain text if Telegram does not take the formatting.
+   *  @param plain what is different then */
+  async function now(method, given, { html, plain, ...extra } = {}, chat = null, lost = 0) {
+    const own = await topicOf(chat, lost), to = looks(given, html, chat, own);
+    const base = { chat_id: link.cfg.chatId, ...threaded(own), ...extra }, ask = (as, body) => apart(chat, () => call(as, body));
+    if (topics().on()) {
+      try { return await ask(method === 'sendMessage' ? 'sendRichMessage' : method, { ...base, ...rich(to.html) }); } catch (e) {
+        if (chat && await topics().lost(e, chat)) return now(method, given, { html, plain, ...extra }, chat, lost + 1);
         if (![400, 404].includes(e.code) || /not modified/.test(e.message)) throw e;
       }
     }
-    Object.assign(base, NO_PREVIEW);
-    try { return await call(method, { ...base, text: toHtml(text), parse_mode: 'HTML' }); } catch (e) {
+    Object.assign(base, NO_PREVIEW, plain);
+    try { return await ask(method, { ...base, text: toHtml(to.words), parse_mode: 'HTML' }); } catch (e) {
       if (e.code !== 400 || /not modified/.test(e.message)) throw e;
-      return call(method, { ...base, text: text.slice(0, 4096) });
+      return ask(method, { ...base, text: to.words.slice(0, 4096) });
     }
   }
 
-  /** @param extra what Telegram takes, and `html`, how the whole of it reads where there are topics
+  /** @param extra what Telegram takes, and `html`, how the whole of it reads where there are topics; `after`: what it waits for
    *  @returns the message; `id` is there once Telegram has it, and `delivered` called; `trying`: is sent; `dropped` takes it back */
-  function push(text, { html, ...extra } = {}, chat = null) {
+  function push(text, { html, after, ...extra } = {}, chat = null) {
     if (!link.cfg.chatId) return null;
-    const m = { text, html, extra, chat, chatId: link.cfg.chatId, id: null, thread: within.getStore() };
+    const m = { text, html, after, extra, chat, chatId: link.cfg.chatId, id: null, thread: within.getStore(), lost: 0 };
     queue.push(m);
     if (queue.length > MAX_QUEUE) queue.shift();
     within.run(null, pump);            // what is answered now is only where this one goes
     return m;
   }
   async function send(m) {
+    await m.after;
+    const own = await topicOf(m.chat, m.lost), { words, html } = looks(m.text, m.html, m.part ? null : m.chat, own);
     // Every message without buttons of its own brings the ones under the text field, in case they were lost.
-    const on = topics().on(), thread = await placeOf(m.chat, m.thread), text = on && thread && m.chat ? bare(m.text, m.chat) : m.text;
-    const base = { chat_id: m.chatId, ...threaded(thread), ...(m.extra.reply_markup ? {} : menu(thread && m.chat)), ...m.extra };
-    const x = await (on && !m.old ? call('sendRichMessage', { ...base, ...rich(m.html ?? richOf(text)) })
-      : call('sendMessage', { ...base, ...NO_PREVIEW, ...(m.plain ? { text } : { text: toHtml(text), parse_mode: 'HTML' }) }));
+    const base = { chat_id: m.chatId, ...threaded(m.chat ? own : m.thread), ...(m.extra.reply_markup ? {} : menu(own && m.chat)), ...m.extra };
+    const x = await (topics().on() && !m.old ? call('sendRichMessage', { ...base, ...rich(html) })
+      : call('sendMessage', { ...base, ...NO_PREVIEW, ...(m.plain ? { text: words } : { text: toHtml(words), parse_mode: 'HTML' }) }));
     m.id = x?.message_id;
     return x;
   }
+  /** One that is not taken whole goes the old way: in parts, the buttons under the last. */
+  function takeApart(m) {
+    const all = inParts(m.text), last = all.pop() ?? m.text, { reply_markup: _, ...extra } = m.extra;
+    const before = all.map((text, i) => ({ ...m, text, extra, old: true, part: i > 0, delivered: null }));
+    Object.assign(m, { text: last, old: true, part: before.length > 0 });
+    queue.splice(0, 1, ...before, m);
+  }
   /** Whether the message is done with. False: it is tried again. */
   async function failed(m, e) {
-    if (m.chat && await topics().lost(e, m.chat)) return false;         // to a new topic
+    if (m.chat && await topics().lost(e, m.chat)) {         // to a new topic
+      m.lost++;
+      return false;
+    }
     if ([400, 404].includes(e.code) && topics().on() && !m.old) {       // a kind of message it did not take
-      m.old = true;
+      takeApart(m);
       return false;
     }
     if (e.code === 400 && !m.plain) {      // formatting it did not take
@@ -108,12 +129,12 @@ export function createOutbox({ link, wait, menu, topics, bare }) {
     /** @param kind 'photo' or 'document' */
     async upload(kind, blob, name, { silent, chat, ...options } = {}) {
       const form = new FormData();
-      const thread = await placeOf(chat);
+      const own = await topicOf(chat, 0);
       form.set('chat_id', String(link.cfg.chatId));
-      if (thread) form.set('message_thread_id', String(thread));
+      if (own) form.set('message_thread_id', String(own));
       if (silent) form.set('disable_notification', 'true');
       form.set(kind, blob, name);
-      return call(kind === 'photo' ? 'sendPhoto' : 'sendDocument', form, options);
+      return apart(chat, () => call(kind === 'photo' ? 'sendPhoto' : 'sendDocument', form, options));
     },
     clear() {
       queue.length = 0;

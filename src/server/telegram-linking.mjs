@@ -11,6 +11,13 @@ export function createLinking(t) {
     const list = commandsFor(t.topics.on());
     link.call('setMyCommands', { commands: list.map(([command, description]) => ({ command, description })) }).catch(() => {});
   };
+  /** Topics were turned on or off: other commands, other buttons under the text field, and how it works now. */
+  function topicsChanged() {
+    showCommands();
+    const why = t.topics.on() ? 'Agent Pool was updated.' : 'Telegram does not give each chat a topic any more.';
+    out.push(`${why} ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
+    t.pinned.keep();
+  }
   function forget() {
     out.clear();
     t.turns.clear();
@@ -18,6 +25,7 @@ export function createLinking(t) {
   }
 
   return {
+    topicsChanged,
     /** A message while no chat is linked: only the one with the code links. */
     async take(m) {
       if (!link.code || m?.chat?.type !== 'private' || m.text !== `/start ${link.code}`) return t.unlinked.answer(m);
@@ -33,7 +41,6 @@ export function createLinking(t) {
     },
     async init() {
       if (demo || !await link.load()) return;
-      const had = link.cfg.topicMode;
       if (link.cfg.token) t.polling.start();
       setTimeout(t.name.take, NAME_AFTER_MS).unref();      // when the chats are known
       if (!link.cfg.chatId) return;
@@ -42,12 +49,7 @@ export function createLinking(t) {
         out.push(`Agent Pool was updated. ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
       }
       showCommands();
-      t.topics.start().then(() => {
-        if (t.topics.on() === had) return;
-        showCommands();
-        if (t.topics.on()) out.push(`Agent Pool was updated. ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
-        t.pinned.keep();
-      });
+      t.topics.look();
     },
     /** The settings of Claude Code are in place: prompts and messages work. */
     ready() {

@@ -40,18 +40,31 @@ test('what an agent wrote cannot become a tag, and a file is no link', () => {
   assert.match(wellFormed(richOf('```fold\n<a> & b\n```')), /<pre>&lt;a&gt; &amp; b<\/pre>/);
   assert.match(wellFormed(richOf('**You**\n\n```said\n<x>\ny\n```')), /<blockquote>&lt;x&gt;<br>y<\/blockquote>/);
 });
+test('links and bold words that cross, lists too deep and tables too wide', () => {
+  assert.equal(wellFormed(richOf('**[x**](http://a.b) y** [k](https://a.b/**c**)')), '<p><b><a href="http://a.b">x</a> y</b> <a href="https://a.b/**c**">k</a></p>');
+  const deep = wellFormed(answerHtml(Array.from({ length: 18 }, (_, i) => `${'  '.repeat(i)}- l${i}`).join('\n')));
+  assert(deep.match(/<ul>/g).length <= 5 && deep.includes('l17'));
+  wellFormed(answerHtml(`${LONG}\n\n${'- '.repeat(5000)}x`));
+  const row = x => `| ${Array.from({ length: 25 }, (_, i) => x + i).join(' | ')} |`, wide = answerHtml(`${row('c')}\n|${'---|'.repeat(25)}\n${row('v')}`);
+  assert.equal(wide.match(/<th>/g).length, 20);
+  assert(wide.includes('v24') && wide.includes('c24'));
+});
 test('odd Markdown ends, and is well formed', () => {
   const odd = ['', '-', '- ', '|', '| a |\n|---|', '#', '```', '```\n```\n```', '**', '* * *', '1.', '  - a\n- b\n    - c\n  d', '> ', '**a `b** c`', '\0',
     '- **a:**\n- **b:** c', '- a\n\n\n- b\n1. c', '**a *b** c*'];
   for (const md of odd) for (const text of [md, `${LONG}\n\n${md}\n\n${LONG}`]) wellFormed(answerHtml(text));
   for (let i = 0; i < 60; i++) wellFormed(draftHtml(`A **bold** \`code\` [x](https://example.com)\n- **a:** b`.slice(0, i), ['a <step>']));
 });
-test('more than Telegram takes is cut at a whole part, and says so', () => {
-  for (const text of [`Lead.\n\n${`## Part\n\n${LONG}\n\n`.repeat(100)}`, `Lead.\n\n${LONG}\n\n${'- x\n'.repeat(700)}`]) {
-    const html = wellFormed(answerHtml(text, { note: 'Finished' }));
+test('more than Telegram takes is shown as far as it goes, with what it closes with, and says so', () => {
+  const rows = `| a | b |\n|---|---|\n${'| x | y |\n'.repeat(700)}`;
+  const long = [`${`## Part\n\n${LONG}\n\n`.repeat(100)}`, `${LONG}\n\n${'- x\n'.repeat(700)}`, rows, `${LONG}\n\n`.repeat(60), 'word '.repeat(12_000),
+    `1. ${'word '.repeat(12_000)}`, `- a\n${'  - b\n'.repeat(700)}`];
+  for (const text of long) {
+    const html = wellFormed(answerHtml(`Lead.\n\n${text}\n\nShall I go on?`, { note: 'Finished', said: [LONG] }));
+    assert(html.length > 25_000 || html.match(/<(p|li|tr|h4|details)\b/g).length > 400, `${html.length} of ${text.slice(0, 40)}`);
     assert(html.length <= 32_768);
     assert(html.match(/<(p|li|tr|h4|details)\b/g).length < 500);
-    assert.match(html, /Too long for Telegram.*<footer>Finished<\/footer>$/);
+    assert.match(html, /Too long for Telegram.*<p>Shall I go on\?<\/p><footer>Finished<\/footer>$/);
   }
 });
 test('the quota: a frame for each account, a heading only for the one in use, and lines that tell the truth', () => {

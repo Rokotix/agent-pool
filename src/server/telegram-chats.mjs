@@ -59,6 +59,7 @@ export function createChatViews(t) {
   const seenAtWork = id => Date.now() - sent.atWork.get(id) < AT_WORK_MS;
 
   async function pick(id) {
+    if (t.topics.on()) return;           // each has a topic: none is the open one
     await link.save({ current: id });
     t.name.take();
   }
@@ -81,7 +82,7 @@ export function createChatViews(t) {
     const asked = last?.user ? `**You**\n\n${quote(cut(prose(last.user), 1000))}` : '';
     const answer = last?.answer ? prose(last.answer) : '', state = statusOf(c, talk, last ? [last] : [], 0);
     const html = `${richOf(asked)}${answer ? answerHtml(answer) : richOf(state)}`;
-    t.out.push([asked, answer ? cut(answer, 3000) : state].filter(Boolean).join('\n\n'), { html }, c.id);
+    t.out.push([asked, answer || state].filter(Boolean).join('\n\n'), { html }, c.id);
   }
   /** Shows a chat as it stands: its last turns, the newest answer in full, and what the agent is doing. */
   async function open(c, skip = 0) {
@@ -96,15 +97,19 @@ export function createChatViews(t) {
     t.out.push(skip ? status : `${status}\n\n${writingTo(c)}`, older ? { reply_markup: { inline_keyboard: older } } : {}, c.id);
   }
 
-  /** Without the name of the chat at the start. */
-  function bare(text, id) {
-    const c = getChat(id), names = c ? [heading(c), `**${plainLabel(c)} (${c.agent})**`, `**${plainLabel(c)}**`] : [];
-    const name = names.find(n => text.startsWith(`${n}\n`));
-    return name ? text.slice(name.length).trimStart() : text;
+  /** The name of its chat, if a text starts with it. */
+  function nameIn(text, c) {
+    return c && [heading(c), `**${plainLabel(c)} (${c.agent})**`, `**${plainLabel(c)}**`].find(n => text.startsWith(`${n}\n`));
+  }
+  /** How a text about a chat reads: without its name in its own topic, and never without it anywhere else. */
+  function reads(text, id, own) {
+    const c = getChat(id), name = nameIn(text, c);
+    if (own) return name ? text.slice(name.length).trimStart() : text;
+    return c && !name ? `${heading(c)}\n\n${text}` : text;
   }
 
   return {
-    bare, currentId, plainLabel, heading, canWrite, current, menu, writingTo, list, open, pick, seenAtWork, sendingText,
+    reads, currentId, plainLabel, heading, canWrite, current, menu, writingTo, list, open, pick, seenAtWork, sendingText,
     byKey: key => getChats().find(c => keyOf(c.id) === key),
     isAtWork: async c => seenAtWork(c.id) || unanswered(c, await conversation(c.id)),
     /** The chat that is open here; says so when there is none to change. */

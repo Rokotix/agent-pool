@@ -51,6 +51,10 @@ export function createButtons(t) {
     async w(key) {
       const c = chats.byKey(key);
       if (!c || !chats.canWrite(c)) return { notice: 'This chat cannot be written to.' };
+      if (t.topics.on()) {                 // of before there were topics
+        await chats.open(c);
+        return DONE;
+      }
       await chats.pick(c.id);
       out.push(chats.writingTo(c), {}, c.id);
       return DONE;

@@ -4,7 +4,6 @@
 import { MAX_PARTS, cut, inParts, keyOf, quote, split, tables } from './telegram-text.mjs';
 import { prose } from './words.mjs';
 
-const WHOLE = 3500;                // of an answer, where Telegram does not take it as it reads best
 const STEP_LINES = 12, STEP_EVERY = 5000, MINUTE = 60_000;
 const SILENT = { disable_notification: true };
 
@@ -33,13 +32,11 @@ export function createTurns(t) {
     if (t.topics.on()) return inTopic(chat, a);
     show(chat, a.text);
   }
-  /** With topics: one message, sent once no draft of it can come after it. */
+  /** With topics: one message, sent once no draft can come after it. */
   function inTopic(chat, a) {
     const got = chat.remote ? [] : files.buttons(a.text, t.folder(chat), chat.id);
     const { html, ready } = t.live.end(chat.id, a.text, a.at), markup = got.length ? { reply_markup: { inline_keyboard: got } } : {};
-    const send = () => out.push(cut(prose(a.text), WHOLE), { html, ...markup }, chat.id);
-    if (ready) ready.then(send, send);
-    else send();
+    out.push(prose(a.text), { html, after: ready, ...markup }, chat.id);
   }
   function show(chat, text) {
     const got = chat.remote ? [] : files.buttons(text, t.folder(chat), chat.id);

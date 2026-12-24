@@ -37,8 +37,9 @@ test('an answer waits for a draft that is on its way', async () => {
   w.answer('A', 'the end', soon());
   await sleep(200);
   assert.equal(w.find(/the end/), undefined);
+  w.telegram.notice(chat, 'What comes after.');
   let_go();
-  await w.wait(/the end/);
+  assert((await w.wait(/the end/)).id < (await w.wait(/comes after/)).id);
 });
 test('what was written on the way stands folded in the answer', async () => {
   const w = await topicWindow(), [chat] = w.chats;
@@ -46,12 +47,42 @@ test('what was written on the way stands folded in the answer', async () => {
   w.answer('A', 'Done.', soon() + 1);
   assert.match((await w.wait(/Done/)).html, /<details><summary>On the way<\/summary><p>I look at <b>it<\/b> first\.<\/p><\/details>/);
 });
-test('the button on a draft stops its agent', async () => {
-  const w = await topicWindow(), a = await w.withTopic('A');
-  w.stop(a);
-  w.stop(12345);
+test('the button on a draft stops its agent, but not once that draft is over', async () => {
+  const w = await topicWindow(), a = await w.withTopic('A'), [chat] = w.chats;
+  w.stop(a, 1);
+  await w.wait(/nothing was stopped/);
+  w.telegram.step(chat, { text: 'Read', at: soon() });
+  await until('a draft', () => w.drafts().length);
+  w.stop(12345, w.drafts()[0].draft_id);
+  w.stop(a, w.drafts()[0].draft_id);
   await w.wait(/Stopping/);
   assert.deepEqual(w.cancelled, ['A']);
+});
+test('where drafts are refused, that it works is said in a message, once', async () => {
+  const w = await topicWindow(), [chat] = w.chats;
+  await w.withTopic('A');
+  w.telegram.sending('A', { text: 'go' });
+  w.trouble = m => (m === 'sendRichMessageDraft' ? refuse(400, 'Bad Request: no drafts here') : null);
+  assert.equal(w.telegram.notice(chat, 'Working on it.', 'A'), null);
+  assert.equal((await w.wait(/Working on it/)).reply_markup.inline_keyboard[0][0].text, 'Stop');
+  for (let i = 0; i < 6; i++) {
+    w.telegram.step(chat, { text: `Step ${i}`, at: soon() + i });
+    await sleep(700);
+  }
+  assert.deepEqual([w.drafts().length, w.sent.filter(m => /Working on it/.test(m.html)).length], [3, 1]);
+});
+test('an agent that was not heard of for long has no drafts, until it goes on', async t => {
+  const w = await topicWindow(), [chat] = w.chats, real = Date.now;
+  await w.withTopic('A');
+  w.telegram.step(chat, { text: 'Read', at: soon() });
+  await until('a draft', () => w.drafts().length);
+  t.after(() => { Date.now = real; });
+  Date.now = () => real() + 3_600_000;
+  const n = w.drafts().length;
+  await sleep(700);
+  assert.equal(w.drafts().length, n);
+  w.telegram.step(chat, { text: 'Back again', at: soon() });
+  await until('it goes on', () => w.drafts().some(b => /Back again/.test(b.rich_message.html)));
 });
 test('drafts rest while Telegram asks to, and stop where it does not know them', async () => {
   const w = await topicWindow(), [chat] = w.chats;
@@ -118,6 +149,10 @@ test('the pinned quota: changed only with the figures, pinned again, sent again'
   p.pinned = 77;
   assert.deepEqual(await p.look(), ['getChat', 'pinChatMessage']);
   assert.equal(p.pinned, 1);
+  p.pinned = 77;                     // pinned later by the user: Telegram goes on naming that one
+  assert.deepEqual(await p.look(), ['getChat']);
+  p.pinned = null;
+  assert.deepEqual(await p.look(), ['getChat', 'pinChatMessage']);
   p.there = new Set([5]);
   p.overview.accounts = [account('max')];
   assert.deepEqual(await p.look(), ['editMessageText', 'sendRichMessage', 'pinChatMessage']);

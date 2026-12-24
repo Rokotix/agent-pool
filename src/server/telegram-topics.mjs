@@ -13,9 +13,10 @@ const nameOf = c => plainLabel(c).slice(0, 128) || 'Chat';
 const colorOf = c => COLORS[parseInt(keyOf(c.project || '').slice(0, 6), 16) % COLORS.length];
 
 /** @param t the parts of the bot (telegram.mjs) */
-export function createTopics({ link, getChat }) {
+export function createTopics(t) {
+  const { link, getChat } = t;
   const making = new Map();             // chat id -> its topic, on its way
-  let again = null;
+  let again = null, lookedAt = 0;
 
   const on = () => !!link.cfg.chatId && link.cfg.topicMode;
   const known = id => (Object.hasOwn(link.cfg.topics, id) ? link.cfg.topics[id] : null);
@@ -29,6 +30,7 @@ export function createTopics({ link, getChat }) {
     const name = nameOf(chat), about = { chat_id: link.cfg.chatId, name, icon_color: colorOf(chat) };
     const made = await link.call('createForumTopic', about).catch(e => {
       if (e.code !== 400) throw e;                // tried again with the message
+      if (Date.now() - lookedAt > AGAIN_MS) look();        // they may have been turned off
       return null;                                // no topic for it: it goes into the main window
     });
     if (!made?.message_thread_id) return null;
@@ -43,22 +45,30 @@ export function createTopics({ link, getChat }) {
     link.call('editForumTopic', { chat_id: link.cfg.chatId, message_thread_id: topic.thread, name }).catch(() => {});
   }
 
-  /** Asks Telegram for topics, until it has answered. */
+  /** Asks Telegram for topics, until it has answered. Returns whether that changed anything. */
   async function start() {
     clearTimeout(again);
+    lookedAt = Date.now();
     const { token } = link.cfg;
-    if (!token || !link.cfg.chatId) return;
+    if (!token || !link.cfg.chatId) return false;
     try {
       await link.call('setMySettings', SETTINGS).catch(e => { if (!e.code || e.code >= 429) throw e; });
       const topicMode = !!(await link.call('getMe')).has_topics_enabled;
-      if (link.cfg.token === token && topicMode !== link.cfg.topicMode) await link.save({ topicMode });
+      if (link.cfg.token !== token || topicMode === link.cfg.topicMode) return false;
+      await link.save({ topicMode, ...(topicMode ? { current: null } : {}) });     // no chat is open where each has a topic
+      return true;
     } catch (e) {
-      if (link.cfg.token === token) again = setTimeout(start, Math.max(AGAIN_MS, (e.retryAfter || 0) * 1000)).unref();
+      if (link.cfg.token === token) again = setTimeout(look, Math.max(AGAIN_MS, (e.retryAfter || 0) * 1000)).unref();
+      return false;
     }
+  }
+  /** The same, and the user is told of a change. */
+  async function look() {
+    if (await start()) t.linking.topicsChanged();
   }
 
   return {
-    on, start, chatOf,
+    on, start, look, chatOf,
     /** The topic of a chat, without making one. */
     known: id => (on() ? known(id)?.thread ?? null : null),
     /** The topic of a chat, made if there is none. Null: it has none, and the main window is used. */
