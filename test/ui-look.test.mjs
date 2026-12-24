@@ -24,6 +24,12 @@ test('no colour, text size, corner or font is written outside theme.css', () => 
   }
 });
 
+test('the short message is at the bottom, away from the switches at the top whose change it tells', () => {
+  const [, rule] = read('css/dialogs.css').match(/^\.toast \{([^}]+)\}/m);
+  assert.match(rule, /\n {2}bottom: \d+px;/);
+  assert.doesNotMatch(rule, /\n {2}top:/);
+});
+
 test('every token used exists, every token is used, and light replaces only what dark has', () => {
   const css = files.filter(f => f.endsWith('.css')).map(read).join('\n');
   const used = new Set([...(css + theme).matchAll(/var\((--[\w-]+)/g)].map(m => m[1]));

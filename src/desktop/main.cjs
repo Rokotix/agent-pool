@@ -150,7 +150,6 @@ app.on('before-quit', e => {
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => app.quit());
 
 app.whenReady().then(async () => {
-  if (!app.isPackaged && existsSync(ICON)) app.dock?.setIcon(ICON);      // started from source, the Dock shows Electron's
   setMenu({
     checkForUpdates: () => updates.check(true),
     openLog: () => shell.openPath(logFile),
@@ -158,6 +157,7 @@ app.whenReady().then(async () => {
   });
   if (!(await startOrExit())) return;
   createWindow();
+  if (!app.isPackaged && existsSync(ICON)) app.dock?.setIcon(ICON);      // started from source, the Dock shows Electron's
   updates.init({
     send: (ch, data) => win?.webContents.send(ch, data),
     beforeInstall() {

@@ -8,7 +8,7 @@
 
 When an account runs low on quota, new requests move to the next one, so Claude Code and Codex keep working.
 
-[![Release](https://img.shields.io/github/v/release/Rokotix/agent-pool?style=flat-square&label=release&labelColor=0a0a0a&color=c8f169)](https://github.com/Rokotix/agent-pool/releases/latest) ![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-0a0a0a?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/Rokotix/agent-pool?style=flat-square&label=release&labelColor=0a0a0a&color=ffffff)](https://github.com/Rokotix/agent-pool/releases/latest) ![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-0a0a0a?style=flat-square)
 
 [Website](https://lab.rokotix.com) · [Download](https://github.com/Rokotix/agent-pool/releases/latest) · [Development](docs/development.md)
 
