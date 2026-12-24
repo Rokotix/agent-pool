@@ -55,7 +55,8 @@ export function createUiFiles({ root, token }) {
   }
   async function page(res) {
     const html = await assemble(join(uiDir, 'index.html'));
-    reply(res, 200, fresh('text/html; charset=utf-8'), html.replace('__UI_TOKEN__', token));
+    const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+    reply(res, 200, fresh('text/html; charset=utf-8'), html.replace('__UI_TOKEN__', token).replace('__APP_VERSION__', version));
   }
   async function logo(res, tint) {
     const svg = await readFile(join(root, 'assets', 'logo.svg'), 'utf8').catch(() => null);

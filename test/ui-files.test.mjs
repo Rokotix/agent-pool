@@ -28,6 +28,12 @@ test('the page has all its parts and loads every style', async () => {
   assert(plain[0].index < text.indexOf('<link rel="stylesheet"'), 'the theme is set before anything is painted');
 });
 
+test('the page says which version it is', async () => {
+  const { text } = await w.raw({ path: '/', headers: NONE });
+  const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert(text.includes(`<small id="appVersion">v${version}</small>`));
+});
+
 test('the fonts the styles name and the logo are handed out', async () => {
   const theme = readFileSync(join(UI, 'css', 'theme.css'), 'utf8'), fonts = [...theme.matchAll(/url\((\/fonts\/[^)]+)\)/g)].map(m => m[1]);
   assert.equal(fonts.length, 3);
