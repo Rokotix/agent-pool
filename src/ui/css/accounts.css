@@ -23,9 +23,9 @@
 .acct[draggable="true"] { cursor: grab; }
 .acct.dragging { opacity: .4; }
 
-/* Where the dragged card goes: a line in the gap */
-.acct.drop-before { box-shadow: 0 -5px 0 -3px var(--color-page), 0 -6px 0 -2px var(--color-focus); }
-.acct.drop-after { box-shadow: 0 5px 0 -3px var(--color-page), 0 6px 0 -2px var(--color-focus); }
+/* Where the dragged card goes: a line inside the edge, as the list would cut one off over its first card */
+.acct.drop-before { box-shadow: inset 0 3px 0 var(--color-focus); }
+.acct.drop-after { box-shadow: inset 0 -3px 0 var(--color-focus); }
 .acct-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .acct-top .nm {
   overflow: hidden;
