@@ -1,10 +1,13 @@
 // Telegram, the pool's chats in the user's own bot: makes its parts and joins them. They call each other, so
 // each looks the others up when it is called; nothing calls before all of them are made.
 
+import { join } from 'node:path';
 import { createAgentPrompts } from './agent-prompts.mjs';
 import { createChats } from './chats.mjs';
 import { createDeliver } from './deliver.mjs';
 import { demoChats } from './demo.mjs';
+import { createEditorHelper } from './editor-helper.mjs';
+import { PROGRAM } from './editor-program.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
 import { configuredPort, readConfig } from './pool-config.mjs';
 import { askIfUp, portOpen } from './proxy-status.mjs';
@@ -49,14 +52,15 @@ export function createTelegramService({ ide, overview, pool }) {
     onLinked: () => hook.sync(),
     dropWaiting: id => deliver.takeBack(id),
   });
+  const helper = createEditorHelper({ dataDir: DATA_DIR, program: join(DATA_DIR, PROGRAM) });
   const deliver = createDeliver({
-    dataDir: DATA_DIR, chats, telegram, wrapTaken: () => hook.wrapTaken(), reaches: () => hook.reachesEditors(),
+    dataDir: DATA_DIR, chats, telegram, helper, wrapTaken: () => hook.wrapTaken(), reaches: () => hook.reachesEditors(),
     async proxyPort() {
       const port = await configuredPort();
       return port && await portOpen(port) ? port : null;
     },
   });
-  const hook = createTelegramHook({ telegram, ide, deliver, onAsk: createAgentPrompts({ chats, telegram, deliver }) });
+  const hook = createTelegramHook({ telegram, ide, deliver, helper, onAsk: createAgentPrompts({ chats, telegram, deliver }) });
   setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, SCAN_MS).unref();
 
   return {

@@ -1,0 +1,136 @@
+// The small extension Agent Pool puts into connected editors. A Claude Code chat that was open before Telegram was linked
+// runs in a process that nothing can write to. Opened again in its tab, it is started through Agent Pool's program.
+//
+// Agent Pool writes what it asks for into the folder `reopen` beside that program, and gets the answer there. Nothing else
+// is done here: no network, and no program but the one that tells how long nobody has touched the computer.
+const { execFile } = require('node:child_process');
+const { readdir, readFile, rename, writeFile } = require('node:fs/promises');
+const { basename, dirname, join } = require('node:path');
+const vscode = require('vscode');
+
+const LOOK_MS = 1000, SHOWN_MS = 400;
+const QUIET_MS = 30_000;        // somebody who stops to think may have half a message typed, which would be lost
+const OPEN = 'claude-vscode.editor.open', CHAT = /claudeVSCodePanel/, ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const sleep = ms => new Promise(done => { setTimeout(done, ms); });
+const groups = () => vscode.window.tabGroups;
+const front = () => groups().activeTabGroup.activeTab;
+const isChat = tab => CHAT.test(tab?.input?.viewType || '');
+const allTabs = () => groups().all.flatMap(group => group.tabs);
+const place = tab => tab && `${tab.group.viewColumn}/${tab.group.tabs.indexOf(tab)}`;
+const show = (id, column) => vscode.commands.executeCommand(OPEN, id, undefined, column, undefined, undefined, { programmatic: true });
+
+/** Where Agent Pool asks, known from the setting that starts its program. Null while that is not in place. */
+function folder() {
+  const program = vscode.workspace.getConfiguration('claudeCode').inspect('claudeProcessWrapper')?.globalValue;
+  if (typeof program !== 'string' || !/^claude-in-editor\.(sh|exe)$/.test(basename(program))) return null;
+  return join(dirname(program), 'reopen');
+}
+
+let usedAt = Date.now();
+/** Notes all the time that the window is in front, not only when something is asked. */
+function noteUse() {
+  if (vscode.window.state.focused) usedAt = Date.now();
+}
+/** How long nobody has touched this computer. Null where that is not known. */
+const untouched = () => new Promise(done => {
+  if (process.platform !== 'darwin') return done(null);
+  execFile('/usr/sbin/ioreg', ['-c', 'IOHIDSystem', '-r', '-d', '1'], { timeout: 3000 }, (e, out) => {
+    const nanoseconds = e ? null : String(out).match(/"HIDIdleTime" = (\d+)/)?.[1];
+    done(nanoseconds ? Number(nanoseconds) / 1e6 : null);
+  });
+});
+/**
+ * Whether somebody types here, or did a moment ago: nothing is moved under their hands. The editor itself does not notice
+ * what is typed in the box of a chat. Where the computer does not tell either, a window in front counts as used.
+ */
+async function inUse() {
+  noteUse();
+  if (Date.now() - usedAt >= QUIET_MS) return false;
+  const quiet = await untouched();
+  return quiet === null || quiet < QUIET_MS;
+}
+
+async function idle(list) {
+  try { return JSON.parse(await readFile(list, 'utf8')).status === 'idle'; } catch { return false; }
+}
+const plain = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+/** Whether a tab bears one of these titles. As Claude Code compares them itself: a long one is cut off with an ellipsis. */
+function named(tab, titles) {
+  const label = plain(tab.label), start = label.endsWith('…') ? label.slice(0, -1) : null;
+  return titles.map(plain).some(title => start ? title.startsWith(start) : label !== '' && title === label);
+}
+/** What speaks against closing a tab now. Null when nothing does. */
+async function obstacle({ list, others, until }, chatTabs) {
+  if (Date.now() > until) return 'too-late';
+  if (await inUse()) return 'in-use';
+  // More chats than tabs: one may be behind another in the same tab, and would end with it.
+  const atStake = others.length + 1 > chatTabs ? others : [];
+  if (atStake.some(o => !o.rests)) return 'at-work';
+  for (const file of [list, ...atStake.map(o => o.list)]) if (!await idle(file)) return 'at-work';
+  return Date.now() > until ? 'too-late' : null;
+}
+/** Opens it in the place where it was. Its tab is gone by now, so this is tried twice. */
+async function openAnew(id, column) {
+  try {
+    await show(id, column);
+  } catch {
+    await sleep(LOOK_MS);
+    await show(id, column);
+  }
+}
+
+async function reopen(ask) {
+  const { id, titles, others } = ask, before = allTabs(), chatTabs = before.filter(isChat).length;
+  const against = await obstacle(ask, chatTabs);
+  if (against) return against;
+  const editor = vscode.window.activeTextEditor, was = place(front());
+  await show(id);
+  await sleep(SHOWN_MS);
+  const tab = front();
+  if (!isChat(tab)) return 'no-tab';
+  if (allTabs().length > before.length) {                  // it was in none, so in the side bar: the new tab goes again
+    await groups().close(tab);
+    return 'no-tab';
+  }
+  // The tab in front was there already: the chat may be in the side bar, and this another one, even of the same name.
+  if (place(tab) === was && (!named(tab, titles) || others.some(o => named(tab, o.titles)))) return 'not-sure';
+  const now = await obstacle(ask, chatTabs);
+  if (now) return now;
+  if (front() !== tab) return 'in-use';
+  const column = tab.group.viewColumn;
+  if (!await groups().close(tab)) return 'not-closed';
+  await openAnew(id, column);
+  if (editor) await vscode.window.showTextDocument(editor.document, editor.viewColumn).then(() => {}, () => {});
+  return 'done';
+}
+
+const answered = new Set();
+async function answer(dir, name) {
+  const ask = JSON.parse(await readFile(join(dir, name), 'utf8')), key = `${ask.id} ${ask.n}`;
+  // Every window sees the file. The chat is in the one whose process started it.
+  if (ask.host !== process.pid || !ID.test(ask.id) || !Array.isArray(ask.others) || answered.has(key)) return;
+  answered.add(key);
+  const result = await reopen(ask).catch(() => 'failed');
+  const file = join(dir, `${ask.id}.answer`);
+  await writeFile(`${file}.tmp`, JSON.stringify({ n: ask.n, result }), { mode: 0o600 });
+  await rename(`${file}.tmp`, file);
+}
+async function look() {
+  const dir = folder();
+  if (!dir) return;
+  const names = await readdir(dir).catch(() => []);
+  for (const name of names.filter(n => n.endsWith('.ask'))) await answer(dir, name).catch(() => {});     // taken back meanwhile
+}
+
+let timer = null, stopped = false;
+exports.activate = () => {
+  const next = () => {
+    noteUse();
+    if (!stopped) timer = setTimeout(() => look().finally(next), LOOK_MS);
+  };
+  next();
+};
+exports.deactivate = () => {
+  stopped = true;
+  clearTimeout(timer);
+};

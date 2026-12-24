@@ -10,7 +10,8 @@ const errorBox = t => (t.error ? `<div class="callout warn" style="margin:0 0 12
 
 // Said before a bot is linked: what it will be able to do, and which settings are changed for that.
 const EDITOR_SETTING = ` and sets claudeCode.claudeProcessWrapper in the editors connected to it, so that messages reach the chat that is
-  open there. While that setting is in place, the extension does not let you delete sessions from its list, let Claude read
+  open there. On macOS and Linux a small extension of Agent Pool is added to them: it closes and opens the tab of a chat that was
+  open before, once, when you write to it. While that setting is in place, the extension does not let you delete sessions from its list, let Claude read
   your terminal output, or dictate to it`;
 const beforeLinking = t => `Once linked, you can also answer the prompts of agents and write to them from Telegram. What you write is run
   by Claude Code on this computer; what your own rules do not allow is asked for in Telegram first. For this Agent Pool adds
@@ -78,7 +79,8 @@ const allRow = t => switchRow(t, {
 const ABOUT_CHATS = `You get the final answer of each turn. In Telegram, /chats opens a chat and /exit leaves it.
   For no sound, mute the bot in Telegram. Chats on your other devices show up after their first message through remote access.`;
 const IN_EDITOR = `A chat open in VS Code or a similar editor gets it right there,
-  even while the agent is working. For chats that were open before you linked Telegram, reload the editor's window once.
+  even while the agent is working. One that was open before you linked Telegram is opened again there by itself first, once its agent
+  has finished and you are not using the editor. Text you had typed there without sending it is lost.
   A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
 const NOT_IN_EDITOR = `On this computer a message cannot get into a chat that is open, in VS Code or in a terminal:
   that chat has to be closed first, and you are asked before it is. Messages to closed chats work.`;

@@ -1,0 +1,259 @@
+// Asking our editor extension to open a chat again.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createReopen } from '../src/server/reopen-chat.mjs';
+import { stopAll, throwawayFolder, track } from './support/cleanup.mjs';
+
+const WIN = { skip: process.platform === 'win32' && 'the feature is off on Windows: it looks for processes with ps' };
+const ID = '11111111-1111-4111-8111-111111111111';
+const BESIDE = '22222222-2222-4222-8222-222222222222', UNKNOWN = '33333333-3333-4333-8333-333333333333';
+after(stopAll);
+
+const IDLE = 'setInterval(() => {}, 1000)';
+// The shell reads from a pipe of the chat's process, so it ends with that process at the latest.
+const SHELL = `
+const shell = require('node:child_process').spawn('/bin/sh', ['-c', 'read line; exit 0'], { stdio: ['pipe', 'ignore', 'ignore'] });
+shell.on('spawn', () => process.stdout.write('runs'));
+shell.on('exit', () => process.stdout.write('ended'));
+process.stdin.on('data', () => shell.stdin.end('x\\n'));
+${IDLE}`;
+const chatProcess = (code = IDLE) => track(spawn(process.execPath, ['-e', code], { stdio: ['pipe', 'pipe', 'inherit'] }));
+
+/** createReopen() with a helper and a listing of the test's own; `made` is changed by a test as it goes. */
+function setup(code, dataDir = throwawayFolder()) {
+  const child = chatProcess(code), transcript = join(dataDir, `${ID}.jsonl`);
+  const tab = { pid: child.pid, id: ID, idle: true, file: join(dataDir, 'listed.json') };
+  const made = { ready: true, tab, others: [], files: { [ID]: transcript } };
+  const reopen = createReopen({
+    dataDir, helper: { possible: true, ready: () => made.ready },
+    openChats: { listing: async () => made.tab, listed: async () => [made.tab, ...made.others] },
+    source: id => made.files[id] ? { file: made.files[id] } : null,
+  });
+  const file = kind => join(dataDir, 'reopen', `${ID}.${kind}`);
+  const there = () => [existsSync(file('ask')), existsSync(file('answer'))];
+  const asked = async () => JSON.parse(await readFile(file('ask'), 'utf8'));
+  const answer = (n, result) => writeFile(file('answer'), JSON.stringify({ n, result }));
+  const step = () => reopen.step({ id: ID });
+  return { reopen, child, made, dataDir, transcript, file, there, asked, answer, step };
+}
+const fakeDate = t => t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+const titled = (file, type, field, title) => writeFile(file, `${JSON.stringify({ type, [field]: title })}\n`);
+
+test('an idle chat is asked for: who, by which process, its title and how long this holds, readable only by the user', WIN, async t => {
+  fakeDate(t);
+  const s = setup();
+  await titled(s.transcript, 'ai-title', 'aiTitle', 'from the transcript');
+  assert.equal(s.reopen.phase(ID), null);
+  assert.equal(await s.step(), true);
+  assert.equal(s.reopen.phase(ID), 'asked');
+  const { n, ...ask } = await s.asked();
+  assert.equal(Number.isInteger(n), true);
+  assert.deepEqual(ask, {
+    id: ID, host: process.pid, list: s.made.tab.file, titles: ['from the transcript'], others: [], until: Date.now() + 10_000,
+  });
+  assert.equal((await stat(s.file('ask'))).mode & 0o777, 0o600);
+  assert.equal((await stat(dirname(s.file('ask')))).mode & 0o777, 0o700);
+  assert.equal(existsSync(`${s.file('ask')}.tmp`), false);
+});
+
+test('the other chats of the same window are told, with their title and whether they rest', WIN, async () => {
+  const s = setup(), beside = chatProcess(), unknown = chatProcess();
+  const elsewhere = join(throwawayFolder(), 'beside.jsonl');
+  s.made.files[BESIDE] = elsewhere;
+  await titled(elsewhere, 'custom-title', 'customTitle', 'beside');
+  await titled(join(s.dataDir, `${UNKNOWN}.jsonl`), 'last-prompt', 'lastPrompt', 'next to the own transcript');
+  s.made.others = [
+    { pid: beside.pid, id: BESIDE, idle: true, file: 'beside.json' },
+    { pid: unknown.pid, id: UNKNOWN, idle: false, file: 'unknown.json' },
+    { pid: process.pid, id: 'of another window', idle: true, file: 'other.json' },
+  ];
+  assert.equal(await s.step(), true);
+  assert.deepEqual((await s.asked()).others, [
+    { list: 'beside.json', rests: true, titles: ['beside'] },
+    { list: 'unknown.json', rests: false, titles: ['next to the own transcript'] },
+  ]);
+});
+
+test('a chat that is not idle is not asked for, and it is tried again', WIN, async () => {
+  const s = setup();
+  s.made.tab.idle = false;
+  assert.equal(await s.step(), true);
+  assert.equal(await s.step(), true);
+  assert.deepEqual([existsSync(s.file('ask')), s.reopen.phase(ID)], [false, null]);
+  s.made.tab.idle = true;
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), true);
+});
+
+test('a command of the agent that still runs in a shell holds the question back', WIN, async () => {
+  const s = setup(SHELL);
+  assert.equal(String((await once(s.child.stdout, 'data'))[0]), 'runs');
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), false);
+  const ended = once(s.child.stdout, 'data');
+  s.child.stdin.write('end');
+  assert.equal(String((await ended)[0]), 'ended');
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), true);
+});
+
+test('the shell in which Claude Code watches the files for git does not hold it back', WIN, async () => {
+  const watch = SHELL.replace("'read line; exit 0']", "'read line; exit 0', 'sh', 'git', 'fsmonitor--daemon', 'run']");
+  assert.notEqual(watch, SHELL);
+  const s = setup(watch);
+  await once(s.child.stdout, 'data');
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), true);
+});
+
+test('an agent in the background that wrote within the last minute holds the question back', WIN, async () => {
+  const s = setup(), dir = join(s.dataDir, ID, 'subagents'), agent = join(dir, 'agent-1.jsonl');
+  await mkdir(dir, { recursive: true });
+  await writeFile(agent, '{}\n');
+  const wrote = async ago => utimes(agent, new Date(Date.now() - ago), new Date(Date.now() - ago));
+  await wrote(50_000);
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), false);
+  await wrote(70_000);
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), true);
+});
+
+test('a shell that was not given a command does not hold it back', WIN, async () => {
+  const bare = SHELL.replace("['-c', 'read line; exit 0']", '[]');
+  assert.notEqual(bare, SHELL);
+  const s = setup(bare);
+  await once(s.child.stdout, 'data');
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), true);
+});
+
+test('it cannot be asked for: no helper, not listed, or its process is gone', WIN, async () => {
+  const s = setup();
+  s.made.ready = false;
+  assert.equal(await s.step(), false);
+  s.made.ready = true;
+  const { tab } = s.made;
+  s.made.tab = null;
+  assert.equal(await s.step(), false);
+  s.made.tab = tab;
+  const gone = once(s.child, 'exit');
+  s.child.kill('SIGKILL');
+  await gone;
+  assert.equal(await s.step(), false);
+  assert.equal(existsSync(s.file('ask')), false);
+});
+
+test('without a helper it is not possible at all', async () => {
+  const reopen = createReopen({ dataDir: throwawayFolder(), helper: null, openChats: {}, source: () => null });
+  assert.equal(reopen.possible, false);
+  assert.equal(await reopen.step({ id: ID }), false);
+  assert.equal(setup().reopen.possible, true);
+});
+
+test('while the helper is being installed nothing is asked, and it is tried again', WIN, async () => {
+  const s = setup();
+  s.made.ready = null;
+  assert.equal(await s.step(), true);
+  assert.deepEqual([existsSync(s.file('ask')), s.reopen.phase(ID)], [false, null]);
+  s.made.ready = true;
+  assert.equal(await s.step(), true);
+  assert.equal(existsSync(s.file('ask')), true);
+});
+
+test('a helper that goes away takes the question with it', WIN, async () => {
+  const s = setup();
+  await s.step();
+  s.made.ready = false;
+  assert.equal(await s.step(), false);
+  assert.deepEqual([s.there(), s.reopen.phase(ID)], [[false, false], null]);
+});
+
+for (const result of ['at-work', 'in-use', 'too-late']) {
+  test(`the answer ${result}: asked again only after 10 s, with a new number`, WIN, async t => {
+    fakeDate(t);
+    const s = setup();
+    await s.step();
+    const first = (await s.asked()).n;
+    await s.answer(first, result);
+    assert.equal(await s.step(), true);
+    assert.equal(s.reopen.phase(ID), null);
+    t.mock.timers.tick(9000);
+    assert.equal(await s.step(), true);
+    assert.equal((await s.asked()).n, first);
+    t.mock.timers.tick(2000);
+    assert.equal(await s.step(), true);
+    assert.notEqual((await s.asked()).n, first);
+    assert.equal(existsSync(s.file('answer')), false, 'the old answer is gone');
+  });
+}
+
+for (const result of ['no-tab', 'not-sure', 'failed', 'not-closed']) {
+  test(`the answer ${result}: it will not work, and nothing is left to act on`, WIN, async () => {
+    const s = setup();
+    await s.step();
+    await s.answer((await s.asked()).n, result);
+    assert.equal(await s.step(), false);
+    assert.deepEqual([s.there(), s.reopen.phase(ID)], [[false, false], null]);
+  });
+}
+
+test('an answer to an earlier question is ignored, and no answer within 20 s means it will not work', WIN, async t => {
+  fakeDate(t);
+  const s = setup();
+  await s.step();
+  const { n } = await s.asked();
+  await s.answer(n - 1, 'failed');
+  t.mock.timers.tick(19_000);
+  assert.equal(await s.step(), true);
+  t.mock.timers.tick(2000);
+  assert.equal(await s.step(), false);
+  assert.deepEqual([s.there(), s.reopen.phase(ID)], [[false, false], null]);
+});
+
+test('done: it is opening for 30 s, and when the chat does not come back by then it will not work', WIN, async t => {
+  fakeDate(t);
+  const s = setup();
+  await s.step();
+  t.mock.timers.tick(10_000);
+  await s.answer((await s.asked()).n, 'done');
+  assert.equal(await s.step(), true);
+  assert.equal(s.reopen.phase(ID), 'opening');
+  t.mock.timers.tick(29_000);
+  assert.equal(await s.step(), true, 'counted from the answer, not from the question');
+  assert.equal(s.reopen.phase(ID), 'opening');
+  t.mock.timers.tick(2000);
+  assert.equal(s.reopen.phase(ID), null);
+  assert.equal(await s.step(), false);
+  assert.deepEqual(s.there(), [false, false]);
+});
+
+test('over() removes the question and the answer, and a later step asks anew', WIN, async () => {
+  const s = setup();
+  await s.step();
+  const { n } = await s.asked();
+  await s.answer(n, 'done');
+  await s.reopen.over(ID);
+  assert.deepEqual([s.there(), s.reopen.phase(ID)], [[false, false], null]);
+  await s.reopen.over(ID);
+  assert.equal(await s.step(), true);
+  assert.notEqual((await s.asked()).n, n);
+});
+
+test('nothing of an earlier run is left, and stop() leaves nothing either', WIN, async () => {
+  const dataDir = throwawayFolder(), dir = join(dataDir, 'reopen');
+  await mkdir(dir);
+  await writeFile(join(dir, `${BESIDE}.ask`), '{}');
+  const s = setup(undefined, dataDir);
+  for (let i = 0; i < 100 && existsSync(dir); i++) await new Promise(done => { setTimeout(done, 10); });
+  assert.equal(existsSync(dir), false);
+  await s.step();
+  assert.equal(existsSync(s.file('ask')), true);
+  await s.reopen.stop();
+  assert.deepEqual([existsSync(dir), s.reopen.phase(ID)], [false, null]);
+});

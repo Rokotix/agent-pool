@@ -9,6 +9,7 @@ import { createOpenChats } from './open-chats.mjs';
 import { createOpenElsewhere } from './open-elsewhere.mjs';
 import { createRoutes } from './routes.mjs';
 import { createEntering } from './telegram-entering.mjs';
+import { createReopen } from './reopen-chat.mjs';
 import { createTabs } from './telegram-tabs.mjs';
 import { createUnsent } from './telegram-unsent.mjs';
 import { createWaiting } from './telegram-waiting.mjs';
@@ -25,12 +26,14 @@ const OFF = 'writing to agents is off. Open Agent Pool again to turn it on.', ST
  * @param telegram   createTelegram(), used only once a message or an event comes
  * @param proxyPort  async () => the proxy's port, null while it is off
  * @param wrapTaken  () => names of the editors with a process wrapper of the user's own
+ * @param helper     createEditorHelper()
  * @param reaches    () => whether chats in the other connected editors can be written to
  */
-export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, reaches = () => true }) {
+export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, reaches = () => true, helper = null }) {
   const sock = join(dataDir, DOOR);
   const lines = new Map();     // chat id -> the last thing to do in it
-  const waiting = createWaiting(), unsent = createUnsent({ dataDir, notice: (...told) => telegram.notice(...told) });
+  const notice = (...told) => telegram.notice(...told), chatOf = id => chats.get(id) || { id };
+  const waiting = createWaiting(), unsent = createUnsent({ dataDir, notice });
   const entering = createEntering({ withdraw: id => routes.withdraw(STOPPED, id) });
   let movedAt = null, era = 0, quitting = false;
 
@@ -66,8 +69,8 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
   });
   const openChats = createOpenChats({ dataDir });
   const elsewhere = createOpenElsewhere({ chats, telegram, openChats, reachable: () => reaches() && !wrapTaken().length });
-  const tabs = createTabs({ routes, openChats, waiting, ready: chat => sendKept(chat), notice: (...told) => telegram.notice(...told) });
-  const chatOf = id => chats.get(id) || { id };
+  const reopen = createReopen({ dataDir, helper, openChats, source: chats.source });
+  const tabs = createTabs({ routes, openChats, waiting, reopen, notice, ready: chat => sendKept(chat) });
 
   /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */
   function inLine(id, n, run) {
@@ -138,9 +141,9 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
     const src = chats.source(chat.id);
     if (!src) throw new Error('its transcript is no longer on this computer.');
     if (src.kind !== 'claude') throw new Error('Codex chats can only be read here. Claude Code chats take messages.');
+    if (tabs.has(chat.id) && waiting.has(chat.id)) return onceReopened(chat, msg, way);      // in the order they were sent
     if (routes.has(chat.id)) return intoEditor(chat, waiting.before(chat.id, msg, way), way);
     if (runner.busy(chat.id)) return later(chat, msg, way);
-    if (tabs.has(chat.id) && waiting.has(chat.id)) return onceReopened(chat, msg, way);      // in the order they were sent
     const port = await proxyPort();
     if (!port) throw new Error('the proxy is off.');
     const state = await openChats.state(chat.id);
@@ -185,6 +188,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
         if (quit) unsent.quit(chatOf(id), n);
         else if (n > 1) entering.takeBack(id).then(lost => { if (lost) unsent.off(chatOf(id), lost); });
       });
+      reopen.stop();
       routes.withdraw(OFF);
       runner.close();
     },

@@ -1,34 +1,61 @@
-// Chats that are open in an editor since before messages from Telegram could get in there. Their messages are kept, and go
-// in by themselves once the editor has opened the chat again, or it is open nowhere any more.
+// Chats that are open in an editor since before messages from Telegram could get in there. Their messages are kept. Our
+// extension opens the chat again (reopen-chat.mjs), or else the user does, and they go in by themselves. They also go when it is
+// open nowhere any more.
 
 const LOOK_MS = 2000;
 const CLOSED_MS = 10_000;        // an editor that loads its window again has the chat closed for a moment
-const FROM_BEFORE = 'Kept for now. This chat has been open in the editor since before Telegram was linked, so nothing can get '
-  + 'into it yet. Reload the editor\'s window once (Command Palette: Developer: Reload Window) and your message goes in by itself. '
+const LONG_MS = 5 * 60_000;
+const BY_ITSELF = 'Kept for a moment. This chat was opened in the editor before Telegram was linked, so it is opened there once more, by '
+  + 'itself: as soon as the agent has finished and nobody is typing in the editor. Then your message goes in.';
+const NOT_YET = 'Still kept: the agent is at work in this chat, or somebody is using the editor. It goes in by itself after that. '
+  + 'To send it now, reload the editor\'s window. That stops what the agent is doing.';
+const BY_HAND = 'This chat has been open in the editor since before Telegram was linked, and it could not be opened again by itself. Your '
+  + 'message is kept. Reload the editor\'s window once (Command Palette: Developer: Reload Window) and it goes in. '
   + 'After that, messages always go straight in.';
 
-/** @param ready (chat): what is kept for it can go @param notice (chat, text, id) tells the user, with a Stop button */
-export function createTabs({ routes, openChats, waiting, ready, notice }) {
-  const tabs = new Map();        // chat id -> { chat, closedAt }
-  let timer = null, looking = false;
+/**
+ * @param reopen createReopen() @param ready (chat): what is kept for it can go
+ * @param notice (chat, text, id) tells the user, with a Stop button
+ */
+export function createTabs({ routes, openChats, waiting, reopen, ready, notice }) {
+  const tabs = new Map();        // chat id -> { chat, since, closedAt, byHand, late, looking }
+  let timer = null;
 
+  async function openAgain(tab) {
+    if (tab.byHand) return;
+    const { id } = tab.chat, goes = await reopen.step(tab.chat).catch(() => reopen.over(id).then(() => false, () => false));
+    const late = !tab.late && Date.now() - tab.since >= LONG_MS;
+    tab.byHand = !goes;
+    tab.late ||= late;
+    if (waiting.has(tab.chat.id) && (late || !goes)) notice(tab.chat, goes ? NOT_YET : BY_HAND, tab.chat.id);
+  }
   async function canGo(tab) {
+    if (reopen.phase(tab.chat.id) === 'asked') await openAgain(tab);
+    const phase = reopen.phase(tab.chat.id);
+    if (phase === 'asked') return false;          // the tab it is in now may be closed
     if (routes.has(tab.chat.id)) return true;
-    if (await openChats.state(tab.chat.id) === 'open') tab.closedAt = null;
-    else tab.closedAt ??= Date.now();
+    if (phase === 'opening') return false;
+    if (await openChats.state(tab.chat.id) !== 'open') tab.closedAt ??= Date.now();
+    else {
+      tab.closedAt = null;
+      await openAgain(tab);
+    }
     return tab.closedAt !== null && Date.now() - tab.closedAt >= CLOSED_MS;
   }
-  async function look() {
-    if (looking) return;
-    looking = true;
-    try {
-      for (const [id, tab] of tabs) {
-        const go = waiting.has(id) && await canGo(tab);
-        if (waiting.has(id) && !go) continue;
-        tabs.delete(id);
-        if (go) ready(tab.chat);
-      }
-    } finally { looking = false; }
+  async function lookAt(id, tab) {
+    const go = waiting.has(id) && await canGo(tab);
+    if (waiting.has(id) && !go) return;
+    tabs.delete(id);
+    if (go) ready(tab.chat);          // at once, or a message sent meanwhile would overtake what is kept
+    reopen.over(id).catch(() => {});
+  }
+  /** Each chat for itself: one that takes long does not hold up another. */
+  function look() {
+    for (const [id, tab] of tabs) {
+      if (tab.looking) continue;
+      tab.looking = true;
+      lookAt(id, tab).catch(e => console.error(`A chat to open again: ${e.message}`)).finally(() => { tab.looking = false; });
+    }
     if (tabs.size) return;
     clearInterval(timer);
     timer = null;
@@ -37,8 +64,9 @@ export function createTabs({ routes, openChats, waiting, ready, notice }) {
     has: id => tabs.has(id),
     keep(chat, msg) {
       waiting.keep(chat.id, msg);
-      notice(chat, tabs.has(chat.id) ? 'Kept too. It goes in after the one before.' : FROM_BEFORE, chat.id);
-      if (!tabs.has(chat.id)) tabs.set(chat.id, { chat, closedAt: null });
+      const kept = tabs.has(chat.id), byHand = !reopen.possible;
+      if (!kept) tabs.set(chat.id, { chat, since: Date.now(), closedAt: null, byHand, late: false, looking: false });
+      notice(chat, kept ? 'Kept too. It goes in after the one before.' : byHand ? BY_HAND : BY_ITSELF, chat.id);
       timer ??= setInterval(look, LOOK_MS).unref();
     },
   };

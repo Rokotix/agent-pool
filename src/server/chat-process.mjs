@@ -1,0 +1,33 @@
+// What runs in and beside the process of an open Claude Code chat: whether it can be ended without stopping any work.
+
+import { execFile } from 'node:child_process';
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const FRESH_MS = 60_000;         // an agent of the chat wrote something this recently: it is at work
+
+/** Every process of this computer: Map of pid -> { parent, line }. Null when they cannot be listed. */
+export async function processes() {
+  const list = () => new Promise(done => {
+    execFile('ps', ['-axwwo', 'pid=,ppid=,command='], { timeout: 5000, maxBuffer: 3e7 }, (e, out) => done(e ? null : String(out)));
+  });
+  const out = await list() ?? await list();       // a computer under load can be too slow once
+  if (out === null) return null;
+  const found = out.split('\n').map(line => line.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/)).filter(Boolean);
+  return new Map(found.map(([, pid, parent, line]) => [Number(pid), { parent: Number(parent), line }]));
+}
+/** A command of the agent: a shell given what to run. The one that watches the files for git is Claude Code's own, and stays. */
+const isCommand = line => /^(\S*\/)?-?(sh|bash|zsh|fish)\s+(-\S+\s+)*-\w*c\s/.test(line) && !/\sfsmonitor--daemon\s+run\s*$/.test(line);
+
+/** Whether agents that the chat started in the background are at work. @param transcript the chat's own file */
+async function agentsAtWork(transcript) {
+  const dir = join(transcript.replace(/\.jsonl$/, ''), 'subagents');
+  const names = await readdir(dir).catch(() => []);
+  const times = await Promise.all(names.map(name => stat(join(dir, name)).then(s => s.mtimeMs, () => 0)));
+  return times.some(at => Date.now() - at < FRESH_MS);
+}
+/** Whether a chat does nothing at all now. @param open its entry in Claude Code's list @param all processes() */
+export async function rests(open, all, transcript) {
+  if (!open.idle || [...all.values()].some(p => p.parent === open.pid && isCommand(p.line))) return false;
+  return !await agentsAtWork(transcript);
+}
