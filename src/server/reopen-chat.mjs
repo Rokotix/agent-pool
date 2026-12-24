@@ -3,23 +3,31 @@
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { isUnder, processes, rests } from './chat-process.mjs';
+import { codexRuns, isUnder, processes, rests } from './chat-process.mjs';
 import { titlesOf } from './chat-titles.mjs';
 
 const VALID_MS = 10_000;         // the extension looks every second. Later it no longer acts on what was asked
 const ANSWER_MS = 20_000;
 const OPENS_MS = 30_000;         // from the answer until Claude Code has the chat
 const AGAIN_MS = 4000;           // after somebody was using the editor
+const CODEX_MS = 10 * 60_000;    // a turn without an answer that nothing was heard of for longer is over
 const LATER = ['at-work', 'in-use', 'too-late'];
+
+function isAlive(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch (e) { return e.code === 'EPERM'; }
+}
 
 /**
  * @param helper createEditorHelper(), or null @param openChats createOpenChats()
- * @param source (id) => what is known of a chat, as createChats().source(): its `file` is the transcript
+ * @param chats createChats(): the `file` of a chat's source() is its transcript
  */
-export function createReopen({ dataDir, helper, openChats, source }) {
-  const dir = join(dataDir, 'reopen'), asked = new Map();       // chat id -> { n, at, doneAt }
+export function createReopen({ dataDir, helper, openChats, chats }) {
+  const dir = join(dataDir, 'reopen'), asked = new Map();       // chat id -> { n, host, at, doneAt }
   const notBefore = new Map();                                  // chat id -> when it is asked for again
-  const transcript = id => source(id)?.file || '';
+  const stuck = new Set();       // opened again without getting a way in: once more would not help
+  const transcript = id => chats.source(id)?.file || '';
   const clear = () => rm(dir, { recursive: true, force: true }).catch(() => {});
   const cleared = clear();                                      // nothing of an earlier run is acted on
   let count = Date.now();
@@ -33,14 +41,21 @@ export function createReopen({ dataDir, helper, openChats, source }) {
       return { list: other.file, rests: await rests(other, all, file), titles: await titlesOf(file) };
     }));
   }
+  /** Whether Codex is at work in an editor. It would end with the window, and in which window it is, is not known. */
+  async function codexWorks() {
+    const known = chats.list().filter(c => c.agent === 'Codex' && c.where === 'IDE' && Date.now() - c.lastSeen < CODEX_MS);
+    const last = await Promise.all(known.map(async c => c.active || (await chats.conversation(c.id))?.turns.at(-1)));
+    return last.some(turn => turn === true || turn && !turn.answer && !turn.stopped);
+  }
   async function ask(tab, host, all) {
     const n = ++count, { id, file: list } = tab, file = join(dir, `${id}.ask`);
     const about = { n, id, host, list, titles: await titlesOf(transcript(id)), others: await beside(tab, host, all) };
+    about.othersWork = codexRuns(all, host) || await codexWorks();
     await cleared;
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await rm(join(dir, `${id}.answer`), { force: true });
     await writeFile(`${file}.tmp`, JSON.stringify({ ...about, until: Date.now() + VALID_MS }), { mode: 0o600 });
-    asked.set(id, { n, at: Date.now(), doneAt: null });
+    asked.set(id, { n, host, at: Date.now(), doneAt: null });
     await rename(`${file}.tmp`, file);
   }
   async function answerTo(id, n) {
@@ -52,14 +67,23 @@ export function createReopen({ dataDir, helper, openChats, source }) {
   /** Asks once the chat is at rest. False when it cannot be asked for at all. */
   async function begin(id) {
     if (Date.now() < notBefore.get(id)) return true;
+    if (stuck.has(id)) return false;
     const tab = await openChats.listing(id), all = tab && await processes(), host = all?.get(tab.pid)?.parent;
     if (!host) return false;
     if (await rests(tab, all, transcript(id))) await ask(tab, host, all);
     return true;
   }
   async function goOn(id, was) {
-    if (was.doneAt) return Date.now() - was.doneAt < OPENS_MS;
+    if (was.doneAt) {
+      if (Date.now() - was.doneAt < OPENS_MS) return true;
+      stuck.add(id);
+      return false;
+    }
     const result = await answerTo(id, was.n);
+    if (!result && !isAlive(was.host)) {           // its window was loaded again for another chat
+      asked.delete(id);
+      return true;
+    }
     if (!result) return Date.now() - was.at < ANSWER_MS;
     if (result === 'done') was.doneAt = Date.now();
     if (LATER.includes(result)) {

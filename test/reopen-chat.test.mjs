@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { codexRuns } from '../src/server/chat-process.mjs';
 import { createReopen } from '../src/server/reopen-chat.mjs';
 import { stopAll, throwawayFolder, track } from './support/cleanup.mjs';
 
@@ -28,11 +29,14 @@ const chatProcess = (code = IDLE) => track(spawn(process.execPath, ['-e', code],
 function setup(code, dataDir = throwawayFolder()) {
   const child = chatProcess(code), transcript = join(dataDir, `${ID}.jsonl`);
   const tab = { pid: child.pid, id: ID, idle: true, file: join(dataDir, 'listed.json') };
-  const made = { ready: true, tab, others: [], files: { [ID]: transcript } };
+  const made = { ready: true, tab, others: [], known: [], turns: [], files: { [ID]: transcript } };
   const reopen = createReopen({
     dataDir, helper: { possible: true, ready: () => made.ready },
     openChats: { listing: async () => made.tab, listed: async () => [made.tab, ...made.others] },
-    source: id => made.files[id] ? { file: made.files[id] } : null,
+    chats: {
+      source: id => made.files[id] ? { file: made.files[id] } : null,
+      list: () => made.known, conversation: async () => ({ turns: made.turns }),
+    },
   });
   const file = kind => join(dataDir, 'reopen', `${ID}.${kind}`);
   const there = () => [existsSync(file('ask')), existsSync(file('answer'))];
@@ -54,7 +58,7 @@ test('an idle chat is asked for: who, by which process, its title and how long t
   const { n, ...ask } = await s.asked();
   assert.equal(Number.isInteger(n), true);
   assert.deepEqual(ask, {
-    id: ID, host: process.pid, list: s.made.tab.file, titles: ['from the transcript'], others: [], until: Date.now() + 10_000,
+    id: ID, host: process.pid, list: s.made.tab.file, titles: ['from the transcript'], others: [], othersWork: false, until: Date.now() + 10_000,
   });
   assert.equal((await stat(s.file('ask'))).mode & 0o777, 0o600);
   assert.equal((await stat(dirname(s.file('ask')))).mode & 0o777, 0o700);
@@ -86,6 +90,59 @@ test('another chat that was started through our program is one of the same windo
   s.made.others = [{ pid, id: BESIDE, idle: false, file: 'beside.json' }];
   assert.equal(await s.step(), true);
   assert.deepEqual((await s.asked()).others, [{ list: 'beside.json', rests: false, titles: [] }]);
+});
+
+const CODEX = { id: 'c', agent: 'Codex', where: 'IDE', active: false };
+for (const [what, chat, turns, works] of [
+  ['answers just now', { active: true }, [], true],
+  ['has not answered yet', {}, [{ user: 'x' }], true],
+  ['has answered', {}, [{ user: 'x', answer: 'y' }], false],
+  ['was stopped', {}, [{ user: 'x', stopped: true }], false],
+  ['was not heard of for long', { lastSeen: 0 }, [{ user: 'x' }], false],
+  ['runs in a terminal', { where: 'CLI', active: true }, [], false],
+]) {
+  test(`a Codex that ${what}: ${works ? 'told' : 'not told'} as one at work`, WIN, async () => {
+    const s = setup();
+    s.made.known = [{ ...CODEX, lastSeen: Date.now(), ...chat }];
+    s.made.turns = turns;
+    await s.step();
+    assert.equal((await s.asked()).othersWork, works);
+  });
+}
+
+test('a Codex in the window that runs a command is at work, wherever its requests go', () => {
+  const all = (...lines) => new Map(lines.map(([pid, parent, line]) => [pid, { parent, line }]));
+  const codex = [20, 10, '/x/bin/codex app-server'];
+  assert.equal(codexRuns(all(codex), 10), false);
+  assert.equal(codexRuns(all(codex, [30, 20, '/usr/bin/sandbox-exec -p x'], [40, 30, '/bin/zsh -lc npm test']), 10), true);
+  assert.equal(codexRuns(all(codex, [30, 20, '/bin/zsh -lc npm test']), 11), false, 'in another window');
+});
+
+test('opened again without getting a way in: not opened a second time for the next message', WIN, async t => {
+  fakeDate(t);
+  const s = setup();
+  await s.step();
+  await s.answer((await s.asked()).n, 'done');
+  await s.step();
+  t.mock.timers.tick(31_000);
+  assert.equal(await s.step(), false);
+  assert.equal(await s.step(), false);
+  assert.deepEqual(s.there(), [false, false]);
+});
+
+test('a window that is gone before it answered is not waited for', WIN, async () => {
+  const between = chatProcess(`const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'],
+    { stdio: 'ignore', detached: true }); c.on('spawn', () => process.stdout.write(String(c.pid))); ${IDLE}`);
+  const pid = Number((await once(between.stdout, 'data'))[0]), s = setup();
+  s.made.tab.pid = pid;
+  try {
+    await s.step();
+    assert.equal(s.reopen.phase(ID), 'asked');
+    between.kill('SIGKILL');
+    await once(between, 'exit');
+    assert.equal(await s.step(), true);
+    assert.equal(s.reopen.phase(ID), null);
+  } finally { process.kill(pid, 'SIGKILL'); }
 });
 
 test('a chat that is not idle is not asked for, and it is tried again', WIN, async () => {

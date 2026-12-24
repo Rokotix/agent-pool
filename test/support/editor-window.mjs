@@ -84,7 +84,7 @@ function editor() {
   }
   return Object.assign(world, { groups, add, show, commands: { executeCommand } }, {
     window: {
-      tabGroups, state: { focused: false }, activeTextEditor: undefined,
+      tabGroups, state: { focused: false }, activeTextEditor: undefined, terminals: [],
       showTextDocument: (document, column) => {
         world.shown.push({ document, column });
         return Promise.resolve();
@@ -102,9 +102,11 @@ export function start(t, { setting } = {}) {
   world.debug = { activeDebugSession: undefined };
   world.tasks = { taskExecutions: [] };
   world.hotExit = 'onExit';
+  world.keepsTerminals = true;
   world.workspace = {
-    textDocuments: [],
+    textDocuments: [], notebookDocuments: [],
     getConfiguration: section => {
+      if (section === 'terminal.integrated') return { get: () => world.keepsTerminals };
       if (section === 'files') return { get: key => key === 'hotExit' ? world.hotExit : undefined };
       assert.equal(section, 'claudeCode');
       return { inspect: key => {

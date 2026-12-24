@@ -69,7 +69,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
   });
   const openChats = createOpenChats({ dataDir });
   const elsewhere = createOpenElsewhere({ chats, telegram, openChats, reachable: () => reaches() && !wrapTaken().length });
-  const reopen = createReopen({ dataDir, helper, openChats, source: chats.source });
+  const reopen = createReopen({ dataDir, helper, openChats, chats });
   const tabs = createTabs({ routes, openChats, waiting, reopen, notice, ready: chat => sendKept(chat) });
 
   /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */

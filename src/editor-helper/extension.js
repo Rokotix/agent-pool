@@ -9,9 +9,10 @@ const { basename, dirname, join } = require('node:path');
 const vscode = require('vscode');
 
 const LOOK_MS = 1000, SHOWN_MS = 400;
-const QUIET_MS = 10_000;        // the window is in front, but nobody has touched the computer
-const BEHIND_MS = 2000;         // another program is in front: whoever wrote from the phone or there is not typing here
-const RELOAD = 'reload', OPEN = 'claude-vscode.editor.open', CHAT = /claudeVSCodePanel/, ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const QUIET_MS = 10_000;        // the window is in front, but nobody touches the computer
+const BEHIND_MS = 2000;         // another program is in front: whoever wrote the message is not typing here
+const RELOAD = 'reload';
+const OPEN = 'claude-vscode.editor.open', CHAT = /claudeVSCodePanel/, ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const sleep = ms => new Promise(done => { setTimeout(done, ms); });
 const groups = () => vscode.window.tabGroups;
 const front = () => groups().activeTabGroup.activeTab;
@@ -78,7 +79,10 @@ async function obstacle({ list, others, until }, tab) {
 const tabless = new Set();      // looked for once: not shown again and again while something else is at work
 async function wholeWindow(ask) {
   tabless.add(ask.id);
-  if (vscode.debug.activeDebugSession || vscode.tasks.taskExecutions.length) return 'at-work';
+  if (ask.othersWork || vscode.debug.activeDebugSession || vscode.tasks.taskExecutions.length) return 'at-work';
+  if (vscode.workspace.notebookDocuments.length) return 'notebook';
+  const stay = vscode.workspace.getConfiguration('terminal.integrated').get('enablePersistentSessions') !== false;
+  if (vscode.window.terminals.some(terminal => !stay || 'pty' in terminal.creationOptions)) return 'terminal';
   const kept = vscode.workspace.getConfiguration('files').get('hotExit') !== 'off';
   if (!kept && vscode.workspace.textDocuments.some(document => document.isDirty)) return 'unsaved';
   return await obstacle(ask, null) ?? RELOAD;
@@ -121,12 +125,14 @@ async function reopen(ask) {
 }
 
 const answered = new Set();
+let leaving = false;            // the window is about to be loaded again: nothing else is begun in it
 async function answer(dir, name) {
   const ask = JSON.parse(await readFile(join(dir, name), 'utf8')), key = `${ask.id} ${ask.n}`;
   // Every window sees the file. The chat is in the one whose process started it.
-  if (ask.host !== process.pid || !ID.test(ask.id) || !Array.isArray(ask.others) || answered.has(key)) return;
+  if (ask.host !== process.pid || !ID.test(ask.id) || !Array.isArray(ask.others) || answered.has(key) || leaving) return;
   answered.add(key);
   const result = await reopen(ask).catch(() => 'failed');
+  leaving = result === RELOAD;
   const file = join(dir, `${ask.id}.answer`);
   await writeFile(`${file}.tmp`, JSON.stringify({ n: ask.n, result: result === RELOAD ? 'done' : result }), { mode: 0o600 });
   await rename(`${file}.tmp`, file);

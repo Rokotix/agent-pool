@@ -323,8 +323,8 @@ again whenever the app starts; the page has no switch for them. Turned off throu
   either its window is behind others or nobody has touched the computer for 10 seconds (macOS tells). A tab can hold
   several chats: one that no other tab shows has to be at rest as well. The app writes `data/reopen/<chat>.ask`, valid for 10 seconds;
   the extension in the window that started the chat answers in `<chat>.answer`, and both are removed afterwards.
-  A chat in the side bar has no tab, so the extension reloads the window, once every chat in it is at rest and nothing is
-  debugged or run as a task. Where neither works (Windows, no answer in time) the user is told to reload it.
+  A chat in the side bar has no tab, so the extension reloads the window, once every chat in it is at rest, no Codex is at
+  work in an editor, and nothing is debugged, run as a task, or would be lost (notebooks, terminals that are not kept). Where neither works (Windows, no answer in time) the user is told to reload it.
   The extension is packed into a `.vsix` and installed with the editor's own command line into the editors that start
   Claude Code through our program (`src/server/editor-helper.mjs`), and removed once an editor no longer does:
   disconnected, or writing to agents turned off. Only an editor noted in `data/reopen-chats.json` is changed that way, so

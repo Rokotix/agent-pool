@@ -28,6 +28,10 @@ export function isUnder(all, pid, above) {
 /** A command of the agent: a shell given what to run. The one that watches the files for git is Claude Code's own, and stays. */
 const isCommand = line => /^(\S*\/)?-?(sh|bash|zsh|fish)\s+(-\S+\s+)*-\w*c\s/.test(line) && !/\sfsmonitor--daemon\s+run\s*$/.test(line);
 
+/** Whether a Codex in an editor's window runs a command. @param host the window's process */
+export const codexRuns = (all, host) => [...all].some(([pid, { line }]) => /(^|[\\/])codex(\.exe)?["\s]/.test(line)
+  && isUnder(all, pid, host) && [...all].some(([id, p]) => isCommand(p.line) && isUnder(all, id, pid)));
+
 /** Whether agents that the chat started in the background are at work. @param transcript the chat's own file */
 async function agentsAtWork(transcript) {
   const dir = join(transcript.replace(/\.jsonl$/, ''), 'subagents');

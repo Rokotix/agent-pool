@@ -31,6 +31,13 @@ test('a chat in a tab never has the window loaded again', async t => {
 const BUSY = [
   ['another chat that does not rest', 'at-work', () => {}, it => ({ others: [it.other({ rests: false, title: 'Another chat' })] })],
   ['another chat that began to work', 'at-work', () => {}, it => ({ others: [it.other({ status: 'busy', title: 'Another chat' })] })],
+  ['an agent of another kind at work', 'at-work', () => {}, () => ({ othersWork: true })],
+  ['a notebook', 'notebook', world => { world.workspace.notebookDocuments.push({}); }],
+  ['a terminal drawn by an extension', 'terminal', world => { world.window.terminals.push({ creationOptions: { pty: {} } }); }],
+  ['a terminal that is not kept', 'terminal', world => {
+    world.keepsTerminals = false;
+    world.window.terminals.push({ creationOptions: {} });
+  }],
   ['a program being debugged', 'at-work', world => { world.debug.activeDebugSession = {}; }],
   ['a task that runs', 'at-work', world => { world.tasks.taskExecutions.push({}); }],
   ['a file that would be lost', 'unsaved', world => {
@@ -48,9 +55,10 @@ for (const [what, result, arrange, over = () => ({})] of BUSY) {
   });
 }
 
-test('a file that is not saved but kept by the editor does not hold it back', async t => {
+test('a file and a terminal that the editor keeps do not hold it back', async t => {
   const it = inSideBar(t);
   it.world.workspace.textDocuments.push({ isDirty: true });
+  it.world.window.terminals.push({ creationOptions: {} });
   await answers(it, 'done');
   assert.equal(it.world.reloads, 1);
 });
@@ -70,4 +78,13 @@ test('somebody who came to the window meanwhile keeps it', async t => {
   it.world.onOpen = () => atTheComputer(it.world, 0);
   await answers(it, 'in-use');
   assert.equal(it.world.reloads, 0);
+});
+
+test('once the window is about to be loaded again, nothing else is begun in it', async t => {
+  const it = inSideBar(t);
+  await answers(it, 'done');
+  it.world.chats[ID] = { tab: it.world.add('Fix the login page of the shop', 1), label: 'Fix the login page of the shop' };
+  it.ask();
+  await it.looked();
+  assert.deepEqual([it.world.reloads, it.world.closed], [1, []]);
 });
