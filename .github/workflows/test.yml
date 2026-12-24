@@ -70,4 +70,9 @@ jobs:
           test/telegram-delivery.test.mjs
           test/telegram-take-back.test.mjs
           test/telegram-next-turn.test.mjs
+          test/stopping-the-proxy.test.mjs
+          test/quit-during-renewal.test.mjs
+          test/editor-extension-install.test.mjs
+          test/desktop-update.test.mjs
+          test/proxy-status.test.mjs
       - run: node scripts/try-windows-editor.mjs

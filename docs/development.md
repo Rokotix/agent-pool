@@ -22,7 +22,7 @@ file is created.
 |---|---|
 | `src/server/` | Local HTTP server, started by `server.mjs`; see below |
 | `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
-| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs`), page bridge (`preload.cjs`) |
+| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs` and `download.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |
@@ -175,7 +175,7 @@ From there, nothing else needs doing:
   launch and every 6 hours. When there is a newer version an **Update to vX.Y.Z** button appears in the
   header (the app menu has **Check for Updates…**).
   - **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and
-    restarts.
+    restarts. If the installer does not start, the server is started again and the button says why.
   - **macOS**: Update downloads the new `.zip`, checks its sha512, quits, swaps the app bundle in place
     and opens it again (Squirrel.Mac, electron-updater's way, needs a signed app). If the app is not
     running from a folder it can write to (straight from the dmg or from Downloads), it falls back to
@@ -235,7 +235,20 @@ from before are kept in `data/app-settings.json` and put back when it is turned 
 
 Settings → Rotation → **Stop when out of quota** makes the proxy answer 429 once the chosen accounts are
 out, instead of rotating on (`engine/src/stop-guard.js`, `stopWhenOut` in the config). Claude and Codex
-requests are checked separately. Serving resumes when the quota resets.
+requests are checked separately. Serving resumes when the quota resets. With "all", accounts that need a new
+sign-in count as out; when that is so for every one, the messages say that instead.
+
+## Accounts that share a name
+
+A Claude and a Codex account of one email have the same name. They are told apart by the `id` in the config, which the
+engine also gives in its status and takes in place of a name in every command. The page and Telegram pass the name
+where it is unique, so that the engine's output stays readable, and the id where it is not.
+
+## Ending the proxy
+
+On macOS and Linux the app sends SIGTERM and goes; the engine saves by itself, up to 10 s when a sign-in is being
+renewed. On Windows a signal ends a process at once, and a process takes its children with it. There the engine is
+asked over IPC (`{ type: 'shutdown' }`), and the server and the desktop app wait for it, 14 s at most.
 
 ## Telegram
 
