@@ -188,7 +188,7 @@ From there, nothing else needs doing:
     checks its sha512, opens it and quits; drag Agent Pool onto Applications and choose Replace.
 
 Run the workflow by hand (Actions → Release → Run workflow) for a test build of chosen targets, whose
-files come back as run artifacts, or tick **Publish a release** to release the current version.
+files come back as run artifacts, kept for one day, or tick **Publish a release** to release the current version.
 
 To serve updates from your own server instead, set the repository variable `AP_UPDATE_URL` (or the
 environment variable for a local build) to that folder and upload the release files there, the
