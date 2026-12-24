@@ -28,6 +28,7 @@ export function askProxy(cfg, path) {
       r.on('end', () => {
         try { res(JSON.parse(b)); } catch { res(null); }
       });
+      r.on('close', () => res(null));     // broken off: there is no end then
     });
     req.on('timeout', () => req.destroy());
     req.on('error', () => res(null));
