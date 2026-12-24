@@ -23,14 +23,24 @@ async function load() {
   draw();
 }
 
+// A connected editor whose sign-in to Claude needs a hand. Connecting again settles both.
+const SIGN_IN = {
+  missing: { text: 'Not signed in to Claude here, so the chat asks for it', button: 'Skip sign-in' },
+  unneeded: { text: 'Signed in to Claude here, but not using it', button: 'Use my sign-in' },
+};
 function buttons(ide) {
   const off = label => `<button data-ide-off="${ide.id}">${label}</button>`;
-  if (ide.state === 'connected') return off('Disconnect');
+  const help = SIGN_IN[ide.signIn];
+  if (ide.state === 'connected') {
+    return (help ? `<button class="primary" data-ide-on="${ide.id}">${help.button}</button>` : '') + off('Disconnect');
+  }
   const connect = `<button class="primary" data-ide-on="${ide.id}" ${found.demo ? 'disabled' : ''}>Connect</button>`;
   return connect + (ide.restorable ? off('Restore') : '');
 }
 function note(ide) {
   if (ide.error) return `<span class="err">${esc(ide.error)}</span>`;
+  const help = SIGN_IN[ide.signIn];
+  if (help) return `<span class="warn">${help.text}</span>`;
   if (ide.extension) return `Claude Code ${esc(ide.extension)}`;
   return ide.cli ? 'Connect installs Claude Code' : 'Claude Code not installed';
 }

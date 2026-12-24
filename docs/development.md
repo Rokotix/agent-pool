@@ -170,6 +170,19 @@ installs the Claude Code extension when it is missing and sets `claudeCode.envir
 survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
 `data/ide-backups/`; **Disconnect** restores them. Reload the IDE window afterwards.
 
+The extension asks for a login on a computer that is signed out of Claude, though the proxy needs none. Connect asks the
+extension's own Claude Code (`auth status`, from 2.1.41), and when it is signed out adds `ANTHROPIC_AUTH_TOKEN=agent-pool`, a
+placeholder the proxy replaces by an account's token (`src/server/editor-sign-in.mjs`). It would hide a real sign-in and its
+claude.ai features, so it is never added over one. The Connect page offers to add or remove it when that changes.
+
+## Claude app
+
+Settings → Connect → Desktop app sets up the Claude app's own mode for gateways (`src/server/claude-app.mjs`): an applied entry in
+`configLibrary/`, Developer Mode, and the mode the app opens in, all in its `Claude-3p` folder. It then opens without a sign-in, after
+the user quits and reopens it. The folder of its claude.ai mode is not touched. **Disconnect** puts back what was there, from
+`data/claude-app-state.json`. The folder and the library are documented by Anthropic; `deploymentMode` in
+`claude_desktop_config.json` and `developer_settings.json` were read in version 19.56994, so check them when it stops working.
+
 ## Automatic order
 
 Accounts → **Auto order** sorts the accounts every minute so that quota about to expire unused goes first

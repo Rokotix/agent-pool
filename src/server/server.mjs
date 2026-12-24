@@ -28,6 +28,7 @@ import { checkArgs } from './command-policy.mjs';
 import { childEnv, loadEngine } from './engine.mjs';
 import { CONFIG_PATH, DATA_DIR, DEMO, ENGINE, PROXY_PORT, UI_PORT, checkEnvironment } from './environment.mjs';
 import { createHttpServer } from './http-server.mjs';
+import { createClaudeApp } from './claude-app.mjs';
 import { createIde } from './ide.mjs';
 import { createJobs, runCapture } from './jobs.mjs';
 import { createOverview } from './overview.mjs';
@@ -52,7 +53,9 @@ const syncAwake = () => awake.set(settings.current.keepAwake && proxy.running);
 const proxy = createProxyProcess({ onChange: syncAwake });
 const jobs = createJobs();
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
-const ide = createIde({ dataDir: DATA_DIR, port: async () => (await configuredPort()) ?? PROXY_PORT });
+const proxyPort = async () => (await configuredPort()) ?? PROXY_PORT;
+const ide = createIde({ dataDir: DATA_DIR, port: proxyPort });
+const claudeApp = createClaudeApp({ dataDir: DATA_DIR, port: proxyPort });
 const { telegram, chats, tap, hook, deliver, close: closeTelegram } = createTelegramService({
   ide, overview: () => overview(), pool: () => actions,      // made below, asked for only when a message comes
 });
@@ -87,7 +90,7 @@ const server = createHttpServer([
   ...accountRoutes({ actions }),
   ...remoteRoutes({ remote }),
   ...telegramRoutes({ telegram, chats, deliver, hook }),
-  ...connectRoutes({ rules, ide, hook }),
+  ...connectRoutes({ rules, ide, hook, claudeApp }),
 ]);
 
 async function readFiles() {

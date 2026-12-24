@@ -130,7 +130,7 @@ test('GET /api/ide', async () => {
   assertKeys(r, 'demo port ides supported', 'ide');
   assert.equal(r.demo, true);
   assert(r.ides.some(i => i.id === 'vscode'));
-  for (const i of r.ides) assertKeys(i, 'id name cli running extension settingsPath state current restorable error', i.id);
+  for (const i of r.ides) assertKeys(i, 'id name cli running extension signIn settingsPath state current restorable error', i.id);
 });
 
 test('GET /api/jobs/:id/stream of a finished job', async () => {

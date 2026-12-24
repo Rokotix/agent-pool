@@ -3,21 +3,23 @@
 // The extension reads `claudeCode.environmentVariables` from the IDE's user settings.json
 // and launches Claude Code with those variables. Connecting sets ANTHROPIC_BASE_URL to
 // this pool's proxy (base-URL mode: no CA needed, Claude Code keeps its own login, which
-// the proxy accepts from loopback) and drops the proxy variables another setup may have
-// left there (e.g. HTTPS_PROXY to the main proxy on :3456). Those previous values are
+// the proxy accepts from loopback, or gets a placeholder: editor-sign-in.mjs) and drops
+// the proxy variables another setup may have left there (e.g. HTTPS_PROXY to the main proxy on :3456). Those previous values are
 // saved in data/ide-state.json and put back by disconnect.
 //
 // settings.json is JSONC: it is edited in place, member by member, so the user's comments
 // and formatting survive. A full copy of the file is kept in data/ide-backups/ first.
 
 import { spawn } from 'node:child_process';
-import { readFile, writeFile, mkdir, rename, readdir, stat, copyFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { backupSettings } from './editor-backup.mjs';
+import { EXTENSION_ID, findExtension, installExtension } from './editor-extension.mjs';
+import { settleSignIn, signedIn, signInNote, signInState, withoutPlaceholder } from './editor-sign-in.mjs';
 
-export const EXTENSION_ID = 'anthropic.claude-code';
+export { EXTENSION_ID };
 const KEY = 'claudeCode.environmentVariables';
 const WRAPPER = 'claudeCode.claudeProcessWrapper';
 // Variables that decide where Claude Code sends its traffic. Connect replaces them, disconnect restores them.
@@ -58,14 +60,6 @@ function findCli(ide) {
     for (const e of exts) { const p = join(d, ide.bin + e); if (d && existsSync(p)) return { cli: p, app: null }; }
   }
   return { cli: null, app: null };
-}
-
-async function extensionVersion(ide) {
-  try {
-    const names = await readdir(join(homedir(), ide.ext));
-    const hit = names.filter(n => n.toLowerCase().startsWith(EXTENSION_ID + '-')).sort().pop();
-    return hit ? (hit.slice(EXTENSION_ID.length + 1).match(/^\d+(\.\d+)*/)?.[0] || 'installed') : null;
-  } catch { return null; }
 }
 
 function runningApps() {
@@ -252,27 +246,18 @@ export function createIde({ dataDir, port: getPort }) {
       if (!cli && !hasDir) continue;
       let cur, error = null;
       try { cur = await readSettings(ide); } catch (e) { error = `settings.json could not be read: ${e.message}`; }
+      const extension = await findExtension(ide.ext);
       const d = cur ? describe(cur.entries, port) : { state: 'none', text: '—' };
       out.push({
         id: ide.id, name: ide.name, cli: !!cli,
         running: !!app && ps.includes(app + '/'),
-        extension: await extensionVersion(ide),
+        extension: extension?.version ?? null,
+        signIn: d.state === 'connected' ? await signInState(extension, cur.entries) : null,
         settingsPath: join(userDir(ide), 'settings.json'),
         state: d.state, current: d.text, restorable: !!saved[ide.id], error,
       });
     }
     return { port, ides: out, supported: SUPPORTED };
-  }
-
-  function installExtension(cli) {
-    return new Promise(res => {
-      const c = spawn(cli, ['--install-extension', EXTENSION_ID], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
-      let out = '';
-      const t = setTimeout(() => { c.kill('SIGTERM'); out += '\n(timed out after 3 minutes)'; }, 180_000);
-      c.stdout.on('data', d => { out += d; }); c.stderr.on('data', d => { out += d; });
-      c.on('error', e => { clearTimeout(t); res({ ok: false, out: e.message }); });
-      c.on('close', code => { clearTimeout(t); res({ ok: code === 0, out: out.trim() }); });
-    });
   }
 
   const backup = (ide, text) => backupSettings(join(dataDir, 'ide-backups'), ide.id, text);
@@ -281,7 +266,8 @@ export function createIde({ dataDir, port: getPort }) {
     const ide = byId(id), port = await getPort();
     if (!port) throw new Error('No proxy port in the config.');
     const log = [];
-    if (!(await extensionVersion(ide))) {
+    const installed = await findExtension(ide.ext);
+    if (!installed) {
       const { cli } = findCli(ide);
       if (!cli) log.push(`Claude Code extension is not installed and the ${ide.name} command line was not found: install "${EXTENSION_ID}" from the Extensions panel.`);
       else {
@@ -290,14 +276,16 @@ export function createIde({ dataDir, port: getPort }) {
         if (r.out) log.push(r.out);
         if (!r.ok) log.push(`Could not install the extension automatically: install "${EXTENSION_ID}" from the ${ide.name} Extensions panel.`);
       }
-    } else log.push(`Claude Code extension already installed (${await extensionVersion(ide)}).`);
+    } else log.push(`Claude Code extension already installed (${installed.version}).`);
 
+    // Asked before the file is read to be changed: an answer can take a while.
+    const known = await signedIn(installed || await findExtension(ide.ext), (await readSettings(ide)).entries || []);
     const cur = await readSettings(ide);
     const state = await loadState();
     // Keep the first snapshot: reconnecting must not overwrite the values from before Agent Pool.
     if (!state[ide.id]) state[ide.id] = { previous: cur.entries ? cur.entries.filter(e => MANAGED.has(e.name)) : null, keyExisted: !!cur.entries, at: new Date().toISOString() };
     const keep = (cur.entries || []).filter(e => !MANAGED.has(e.name));
-    const next = [...keep, { name: 'ANTHROPIC_BASE_URL', value: `http://localhost:${port}` }];
+    const next = settleSignIn(known, [...keep, { name: 'ANTHROPIC_BASE_URL', value: `http://localhost:${port}` }]);
     const text = setMember(cur.text, next);
     parseValue(text);                                            // never write something that no longer parses
     const bak = await backup(ide, cur.text);
@@ -305,6 +293,8 @@ export function createIde({ dataDir, port: getPort }) {
     await atomicWrite(cur.path, text);
     await saveState(state);
     log.push(`Wrote ${KEY} in ${cur.path}: ANTHROPIC_BASE_URL=http://localhost:${port}`);
+    const note = signInNote(cur.entries || [], next);
+    if (note) log.push(note);
     if (bak) log.push(`Backup of the previous file: ${bak}`);
     return { ok: true, log };
   }
@@ -314,7 +304,7 @@ export function createIde({ dataDir, port: getPort }) {
     const cur = await readSettings(ide);
     const state = await loadState();
     const snap = state[ide.id];
-    const keep = (cur.entries || []).filter(e => !MANAGED.has(e.name));
+    const keep = withoutPlaceholder(cur.entries || []).filter(e => !MANAGED.has(e.name));
     const restored = [...keep, ...(snap?.previous || [])];
     const next = restored.length || snap?.keyExisted ? restored : null;
     const text = setMember(cur.text, next);

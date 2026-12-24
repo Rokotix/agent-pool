@@ -1,0 +1,52 @@
+// The Claude Code extension of an editor: where it is, which version, and installing it.
+
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { homedir, platform } from 'node:os';
+import { join } from 'node:path';
+
+export const EXTENSION_ID = 'anthropic.claude-code';
+const INSTALL_LIMIT = 180_000;
+const byVersion = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+
+/**
+ * @param folder the editor's extensions folder, under the home folder
+ * @returns { version, program } of the newest one, or null; `program` is its Claude Code, or null
+ */
+export async function findExtension(folder) {
+  const dir = join(homedir(), folder);
+  let names;
+  try { names = await readdir(dir); } catch { return null; }   // the editor has no extensions
+  const name = names.filter(n => n.toLowerCase().startsWith(`${EXTENSION_ID}-`)).sort(byVersion).pop();
+  if (!name) return null;
+  const program = join(dir, name, 'resources', 'native-binary', platform() === 'win32' ? 'claude.exe' : 'claude');
+  return {
+    version: name.slice(EXTENSION_ID.length + 1).match(/^\d+(\.\d+)*/)?.[0] || 'installed',
+    program: existsSync(program) ? program : null,
+  };
+}
+
+/** Installs it with `cli`, the editor's own program. @returns { ok, out } */
+export function installExtension(cli) {
+  return new Promise(res => {
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: undefined };
+    const c = spawn(cli, ['--install-extension', EXTENSION_ID], { stdio: ['ignore', 'pipe', 'pipe'], env });
+    let out = '';
+    const add = d => { out += d; };
+    const t = setTimeout(() => {
+      c.kill('SIGTERM');
+      out += '\n(timed out after 3 minutes)';
+    }, INSTALL_LIMIT);
+    c.stdout.on('data', add);
+    c.stderr.on('data', add);
+    c.on('error', e => {
+      clearTimeout(t);
+      res({ ok: false, out: e.message });
+    });
+    c.on('close', code => {
+      clearTimeout(t);
+      res({ ok: code === 0, out: out.trim() });
+    });
+  });
+}

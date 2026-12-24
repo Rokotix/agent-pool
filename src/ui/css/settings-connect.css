@@ -39,6 +39,7 @@
 }
 .iderow .acts { display: flex; gap: 6px; }
 .iderow .err { color: var(--bad); }
+.iderow .warn { color: var(--warn); }
 
 /* These buttons sit in rows of text, so they are smaller than a page's own */
 [data-panel=connect] button:not(.seg button):not(.iconbtn) {

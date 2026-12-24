@@ -1,4 +1,4 @@
-// API: what the agents on this computer get from the pool: the global rules, and the connection of the IDEs.
+// API: what the agents on this computer get from the pool: the global rules, and the connection of the IDEs and the Claude app.
 
 import { DEMO } from '../environment.mjs';
 import { readBody, send } from '../http-io.mjs';
@@ -6,7 +6,9 @@ import { readBody, send } from '../http-io.mjs';
 const MAX_RULES = 1024 * 1024;   // rules.mjs has the real limit
 const NOT_IN_DEMO = 'Demo mode: connecting an IDE is disabled (it would point the IDE at a proxy that does not run).';
 
-export function connectRoutes({ rules, ide, hook }) {
+const APP_NOT_IN_DEMO = 'Demo mode: connecting the Claude app is disabled (its proxy does not run).';
+
+export function connectRoutes({ rules, ide, hook, claudeApp }) {
   return [
     // Global rules: the proxy adds them to every request (engine/src/pool-rules.js).
     ['GET', '/api/rules', async ({ res }) => send(res, 200, await rules.get())],
@@ -23,6 +25,12 @@ export function connectRoutes({ rules, ide, hook }) {
       const done = await (match[1] === 'connect' ? ide.connect(id) : ide.disconnect(id));
       await hook.wrapEditors().catch(e => done.log.push(`Telegram: ${e.message}`));
       send(res, 200, done);
+    }],
+    // The Claude desktop app: its settings for a gateway (claude-app.mjs).
+    ['GET', '/api/claude-app', async ({ res }) => send(res, 200, { demo: DEMO, ...(await claudeApp.status()) })],
+    ['POST', /^\/api\/claude-app\/(connect|disconnect)$/, async ({ res, match }) => {
+      if (DEMO) return send(res, 409, { error: APP_NOT_IN_DEMO });
+      send(res, 200, await claudeApp[match[1]]());
     }],
   ];
 }
