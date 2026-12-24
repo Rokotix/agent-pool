@@ -9,7 +9,7 @@ import { titlesOf } from './chat-titles.mjs';
 const VALID_MS = 10_000;         // the extension looks every second. Later it no longer acts on what was asked
 const ANSWER_MS = 20_000;
 const OPENS_MS = 30_000;         // from the answer until Claude Code has the chat
-const AGAIN_MS = 10_000;         // after somebody was using the editor
+const AGAIN_MS = 4000;           // after somebody was using the editor
 const LATER = ['at-work', 'in-use', 'too-late'];
 
 /**
@@ -66,7 +66,9 @@ export function createReopen({ dataDir, helper, openChats, source }) {
       asked.delete(id);
       notBefore.set(id, Date.now() + AGAIN_MS);
     }
-    return result === 'done' || LATER.includes(result);
+    const goes = result === 'done' || LATER.includes(result);
+    if (!goes) console.error(`A chat could not be opened again in its editor: ${result}.`);
+    return goes;
   }
   /** It is open again, or no longer wanted: nothing is left that the extension could still act on. */
   async function over(id) {

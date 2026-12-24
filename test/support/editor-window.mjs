@@ -7,7 +7,7 @@ import { throwawayFolder } from './cleanup.mjs';
 
 const require = createRequire(import.meta.url);
 const SOURCE = require.resolve('../../src/editor-helper/extension.js');
-export const QUIET_MS = 30_000, ID = '0f8fad5b-d9cb-469f-a165-70867728950e', TITLE = 'Fix the login page of the shop';
+export const QUIET_MS = 10_000, ID = '0f8fad5b-d9cb-469f-a165-70867728950e', TITLE = 'Fix the login page of the shop';
 const PANEL = 'mainThreadWebview-claudeVSCodePanel', OPEN = 'claude-vscode.editor.open';
 
 // The quiet time and the look every second are not waited for: the clock is moved, and the timers run faster.
@@ -47,7 +47,7 @@ async function until(check, what) {
 
 /** Editor groups with tabs. A chat is { tab }, or null while it is only in the side bar. */
 function editor() {
-  const world = { looks: 0, opened: [], closed: [], shown: [], chats: {}, onOpen: null, closes: true, asked: 0, idleMs: 3_600_000 };
+  const world = { looks: 0, opened: [], closed: [], shown: [], chats: {}, onOpen: null, closes: true, asked: 0, reloads: 0, idleMs: 3_600_000 };
   const groups = [1, 2].map(viewColumn => ({ viewColumn, tabs: [], activeTab: undefined }));
   const tabGroups = { all: groups, activeTabGroup: groups[0], close };
   const show = tab => {
@@ -70,6 +70,10 @@ function editor() {
     return true;
   }
   async function executeCommand(command, id, prompt, column) {
+    if (command === 'workbench.action.reloadWindow') {
+      world.reloads += 1;
+      return;
+    }
     assert.equal(command, OPEN);
     world.opened.push({ id, column });
     const chat = world.chats[id];
@@ -95,8 +99,13 @@ export function start(t, { setting } = {}) {
   mkdirSync(asks);
   writeFileSync(list, JSON.stringify({ status: 'idle' }));
   const program = setting === undefined ? join(dir, 'claude-in-editor.sh') : setting && join(dir, setting);
+  world.debug = { activeDebugSession: undefined };
+  world.tasks = { taskExecutions: [] };
+  world.hotExit = 'onExit';
   world.workspace = {
+    textDocuments: [],
     getConfiguration: section => {
+      if (section === 'files') return { get: key => key === 'hotExit' ? world.hotExit : undefined };
       assert.equal(section, 'claudeCode');
       return { inspect: key => {
         world.looks += 1;

@@ -319,11 +319,12 @@ again whenever the app starts; the page has no switch for them. Turned off throu
   nowhere for 10 seconds (`src/server/telegram-tabs.mjs`).
   The app has such a chat opened again by itself, through a small extension of its own (`src/editor-helper`). It closes the
   chat's tab and opens it anew, so **text typed there and not sent is lost**. Only a chat with a waiting message is
-  touched, and only while its agent is idle with no shell command or background agent running, and either
-  its window has been behind others or nobody has touched the computer (macOS tells) for 30 seconds. A tab can hold
+  touched, and only while its agent is idle with no shell command or background agent running, and
+  either its window is behind others or nobody has touched the computer for 10 seconds (macOS tells). A tab can hold
   several chats: one that no other tab shows has to be at rest as well. The app writes `data/reopen/<chat>.ask`, valid for 10 seconds;
-  the extension in the window that started the chat answers in `<chat>.answer`, and both are removed afterwards. Where that cannot work (a chat in the side bar,
-  Windows, anything unsure, no answer in time) the user is told to reload the editor's window instead.
+  the extension in the window that started the chat answers in `<chat>.answer`, and both are removed afterwards.
+  A chat in the side bar has no tab, so the extension reloads the window, once every chat in it is at rest and nothing is
+  debugged or run as a task. Where neither works (Windows, no answer in time) the user is told to reload it.
   The extension is packed into a `.vsix` and installed with the editor's own command line into the editors that start
   Claude Code through our program (`src/server/editor-helper.mjs`), and removed once an editor no longer does:
   disconnected, or writing to agents turned off. Only an editor noted in `data/reopen-chats.json` is changed that way, so

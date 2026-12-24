@@ -184,7 +184,7 @@ test('a helper that goes away takes the question with it', WIN, async () => {
 });
 
 for (const result of ['at-work', 'in-use', 'too-late']) {
-  test(`the answer ${result}: asked again only after 10 s, with a new number`, WIN, async t => {
+  test(`the answer ${result}: asked again only after 4 s, with a new number`, WIN, async t => {
     fakeDate(t);
     const s = setup();
     await s.step();
@@ -192,7 +192,7 @@ for (const result of ['at-work', 'in-use', 'too-late']) {
     await s.answer(first, result);
     assert.equal(await s.step(), true);
     assert.equal(s.reopen.phase(ID), null);
-    t.mock.timers.tick(9000);
+    t.mock.timers.tick(3000);
     assert.equal(await s.step(), true);
     assert.equal((await s.asked()).n, first);
     t.mock.timers.tick(2000);
@@ -202,7 +202,7 @@ for (const result of ['at-work', 'in-use', 'too-late']) {
   });
 }
 
-for (const result of ['no-tab', 'not-sure', 'failed', 'not-closed']) {
+for (const result of ['unsaved', 'failed', 'not-closed']) {
   test(`the answer ${result}: it will not work, and nothing is left to act on`, WIN, async () => {
     const s = setup();
     await s.step();
