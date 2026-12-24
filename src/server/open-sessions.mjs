@@ -7,26 +7,27 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const WIN = process.platform === 'win32';
-const folder = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions');
+/** Where that list is. */
+export const sessionsFolder = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions');
 
 /**
- * [{ pid, id, editor, started, idle, file, name }], those of processes that ended without tidying up included.
+ * [{ pid, id, editor, started, began, idle, file, name }], those of processes that ended without tidying up included.
  * Null when there is no such list.
  */
 export async function listed() {
   let names;
-  try { names = await readdir(folder()); } catch { return null; }
+  try { names = await readdir(sessionsFolder()); } catch { return null; }
   const all = await Promise.all(names.filter(n => /^\d+\.json$/.test(n)).map(async n => await read(n) ?? sleep(50).then(() => read(n))));
   return all.filter(Boolean);
 }
 const sleep = ms => new Promise(done => { setTimeout(done, ms); });
 async function read(name) {
   try {
-    const file = join(folder(), name);
-    const { pid, sessionId, entrypoint, procStart, status, name: title } = JSON.parse(await readFile(file, 'utf8'));
+    const file = join(sessionsFolder(), name);
+    const { pid, sessionId, entrypoint, procStart, startedAt, status, name: title } = JSON.parse(await readFile(file, 'utf8'));
     if (!Number.isInteger(pid) || typeof sessionId !== 'string') return null;
     const editor = entrypoint ? /vscode/i.test(entrypoint) : null;
-    return { pid, id: sessionId, editor, started: procStart, idle: status === 'idle', file, name: title };
+    return { pid, id: sessionId, editor, started: procStart, began: startedAt, idle: status === 'idle', file, name: title };
   } catch { return null; }         // being written, or just gone
 }
 /** Whether the process is the one in the list, and not a later one with its id. Only macOS writes a time to compare. */

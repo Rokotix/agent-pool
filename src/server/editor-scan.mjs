@@ -82,10 +82,12 @@ export async function onPath(bin) {
   }
   return null;
 }
+/** Its command line: in its own folders, or on the PATH when that leads there. Another program can have the same name. */
 async function cliOf({ program, root }, bin) {
   const file = WIN ? `${bin}.cmd` : bin;
   for (const dir of [join(root, 'bin'), join(program, 'bin')]) if (await exists(join(dir, file))) return join(dir, file);
-  return onPath(bin);
+  const other = await onPath(bin), real = other && await realpath(other).catch(() => null);
+  return real?.startsWith(program + sep) ? other : null;
 }
 
 /**
@@ -99,7 +101,8 @@ export async function scanEditors(known = []) {
   for (const [i, product] of products.entries()) {
     if (!product || found.has(product.dir)) continue;
     const place = places[i], real = await realpath(place.program).catch(() => place.program);
-    found.set(product.dir, { ...product, cli: await cliOf(place, product.bin), program: real + sep, root: await realpath(place.root) });
+    const cli = await cliOf({ program: real, root: place.root }, product.bin);
+    found.set(product.dir, { ...product, cli, program: real + sep, root: await realpath(place.root) });
   }
   return [...found.values()];
 }

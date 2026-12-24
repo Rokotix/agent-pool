@@ -17,8 +17,13 @@ globalThis.TOKEN = 'made-up';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 let ide = null, answer = { ok: true, log: [], extension: true };
 const asked = [];
+let states = {}, lists = 0;
 globalThis.fetch = async (path, options) => {
-  if (options?.method !== 'POST') return page();
+  if (path.endsWith('/switching')) return new Response(JSON.stringify(states));
+  if (options?.method !== 'POST') {
+    lists += 1;
+    return page();
+  }
   asked.push([path, JSON.parse(options.body)]);
   return new Response(JSON.stringify(answer));
 };
@@ -82,7 +87,30 @@ test('Claude Code that could not be installed is said, and can be tried again', 
 
 test('windows that are still open are named in words, connected or not', async () => {
   for (const state of ['connected', 'none']) {
-    assert.match(await drawn(null, state, { switching: 'waiting' }), /Open windows reload once their chats rest/);
+    assert.match(await drawn(null, state, { switching: 'waiting' }), /Windows with older ones reload when idle: text not sent yet is lost/);
     assert.match(await drawn(null, state, { switching: 'manual' }), /reload the window once/);
   }
+});
+
+test('while windows are on their way only their states are asked for, and the list again once that changed', async t => {
+  const timers = [], real = globalThis.setTimeout;
+  element('#ideList').offsetParent = {};
+  globalThis.setTimeout = (fn, ms) => (ms >= 1000 ? timers.push(fn) : real(fn, ms));
+  t.after(() => {
+    globalThis.setTimeout = real;
+    delete element('#ideList').offsetParent;
+  });
+  const wait = () => new Promise(done => real(done, 50));
+  states = { vscode: 'waiting' };
+  await drawn(null, 'connected', { switching: 'waiting' });
+  lists = 0;
+  timers.pop()();
+  await wait();
+  assert.deepEqual([lists, timers.length], [0, 1]);
+  states = {};
+  ide.switching = null;
+  timers.pop()();
+  await wait();
+  assert.deepEqual([lists, timers.length], [1, 0]);
+  assert.match(element('#ideList').innerHTML, /Claude Code 2\.1\.41/);
 });

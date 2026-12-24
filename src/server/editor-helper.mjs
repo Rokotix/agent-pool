@@ -76,16 +76,19 @@ export function createEditorHelper({ dataDir, program }) {
     const now = (await entryIn(ide))?.version, starts = await wrapperOf(ide), ourStart = on && starts === program;
     if (ourStart || isHeld) return await putIn(ide, now, version, isHeld) && ourStart;
     if (on && starts === undefined) return !!now;            // a slip in its settings, soon put right
+    if (on === null && starts === program) return false;     // not known yet whether it is wanted there
     has.delete(ide.id);
     if (!(await ours()).has(ide.id)) return false;
     const another = starts !== program && /claude-in-editor\.(sh|exe)$/.test(starts ?? '');        // another copy of the app needs it now
     if (!now || another || await run(ide, 'removed', ['--uninstall-extension', ID])) await mark(ide, false);
     return false;
   }
+  /** @param on null: not known yet, so only what is held, or was, is looked at */
   async function settleAll(on) {
     const now = new Set(held), version = on || now.size ? await pack() : null;      // one held from here on has a round of its own
     let any = false;
-    for (const ide of await allEditors()) any = await settleOne(ide, on, version, now.has(ide.id)) || any;
+    const those = (await allEditors()).filter(ide => on !== null || now.has(ide.id) || has.has(ide.id));
+    for (const ide of those) any = await settleOne(ide, on, version, now.has(ide.id)) || any;
     return any;
   }
   async function work() {
@@ -93,7 +96,8 @@ export function createEditorHelper({ dataDir, program }) {
       const { on } = wanted;
       wanted = null;
       try {
-        there = await settleAll(on);
+        const any = await settleAll(on);
+        if (on !== null) there = any;
       } catch (e) {
         there = false;
         console.error(`The extension for editors: ${e.message}`);
@@ -114,12 +118,12 @@ export function createEditorHelper({ dataDir, program }) {
     /** Has it in an editor until release(), whatever starts Claude Code there. Resolves with whether it is. */
     async hold(ide) {
       held.add(ide.id);
-      await settle(!!last);
+      await settle(last);
       return !!has.get(ide.id);
     },
     release(ide) {
       held.delete(ide.id);
-      return settle(!!last);
+      return settle(last);
     },
     /** Whether any editor has it. Null until that is known. */
     ready: () => there,

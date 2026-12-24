@@ -1,7 +1,7 @@
 // Finding the editors on a computer by what they say about themselves. All of them are made up: nothing here is run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join, sep } from 'node:path';
 import { allEditors, isRunning, userDir } from '../src/server/editors.mjs';
 import { addExtension, editor, POOL, variables } from './support/editor-home.mjs';
@@ -109,6 +109,32 @@ test('an unknown editor is connected and taken off again, also by another run of
   assert.deepEqual((await listed(world.ide)).map(i => [i.id, i.name, i.state]), [['nova-edit', 'Nova Editor', 'connected']]);
   await world.ide.disconnect('nova-edit');
   assert.equal(world.read(), before);
+});
+
+test('an unknown editor that is gone while it was connected can still be disconnected', async () => {
+  const world = editor('{}', { id: 'nova-edit' });
+  await world.ide.connect('nova-edit');
+  for (const name of readdirSync(world.programs)) rmSync(join(world.programs, name), { recursive: true });
+  const rows = (await listed(world.ide)).map(i => [i.id, i.name, i.state, i.running]);
+  assert.deepEqual(rows, [['nova-edit', 'Nova Editor', 'connected', false]]);
+  await world.ide.disconnect('nova-edit');
+  assert.deepEqual([variables(world.read()), world.state()], [undefined, {}]);
+  assert.deepEqual(await listed(world.ide), []);
+});
+
+test('two editors connected at the same moment are both kept', async () => {
+  const world = editor('{}');
+  placeEditor(world.programs, PRODUCTS.cursor);
+  addExtension(world.home, 'cursor');
+  await Promise.all(['vscode', 'cursor', 'nope'].map(id => world.ide.connect(id).catch(e => assert.match(e.message, /Unknown IDE/))));
+  assert.deepEqual(Object.keys(world.state()), ['vscode', 'cursor']);
+});
+
+test('a program of the same name that is another one is never taken for the command line', { skip: WIN }, async () => {
+  const { programs, bin } = ownHome();
+  placeEditor(programs, { ...PRODUCTS.nova, applicationName: 'git' });
+  writeFileSync(join(bin, 'git'), '', { mode: 0o755 });
+  assert.equal((await found())[0].cli, null);
 });
 
 test('settings an editor left behind: on a Mac only one that is connected is still listed', async () => {

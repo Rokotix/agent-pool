@@ -9,6 +9,7 @@ import { toast } from '../base/toast.mjs';
 const AGAIN_MS = 3000;
 let found = null;   // the server's answer: { ides, supported, port, demo }
 let again = null;   // while open windows are on their way
+let changing = 0;   // connects and disconnects under way: the list is drawn when the last one is done
 
 export function openIdes() {
   $('#ideList').innerHTML = '<div class="rempty">Looking for IDEs…</div>';
@@ -21,10 +22,20 @@ async function load() {
     $('#ideList').innerHTML = `<div class="rempty err">${esc(e.message)}</div>`;
     return;
   }
+  if (changing) return;
   draw();
+  follow();
+}
+/** While windows are on their way, looks for how far they are, and draws the list again when that changed. */
+function follow() {
   clearTimeout(again);
-  const onPage = !!$('#ideList').offsetParent, busy = $('#ideList').querySelector?.('button:disabled');
-  if (onPage && !busy && found.ides.some(ide => ide.switching === 'waiting')) again = setTimeout(load, AGAIN_MS);
+  if ($('#ideList').offsetParent && found.ides.some(ide => ide.switching === 'waiting')) again = setTimeout(look, AGAIN_MS);
+}
+async function look() {
+  const now = await api('/api/ide/switching').catch(() => null);
+  if (changing) return;
+  if (now && found.ides.some(ide => ide.switching !== (now[ide.id] ?? null))) load();
+  else follow();
 }
 
 // A connected editor whose sign-in to Claude needs a hand. Connecting again settles both.
@@ -34,7 +45,7 @@ const SIGN_IN = {
 };
 // Windows that were open when it was connected or disconnected. New chats are right at once.
 const SWITCHING = {
-  waiting: { look: '', text: 'New chats are ready. Open windows reload once their chats rest' },
+  waiting: { look: '', text: 'New chats are ready. Windows with older ones reload when idle: text not sent yet is lost' },
   manual: { look: 'warn', text: 'New chats are ready. For older ones, reload the window once' },
 };
 /** Connected, but the extension could not be installed. Connecting again tries it once more. */
@@ -90,6 +101,7 @@ function done(ide, connect, extension) {
 }
 async function change(button, ide, connect) {
   const action = connect ? 'connect' : 'disconnect', label = button.textContent;
+  changing += 1;
   button.disabled = true;
   button.textContent = 'Restoring…';
   if (connect) button.textContent = ide.extension ? 'Connecting…' : 'Installing…';
@@ -102,7 +114,8 @@ async function change(button, ide, connect) {
   }
   button.textContent = label;
   button.disabled = false;
-  load();
+  changing -= 1;
+  if (!changing) load();
 }
 $('#ideList').onclick = e => {
   const b = e.target.closest('[data-ide-on], [data-ide-off]');

@@ -33,7 +33,8 @@ export async function allEditors() {
   const found = await scanEditors(KNOWN.map(k => k.bin));
   const known = await Promise.all(KNOWN.map(async ide => {
     const here = found.find(f => f.dir === ide.dir);
-    return here ? { ...here, id: ide.id, name: ide.name } : { ...ide, cli: await onPath(ide.bin), program: null, root: null };
+    if (!here) return { ...ide, cli: await onPath(ide.bin), program: null, root: null };
+    return { ...here, id: ide.id, name: ide.name, bin: ide.bin, cli: here.cli ?? await onPath(ide.bin) };
   }));
   const others = found.filter(f => !KNOWN.some(k => k.dir === f.dir)).map(f => ({ ...f, id: idOf(f.dir) }));
   const byName = others.sort((a, b) => a.name.localeCompare(b.name, 'en'));
