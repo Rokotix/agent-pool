@@ -46,7 +46,11 @@ file is created.
 | `proxy-process.mjs`, `proxy-status.mjs`, `status-watch.mjs`, `activity.mjs`, `awake.mjs` | The proxy: start and stop, what it says, looking at it on a timer, requests per minute, keep awake |
 | `app-settings.mjs`, `account-order.mjs`, `auto-order.mjs` | The app's own settings, the order of the accounts |
 | `pool-actions.mjs` | What the window and Telegram can both change in the pool, with one set of checks |
-| `telegram.mjs`, `telegram-pool*.mjs` | The bot, and its commands for the pool |
+| `telegram.mjs`, `telegram-linking.mjs`, `telegram-link.mjs`, `telegram-polling.mjs` | The bot: its parts put together, linking it, its settings file and calls, asking for updates |
+| `telegram-messages.mjs`, `telegram-commands.mjs`, `telegram-buttons.mjs`, `telegram-tap.mjs`, `telegram-held.mjs`, `telegram-stop.mjs` | What the user writes and taps there, messages that wait for a choice, stopping an agent |
+| `telegram-outbox.mjs`, `telegram-text.mjs`, `telegram-files.mjs`, `telegram-turns.mjs`, `telegram-follow.mjs` | What it sends: in order, as Telegram takes it, of which chats |
+| `telegram-chats.mjs`, `telegram-name.mjs`, `telegram-models.mjs`, `telegram-modes.mjs` | The chats in it: list, opening, the bot's name, model, effort and mode |
+| `telegram-pool*.mjs` | Its commands for the pool |
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
 | `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `open-elsewhere.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write |
@@ -175,7 +179,8 @@ From there, nothing else needs doing:
   launch and every 6 hours. When there is a newer version an **Update to vX.Y.Z** button appears in the
   header (the app menu has **Check for Updates…**).
   - **Windows and Linux (AppImage, .deb)**: Update downloads the new build, quits, installs and
-    restarts. If the installer does not start, the server is started again and the button says why.
+    restarts. If the installer does not start on Linux, the server is started again and the button says why; the
+    proxy has to be started by hand. On Windows the updater reports that only when the app is already quitting.
   - **macOS**: Update downloads the new `.zip`, checks its sha512, quits, swaps the app bundle in place
     and opens it again (Squirrel.Mac, electron-updater's way, needs a signed app). If the app is not
     running from a folder it can write to (straight from the dmg or from Downloads), it falls back to
@@ -235,13 +240,14 @@ from before are kept in `data/app-settings.json` and put back when it is turned 
 
 Settings → Rotation → **Stop when out of quota** makes the proxy answer 429 once the chosen accounts are
 out, instead of rotating on (`engine/src/stop-guard.js`, `stopWhenOut` in the config). Claude and Codex
-requests are checked separately. Serving resumes when the quota resets. With "all", accounts that need a new
-sign-in count as out; when that is so for every one, the messages say that instead.
+requests are checked separately. Serving resumes when the quota resets. With "all", accounts that are signed
+out or refused by the service count as out; when that is so for every one, the messages say that instead.
 
 ## Accounts that share a name
 
 A Claude and a Codex account of one email have the same name. They are told apart by the `id` in the config, which the
-engine also gives in its status and takes in place of a name in every command. The page and Telegram pass the name
+engine also gives in its status and takes in place of a name in every command that names one account. Routes still go by name,
+so one that names such an account means both. The page and Telegram pass the name
 where it is unique, so that the engine's output stays readable, and the id where it is not.
 
 ## Ending the proxy
@@ -264,7 +270,7 @@ tool calls are put into words (`src/server/words.mjs`).
 - **Other devices** (`src/server/tap.mjs`): their transcripts are not here, so the remote gateway reads
   the answers from the responses passing through it. The last five of each chat are kept, in memory only.
   No steps, no control.
-- **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code (until then it
+- **The bot** (`src/server/telegram.mjs` joins its parts, which find each other in one object `t`): linked to one private chat through a one-time code (until then it
   only answers that its link has to be used, `src/server/telegram-unlinked.mjs`), and polled,
   so no port is opened. The token and the options are in `data/telegram.json`. `/chats` lists
   the chats, and tapping one opens it: its last turns are shown, what is typed goes there, and the bot takes its

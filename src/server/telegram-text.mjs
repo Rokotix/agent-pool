@@ -52,6 +52,10 @@ export function tables(md) {
   }
   return out.join('\n');
 }
+/** The first `max` characters of a text, or one less where that would cut an emoji in two. */
+const startOf = (text, max) => text.slice(0, text.length > max && /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max);
+/** For JSON.stringify: Telegram refuses a message in which a cut left half an emoji. */
+export const wholeText = (key, value) => (typeof value === 'string' ? value.toWellFormed() : value);
 /** Splits at line ends, closing and reopening a code block that a cut goes through. */
 export function split(text, max = PART) {
   const parts = [];
@@ -61,9 +65,11 @@ export function split(text, max = PART) {
     cur = fence ? open + '\n' : '';
   };
   for (let line of text.split('\n')) {
-    for (; line.length > max; line = line.slice(max)) {
+    while (line.length > max) {
+      const start = startOf(line, max);
       flush();
-      cur += line.slice(0, max) + '\n';
+      cur += start + '\n';
+      line = line.slice(start.length);
     }
     if (cur.length + line.length > max) flush();
     cur += line + '\n';
@@ -81,7 +87,7 @@ export function inParts(text) {
   if (all.length > MAX_PARTS) shown[MAX_PARTS - 1] += '\n\n… Too long for Telegram. The rest is in the chat itself.';
   return shown;
 }
-export const cut = (t, n) => (t.length > n ? t.slice(0, n).trimEnd() + ' …' : t);
+export const cut = (t, n) => (t.length > n ? startOf(t, n).trimEnd() + ' …' : t);
 /** A bot cannot write in the user's name: their words stand in a frame, so that they are not taken for the agent's. */
 export const quote = t => '```said\n' + t.trim().replace(/^```/gm, '') + '\n```';
 /** What buttons carry in place of an id: they take 64 bytes at most. */

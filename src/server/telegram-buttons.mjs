@@ -26,10 +26,6 @@ export function createButtons(t) {
   const KINDS = {
     p: (key, arg, data) => ({ notice: t.prompts.press(data) }),
     q: (key, arg, data) => ({ notice: t.prompts.press(data) }),
-    async x(key) {
-      const { asked, dropped } = link.cfg.control ? await t.stop.run(chats.byKey(key)?.id) : {};
-      return { notice: [asked ? 'Stopping…' : 'It is not running any more.', dropped].filter(Boolean).join(' ') };
-    },
     r(key) {
       if (!link.cfg.control) return { notice: 'Writing to agents is off. Turn it on in Agent Pool.' };
       const m = t.held.take(key);

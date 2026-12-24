@@ -1,14 +1,10 @@
 // How the messages of the pool reach Telegram: one is edited in place, and what a tap has done is shown even when
 // Telegram fails for a moment.
 
-const TRIES = 3, MAX_WAIT_S = 30, ANSWER_MS = 10_000;
-const CONTROL_OFF = 'Changing things from here is off. Turn it on in Agent Pool: Settings → Telegram → Send messages to agents.';
-export const LATE_TAP = 'That tap came in too late, so nothing was done. Tap again if you still want it.';
-export const NO_ANSWER = 'Telegram did not answer in time, so nothing was done. Tap again if you still want it.';
+import { ANSWER_MS, answerTap, passing, pause } from './telegram-tap.mjs';
 
-const pause = seconds => new Promise(r => { setTimeout(r, seconds * 1000); });
-/** Not reached, a fault of Telegram's own, or asked to wait a little. */
-const passing = e => e.code === 0 || e.code >= 500 || e.retryAfter <= MAX_WAIT_S;
+const TRIES = 3;
+const CONTROL_OFF = 'Changing things from here is off. Turn it on in Agent Pool: Settings → Telegram → Send messages to agents.';
 
 /** A view as Telegram takes it. `say` is what a tap has done. */
 function message({ title, lines, rows, say }, control) {
@@ -54,16 +50,5 @@ export function createPoolMessages({ call, chat, control, moved }) {
     try { await call('editMessageText', { chat_id: to.chat, message_id: to.id, ...message(view, control()) }, { timeout: ANSWER_MS }); }
     catch { /* the result is sent all the same */ }
   }
-  /** Answers a tap. A tap does not say when it was made, but Telegram refuses the answer to an old one. Null: in time. */
-  async function answer(id, text) {
-    for (let i = 1; ; i++) {
-      try { await call('answerCallbackQuery', { callback_query_id: id, ...(text ? { text } : {}) }, { timeout: ANSWER_MS }); return null; }
-      catch (e) {
-        if (e.code === 400) return LATE_TAP;
-        if (i === 2 || !passing(e)) return NO_ANSWER;
-        await pause(e.retryAfter || 1);
-      }
-    }
-  }
-  return { send, show, progress, answer };
+  return { send, show, progress, answer: (id, text) => answerTap(call, id, text) };
 }

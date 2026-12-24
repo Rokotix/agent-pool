@@ -29,6 +29,7 @@ import { createQuota } from './telegram-quota.mjs';
 import { createSent } from './telegram-sent.mjs';
 import { createStop } from './telegram-stop.mjs';
 import { keyOf, split, tables } from './telegram-text.mjs';
+import { createStopButton } from './telegram-tap.mjs';
 import { createTurns } from './telegram-turns.mjs';
 import { createUnlinked } from './telegram-unlinked.mjs';
 import { createUpdates } from './telegram-updates.mjs';
@@ -99,11 +100,15 @@ function assemble(given) {
 }
 function onUpdateOf(t) {
   const { link, panel } = t, onTap = createButtons(t);
+  const stopButton = createStopButton({
+    call: link.call, control: () => link.cfg.control, stop: key => t.stop.run(t.chats.byKey(key)?.id), say: t.out.push,
+  });
   return async ({ message: m, callback_query: q }) => {
     if (!link.cfg.chatId) return t.linking.take(m);
     if (q) {
       if (q.message?.chat?.id !== link.cfg.chatId) return;
-      return panel.owns(q.data) ? panel.press(q) : onTap(q);
+      const own = [panel, stopButton].find(x => x.owns(q.data));
+      return own ? own.press(q) : onTap(q);
     }
     if (m?.chat?.id === link.cfg.chatId) await t.messages.onMessage(m);
   };

@@ -2,6 +2,7 @@
 
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { wholeText } from './telegram-text.mjs';
 
 // send: whether answers are sent at all. all: from every chat but the muted; otherwise from those in
 // follow, session id -> when it was turned on.
@@ -54,7 +55,7 @@ export function createLink({ dataDir, api }) {
   }
 
   async function call(method, body = {}, { token = link.cfg.token, signal, timeout = 20_000 } = {}) {
-    const json = { headers: { 'content-type': 'application/json' }, body: body instanceof FormData ? null : JSON.stringify(body) };
+    const json = { headers: { 'content-type': 'application/json' }, body: body instanceof FormData ? null : JSON.stringify(body, wholeText) };
     let j;
     try {
       const r = await fetch(`${api}/bot${token}/${method}`, {
