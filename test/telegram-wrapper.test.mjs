@@ -21,11 +21,11 @@ process.stdin.setEncoding('utf8').on('data', d => {
 
 after(stopAll);
 
-async function wrapped() {
+async function wrapped(more = {}) {
   const dir = folder(), sock = join(dir, 'r.sock'), echo = join(dir, 'echo.mjs');
   writeFileSync(echo, ECHO);
   const { createRoutes } = await fromApp('routes.mjs');
-  const routes = createRoutes({ sock, before: async () => {}, moved() {} });
+  const routes = createRoutes({ sock, before: async () => {}, moved() {}, ...more });
   await routes.listen();
   atEnd(() => routes.close());
   const wrapper = join(ROOT, 'src', 'server', 'route-wrapper.mjs');
@@ -236,3 +236,30 @@ test('a second start that fails is reported, and does not end the app', { skip }
     assert.match(how.error, /folder of that chat is gone/);
     assert.ok(!existsSync(work) && !runner.busy(SESSION));
   }));
+
+test('what is being written is told as it comes, and not what a helper of the agent writes', { skip }, async () => {
+  const told = [], c = await wrapped({ words: (...x) => told.push(x) });
+  const event = (e, parent = null) => c.child.stdin.write(`${JSON.stringify({ type: 'stream_event', event: e, parent_tool_use_id: parent })}\n`);
+  const text = words => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: words } });
+  event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+  event(text('Xin '));
+  event(text('chào'));
+  event(text('HELPER'), 'toolu_1');
+  event({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '"text_delta"' } });
+  await until('the words', () => told.length);
+  event(text(', bạn'));
+  await until('the rest', () => told.length === 2);
+  assert.deepEqual(told, [[SESSION, 'Xin chào', true], [SESSION, ', bạn', false]]);
+  assert.equal(c.out.match(/stream_event/g).length, 6, 'the editor gets all of it');
+});
+
+test('without the file that finds the app Claude Code starts all the same', { skip }, async () => {
+  const dir = folder(), alone = join(dir, 'route-wrapper.mjs'), echo = join(dir, 'echo.mjs');
+  writeFileSync(alone, readFileSync(join(ROOT, 'src', 'server', 'route-wrapper.mjs')));
+  writeFileSync(echo, ECHO);
+  const child = start(process.execPath, [alone, join(dir, 'r.sock'), process.execPath, echo, '--resume', SESSION]);
+  let out = '';
+  child.stdout.on('data', d => { out += d; });
+  child.stdin.write('{"type":"first"}\n');
+  await until('it runs', () => out.includes('first'), 5000);
+});

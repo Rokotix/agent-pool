@@ -1,17 +1,23 @@
 // The link to the user's bot: what is kept about it in data/telegram.json (owner-only), and calls of the Bot API.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { wholeText } from './telegram-text.mjs';
+
+/** The topic of the message or tap that is being answered: what is sent meanwhile without a topic of its own goes there. */
+export const within = new AsyncLocalStorage();
 
 // send: whether answers are sent at all. all: from every chat but the muted; otherwise from those in
 // follow, session id -> when it was turned on.
 // ownName: what the bot was called before it took the name of a chat; name: what it is called now.
 // prompts, control: answering an agent's prompts and writing to agents from Telegram. On whenever the app starts with a bot.
+// topicMode: whether each chat has a topic. topics: chat id -> { thread, name }. pinned: the message with the quota.
 // current: the chat that what is typed goes to. offset: the next update to take from Telegram.
 const EMPTY = {
   token: null, bot: null, chatId: null, chatName: null, send: true, all: true, follow: {}, mute: [], alerts: true, prompts: true,
   control: true, current: null, offset: null, keys: false, ownName: null, name: null, models: {}, efforts: {}, modes: {},
+  topicMode: false, topics: {}, pinned: null,
 };
 
 export function createLink({ dataDir, api }) {
@@ -58,7 +64,17 @@ export function createLink({ dataDir, api }) {
     await rename(tmp, file);
   }
 
-  async function call(method, body = {}, { token = link.cfg.token, signal, timeout = 20_000 } = {}) {
+  /** What goes to the user's chat goes into the topic that is being answered in, unless it names one, also null. */
+  function addressed(method, body) {
+    const thread = within.getStore(), form = body instanceof FormData;
+    if (!/^send/.test(method) || (form ? body.has('message_thread_id') : 'message_thread_id' in body)) return body;
+    if (!thread || String(form ? body.get('chat_id') : body.chat_id) !== String(link.cfg.chatId)) return body;
+    if (!form) return { ...body, message_thread_id: thread };
+    body.set('message_thread_id', String(thread));
+    return body;
+  }
+  async function call(method, given = {}, { token = link.cfg.token, signal, timeout = 20_000 } = {}) {
+    const body = addressed(method, given);
     const json = { headers: { 'content-type': 'application/json' }, body: body instanceof FormData ? null : JSON.stringify(body, wholeText) };
     let j;
     try {

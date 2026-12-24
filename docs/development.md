@@ -50,8 +50,11 @@ file is created.
 | `telegram-messages.mjs`, `telegram-commands.mjs`, `telegram-buttons.mjs`, `telegram-tap.mjs`, `telegram-held.mjs`, `telegram-stop.mjs` | What the user writes and taps there, messages that wait for a choice, stopping an agent |
 | `telegram-outbox.mjs`, `telegram-text.mjs`, `telegram-files.mjs`, `telegram-turns.mjs`, `telegram-follow.mjs` | What it sends: in order, as Telegram takes it, of which chats |
 | `telegram-chats.mjs`, `telegram-name.mjs`, `telegram-models.mjs`, `telegram-modes.mjs` | The chats in it: list, opening, the bot's name, model, effort and mode |
+| `telegram-topics.mjs`, `telegram-menu.mjs`, `telegram-live.mjs`, `telegram-pinned.mjs`, `telegram-asking.mjs` | A topic for each chat, its buttons and commands, an answer while it is written, the pinned quota, the questions of agents |
+| `telegram-blocks.mjs`, `telegram-rich.mjs`, `telegram-quota-look.mjs` | The Markdown of agents and the quota as Telegram's rich messages |
 | `telegram-pool*.mjs` | Its commands for the pool |
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
+| `approvals.mjs`, `prompt-view.mjs`, `claude-hooks.mjs`, `hook-server.mjs` | The questions of Claude Code, how they read, our hooks in its settings, where they arrive |
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
 | `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `telegram-tabs.mjs`, `open-elsewhere.mjs`, `open-chats.mjs`, `open-sessions.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write, or only once they are opened again |
 | `reopen-chat.mjs`, `chat-process.mjs`, `chat-titles.mjs`, `editor-helper.mjs`, `vsix.mjs`, `../editor-helper/` | Opening an old chat again in its editor: asking for it, whether the chat is at rest, what its tab is called, installing the extension that does it, its package, the extension |
@@ -298,6 +301,17 @@ running turns (one message per turn, edited) and, optionally, quota alerts. In t
 the agent writes on the way comes as messages of its own. Nothing is shown as code: long code is left out, and
 tool calls are put into words (`src/server/words.mjs`).
 
+- **Topics** (`telegram-topics.mjs`): the bot asks Telegram for topics in its window (`setMySettings`) and `getMe` says
+  whether it has them. Then each chat gets a topic with its first message, what is typed there goes to its agent, and
+  `/clear` removes that topic. While something from a topic is handled, `within` (`telegram-link.mjs`) holds the topic,
+  and what is sent without a chat of its own goes there. Without topics the chats are listed and opened with a tap.
+- **Rich messages** (`telegram-rich.mjs`): with topics, answers are sent with `sendRichMessage`. One over 500 characters shows
+  its first paragraph and its last, and the rest under headings that open with a tap. One Telegram refuses is sent as text.
+- **While it writes** (`telegram-live.mjs`): `route-wrapper.mjs` (editor) and `runner.mjs` (background) pass on the pieces of
+  an answer, and they are shown as a draft, at most one a second for each chat. The final answer waits for a draft that
+  is on its way. A tab that was open before an update shows steps only, until it is opened again.
+- **Pinned quota** (`telegram-pinned.mjs`): one message in the main window, looked at every 30 s. A bot cannot hold the user
+  from unpinning it, so it is pinned again.
 - **Which chats** (`src/server/chats.mjs`): the proxy lists the session ids it saw in the last hour
   (`GET /teamclaude/chats`), and each is looked up among the transcripts Claude Code and Codex keep in
   `~/.claude/projects` and `~/.codex/sessions`. The transcript formats are the CLIs' own and may change
@@ -324,7 +338,7 @@ tool calls are put into words (`src/server/words.mjs`).
 Two things let Telegram act on this computer. They are on as soon as a bot is linked, which the page says before that, and
 again whenever the app starts; the page has no switch for them. Turned off through the API they stay off until then.
 
-- **Prompts** (`src/server/approvals.mjs`): a `PermissionRequest` HTTP hook in `~/.claude/settings.json`
+- **Prompts** (`src/server/approvals.mjs`, `claude-hooks.mjs`, `hook-server.mjs`): a `PermissionRequest` HTTP hook in `~/.claude/settings.json`
   (copied to `data/claude-backups` first, removed when turned off). It asks only for followed chats in the
   pool. Claude Code shows its own dialog at the same time and takes the first answer; it does not close
   the hook's request when that is the dialog's, so the transcript is what tells. With the app closed the
@@ -334,7 +348,7 @@ again whenever the app starts; the page has no switch for them. Turned off throu
   (`set_model`, `apply_flag_settings`, `set_permission_mode`), for that session only. They are read back, as an
   unknown value is ignored in silence. For a chat open nowhere the choice is kept in `telegram.json` and passed to
   its next run (not ultracode). Bypass permissions is not offered.
-- **Open in an editor** (`src/server/routes.mjs`, `route-wrapper.mjs`): the extension's own setting
+- **Open in an editor** (`src/server/routes.mjs`, `route-wrapper.mjs`, `route-link.mjs`): the extension's own setting
   `claudeCode.claudeProcessWrapper` has it start Claude Code through a small program, copied to the data
   folder. That passes everything through and adds lines of its own: a message from Telegram goes in as a user
   message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands

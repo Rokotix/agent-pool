@@ -43,7 +43,7 @@ export function createFiles({ link, out }) {
   }
   async function send({ file, chat }) {
     const data = await readFile(file), name = basename(file), photo = PHOTO.test(name) && data.length < 10e6;
-    const as = kind => out.upload(kind, new Blob([data]), name, { timeout: 120_000 });
+    const as = kind => out.upload(kind, new Blob([data]), name, { timeout: 120_000, chat });
     // Telegram refuses pictures of odd sizes as photos, and takes them as files.
     const asPhoto = () => as('photo').catch(e => {
       if (e.code !== 400) throw e;

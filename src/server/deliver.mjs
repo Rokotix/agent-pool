@@ -42,7 +42,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
   // A look that is under way may have begun before the last words were written.
   const scanAfresh = () => scan().then(scan);
   const routes = createRoutes({
-    sock,
+    sock, words: (...piece) => telegram.words(...piece),
     // Something was said in an open chat: looked at soon, not at the next round.
     moved() {
       movedAt ??= setTimeout(() => {

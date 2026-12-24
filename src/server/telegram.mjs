@@ -8,7 +8,7 @@
 //
 // This file puts the parts together. Each has its own telegram-*.mjs, and finds the others in `t`.
 
-import { createPrompts } from './approvals.mjs';
+import { createAsking } from './telegram-asking.mjs';
 import { createButtons } from './telegram-buttons.mjs';
 import { createChatViews, label } from './telegram-chats.mjs';
 import { createClear } from './telegram-clear.mjs';
@@ -16,20 +16,23 @@ import { STALE_S } from './telegram-commands.mjs';
 import { createFiles } from './telegram-files.mjs';
 import { createFollow } from './telegram-follow.mjs';
 import { createHeld } from './telegram-held.mjs';
-import { createLink } from './telegram-link.mjs';
+import { createLink, within } from './telegram-link.mjs';
 import { createLinking } from './telegram-linking.mjs';
+import { createLive } from './telegram-live.mjs';
 import { createMessages } from './telegram-messages.mjs';
 import { createModels } from './telegram-models.mjs';
 import { createModes } from './telegram-modes.mjs';
 import { createName } from './telegram-name.mjs';
 import { createOutbox } from './telegram-outbox.mjs';
+import { createPinned } from './telegram-pinned.mjs';
 import { createPolling } from './telegram-polling.mjs';
 import { createPoolPanel } from './telegram-pool.mjs';
 import { createQuota } from './telegram-quota.mjs';
 import { createSent } from './telegram-sent.mjs';
 import { createStop } from './telegram-stop.mjs';
-import { keyOf, split, tables } from './telegram-text.mjs';
+import { keyOf } from './telegram-text.mjs';
 import { createStopButton } from './telegram-tap.mjs';
+import { createTopics } from './telegram-topics.mjs';
 import { createTurns } from './telegram-turns.mjs';
 import { createUnlinked } from './telegram-unlinked.mjs';
 import { createUpdates } from './telegram-updates.mjs';
@@ -47,20 +50,6 @@ const wait = (ms, signal) => new Promise(r => {
   signal?.addEventListener('abort', stop, { once: true });
 });
 
-/** The questions of agents, which are sent at once and not in the queue. */
-const promptsOf = ({ out }) => createPrompts({
-  say: (text, chat) => split(tables(text)).map(p => out.push(p, {}, chat)).filter(Boolean),
-  async file(name, text, chat) {
-    out.remember(await out.upload('document', new Blob([text], { type: 'text/plain' }), name, { silent: true }), chat);
-  },
-  async ask(text, buttons, chat) {
-    const m = await out.now('sendMessage', text, buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {});
-    out.remember(m, chat);
-    return m.message_id;
-  },
-  edit: out.edit,
-});
-
 const clearOf = ({ link, out, chats, prompts, turns, held }) => createClear({
   call: link.call, wait, link: () => link.cfg, say: out.push, askAgain: prompts.askAgain,
   emptied: gone => [prompts.deleted, turns.emptied, held.emptied].forEach(tell => tell(gone)),
@@ -75,11 +64,14 @@ function assemble(given) {
   const t = { demo: false, dropWaiting: () => 0, folder: () => null, onLinked: async () => {}, ...given };
   t.link = createLink({ dataDir: t.dataDir, api: API });
   t.sent = createSent();
+  t.topics = createTopics(t);
   t.chats = createChatViews(t);
-  t.out = createOutbox({ link: t.link, wait, menu: t.chats.menu });
+  t.out = createOutbox({ link: t.link, wait, menu: t.chats.menu, topics: () => t.topics, bare: t.chats.bare });
   t.follow = createFollow(t);
   t.files = createFiles(t);
-  t.prompts = promptsOf(t);
+  t.prompts = createAsking(t);
+  t.live = createLive(t);
+  t.pinned = createPinned(t);
   t.quota = createQuota({ overview: t.overview, send: t.out.push, edit: t.out.edit });
   t.panel = createPoolPanel({
     call: t.link.call, chat: () => t.link.cfg.chatId, control: () => t.link.cfg.control, actions: t.pool, staleSeconds: STALE_S,
@@ -103,7 +95,15 @@ function onUpdateOf(t) {
   const stopButton = createStopButton({
     call: link.call, control: () => link.cfg.control, stop: key => t.stop.run(t.chats.byKey(key)?.id), say: t.out.push,
   });
-  return async ({ message: m, callback_query: q }) => {
+  /** The user stopped what is being written: its agent stops too. */
+  async function onStopped(s) {
+    const id = t.topics.chatOf(s.message_thread_id);
+    if (s.chat?.id !== link.cfg.chatId || !id || !link.cfg.control) return;
+    const { asked, dropped } = await t.stop.run(id);
+    t.out.push(asked ? `Stopping. ${dropped}`.trim() : 'It is not running any more, or not where Telegram can stop it.', {}, id);
+  }
+  async function onOne({ message: m, callback_query: q, stopped_message_generation: stopped }) {
+    if (stopped) return onStopped(stopped);
     if (!link.cfg.chatId) return t.linking.take(m);
     if (q) {
       if (q.message?.chat?.id !== link.cfg.chatId) return;
@@ -111,6 +111,10 @@ function onUpdateOf(t) {
       return own ? own.press(q) : onTap(q);
     }
     if (m?.chat?.id === link.cfg.chatId) await t.messages.onMessage(m);
+  }
+  return u => {
+    const { message_thread_id: thread } = u.message || u.callback_query?.message || {};
+    return within.run(t.topics.on() ? thread : null, () => onOne(u));
   };
 }
 
@@ -120,6 +124,7 @@ export function createTelegram(given) {
 
   return {
     prompts, setFollow: follow.set, offer: t.held.offer,
+    words: t.live.words,
     step: t.turns.step, answer: t.turns.answer, said: t.turns.said,
     sending: sent.sending, queued: sent.queued, turnOver: sent.turnOver, turnEnded: sent.turnEnded,
     runOver: sent.runOver, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
@@ -143,6 +148,8 @@ export function createTelegram(given) {
       prompts.ask({ session: chat.id, tool, input, signal, chat: chat.id, label: `${plainLabel(chat)} (${chat.agent})` }),
     alert(line) { if (linked() && link.cfg.alerts) out.push(line); },
     notice(chat, text, cancelId) {
+      // Its topic shows what it does, with a button that stops it.
+      if (cancelId && t.topics.on() && t.topics.known(chat.id) && text === 'Working on it.' && t.live.begin(chat.id)) return null;
       const stop = cancelId && { reply_markup: { inline_keyboard: [[{ text: 'Stop', callback_data: `x:${keyOf(cancelId)}` }]] } };
       return out.push(`**${plainLabel(chat)}**\n${text}`, stop || {}, cancelId || chat.id);
     },

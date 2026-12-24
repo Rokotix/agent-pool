@@ -1,20 +1,15 @@
 // From a token to a bot that is linked to the user's private chat, and back.
 
-import { POOL_COMMANDS } from './telegram-pool.mjs';
-import { QUOTA_COMMANDS } from './telegram-quota.mjs';
+import { commandsFor } from './telegram-menu.mjs';
 
 const TOKEN = /^\d{5,}:[\w-]{30,}$/, NAME_AFTER_MS = 8000;
-const COMMANDS = [
-  ['chats', 'Open a chat'], ['exit', 'Leave the chat that is open here'], ['model', 'Change the model and effort of this chat'],
-  ['mode', 'Choose what the agent may do without asking'], ['stop', 'Stop the work of the agent in the chat that is open here'],
-  ['clear', 'Empty only this window; the chat with the agent goes on'], ...QUOTA_COMMANDS, ...POOL_COMMANDS,
-];
 
 /** @param t the parts of the bot (telegram.mjs) */
 export function createLinking(t) {
   const { link, chats, out, demo } = t;
   const showCommands = () => {
-    link.call('setMyCommands', { commands: COMMANDS.map(([command, description]) => ({ command, description })) }).catch(() => {});
+    const list = commandsFor(t.topics.on());
+    link.call('setMyCommands', { commands: list.map(([command, description]) => ({ command, description })) }).catch(() => {});
   };
   function forget() {
     out.clear();
@@ -30,12 +25,15 @@ export function createLinking(t) {
       link.activeSince = Date.now();
       const chatName = m.from?.username ? '@' + m.from.username : m.from?.first_name || 'Telegram';
       await link.save({ chatId: m.chat.id, chatName, keys: true });
+      await t.topics.start();
       showCommands();
       const problem = await t.onLinked().then(() => '', e => `\n\nPrompts and messages for agents do not work yet: ${e.message} It is tried again every minute.`);
       out.push(`Linked to Agent Pool.\n\n${chats.howTo()}${problem}`, chats.menu());
+      t.pinned.keep();
     },
     async init() {
       if (demo || !await link.load()) return;
+      const had = link.cfg.topicMode;
       if (link.cfg.token) t.polling.start();
       setTimeout(t.name.take, NAME_AFTER_MS).unref();      // when the chats are known
       if (!link.cfg.chatId) return;
@@ -44,6 +42,12 @@ export function createLinking(t) {
         out.push(`Agent Pool was updated. ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
       }
       showCommands();
+      t.topics.start().then(() => {
+        if (t.topics.on() === had) return;
+        showCommands();
+        if (t.topics.on()) out.push(`Agent Pool was updated. ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
+        t.pinned.keep();
+      });
     },
     /** The settings of Claude Code are in place: prompts and messages work. */
     ready() {

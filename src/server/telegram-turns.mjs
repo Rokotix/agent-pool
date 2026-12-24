@@ -4,6 +4,7 @@
 import { MAX_PARTS, cut, inParts, keyOf, quote, split, tables } from './telegram-text.mjs';
 import { prose } from './words.mjs';
 
+const WHOLE = 3500;                // of an answer, where Telegram does not take it as it reads best
 const STEP_LINES = 12, STEP_EVERY = 5000, MINUTE = 60_000;
 const SILENT = { disable_notification: true };
 
@@ -29,7 +30,16 @@ export function createTurns(t) {
     if (!link.cfg.chatId || since == null || a.at < since || repeated(a.at, a.text)) return;
     t.prompts.settleAll(chat.id, a.at);
     live.delete(chat.id);
+    if (t.topics.on()) return inTopic(chat, a);
     show(chat, a.text);
+  }
+  /** With topics: one message, sent once no draft of it can come after it. */
+  function inTopic(chat, a) {
+    const got = chat.remote ? [] : files.buttons(a.text, t.folder(chat), chat.id);
+    const { html, ready } = t.live.end(chat.id, a.text, a.at), markup = got.length ? { reply_markup: { inline_keyboard: got } } : {};
+    const send = () => out.push(cut(prose(a.text), WHOLE), { html, ...markup }, chat.id);
+    if (ready) ready.then(send, send);
+    else send();
   }
   function show(chat, text) {
     const got = chat.remote ? [] : files.buttons(text, t.folder(chat), chat.id);
@@ -48,11 +58,12 @@ export function createTurns(t) {
     if (!link.cfg.chatId) return;
     if (u.stopped) return sent.turnEnded(chat.id, u.at);
     if (u.at > Date.now() - MINUTE) sent.works(chat.id, u.at);
+    if (t.topics.on() && u.at > Date.now() - MINUTE) t.live.begin(chat.id, u.at);
     const typed = sent.foreign(chat.id, u.parts, u.at).join('\n'), since = follow.chosenSince(chat.id);
     if (since == null || u.at < since || repeated(u.at, u.text)) return;
     live.delete(chat.id);         // the steps that follow come below it
     if (!typed) return;
-    const from = `**You, on the computer**${chat.id === link.cfg.current ? '' : ` · ${chats.plainLabel(chat)}`}\n`;
+    const from = `**You, on the computer**${t.topics.on() || chat.id === link.cfg.current ? '' : ` · ${chats.plainLabel(chat)}`}\n`;
     split(cut(prose(typed), 3000)).forEach((p, k) => out.push(`${k ? '' : from}${quote(p)}`, SILENT, chat.id));
   }
 
@@ -61,6 +72,7 @@ export function createTurns(t) {
     const since = followedSince(chat.id), open = s.full && chat.id === link.cfg.current;
     if (!link.cfg.chatId || since == null || s.at < since || repeated(s.at, s.text)) return;
     if (s.at > Date.now() - MINUTE) sent.works(chat.id, s.at);
+    if (t.topics.on()) return t.live.step(chat.id, s);
     if (open) return onTheWay(chat, s.full);
     const l = live.get(chat.id) || { lines: [], count: 0, at: 0 };
     Object.assign(l, { chat, count: l.count + 1, dirty: true });
@@ -102,7 +114,7 @@ export function createTurns(t) {
   let typingAt = 0;
   setInterval(() => {
     const id = link.cfg.current, at = sent.atWork.get(id);
-    if (!link.cfg.chatId || !at || Date.now() < typingAt || Date.now() - at > 10 * MINUTE) return;
+    if (!link.cfg.chatId || t.topics.on() || !at || Date.now() < typingAt || Date.now() - at > 10 * MINUTE) return;
     if (t.prompts.asks(id) || followedSince(id) == null) return;
     typingAt = Date.now() + 4000;         // Telegram shows it for five seconds
     link.call('sendChatAction', { chat_id: link.cfg.chatId, action: 'typing' })
@@ -117,6 +129,9 @@ export function createTurns(t) {
         if (l.message && gone(l.message)) Object.assign(l, { message: null, dirty: chats.seenAtWork(id) });
       }
     },
-    clear: () => live.clear(),
+    clear() {
+      live.clear();
+      t.live.clear();
+    },
   };
 }

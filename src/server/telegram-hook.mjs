@@ -4,9 +4,10 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hookEntry, hookServer, setHooks } from './approvals.mjs';
+import { hookEntry, setHooks } from './claude-hooks.mjs';
 import { HAS_PROGRAM, installProgram, PROGRAM } from './editor-program.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
+import { hookServer } from './hook-server.mjs';
 import { openEntry } from './open-chats.mjs';
 
 const HOOK_STATE = join(DATA_DIR, 'telegram-hook.json');

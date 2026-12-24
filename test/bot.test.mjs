@@ -99,7 +99,7 @@ async function proxyRestart(w) {
 }
 
 async function disconnecting(w) {
-  const unaddressed = ['answerCallbackQuery', 'setMyCommands'];
+  const unaddressed = ['answerCallbackQuery', 'setMyCommands', 'setMySettings'];
   const elsewhere = w.tg.calls.filter(([method, body]) => !unaddressed.includes(method) && body.chat_id !== OWNER);
   const text = 'This bot is not linked yet. Open it with the link shown in Agent Pool: Settings > Telegram.';
   assert.deepEqual(elsewhere, [['sendMessage', { chat_id: STRANGER, text }]], 'only the linked chat is written to, but for this');

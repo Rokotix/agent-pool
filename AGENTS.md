@@ -36,7 +36,7 @@ The owner develops Agent Pool with agents whose requests go through Agent Pool i
 Differs from the shared rules in:
 
 - Plain JavaScript modules, no TypeScript, React or Rust, and no database: those parts apply in spirit only.
-- `src/server/route-wrapper.mjs` is copied out of the app, so it imports only what Node has built in.
+- `src/server/route-wrapper.mjs` and `route-link.mjs` are copied out of the app, so they import only what Node has built in.
 - Files over the limits from before these rules are split step by step. Never make one longer.
 - Raising `version` on `main` publishes a release, so that is a release and needs the owner's yes.
 

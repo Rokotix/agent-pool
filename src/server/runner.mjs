@@ -19,7 +19,7 @@ function cleanEnv() {
 }
 
 function argsFor({ session, images, model, effort, mode }, settings, accountSwitch) {
-  return ['-p', '--resume', session, '--output-format', 'stream-json', '--verbose', '--permission-mode', mode || 'default',
+  return ['-p', '--resume', session, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', mode || 'default',
     ...(model ? ['--model', model] : []),
     ...(effort ? ['--effort', effort] : []),
     ...(images.length ? ['--input-format', 'stream-json'] : []),
@@ -34,13 +34,18 @@ function inputFor(text, images) {
   return JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n';
 }
 
+/** What a piece of an answer that is being written says: { words, fresh }, or null. */
+function wordsIn(event) {
+  if (event?.type === 'content_block_start' && event.content_block?.type === 'text') return { words: '', fresh: true };
+  return event?.delta?.type === 'text_delta' ? { words: event.delta.text, fresh: false } : null;
+}
 const reasonOf = result => (typeof result?.result === 'string' && result.result) || result?.errors?.join('\n');
 
 /** @param settings () => what --settings gets: the pool's address, and the hook when it is not installed. */
 export function createRunner({ settings }) {
   const running = new Map();   // session id -> child
 
-  function run({ session, cwd, text, images = [], model, effort, mode, onEnd }, accountSwitch = false) {
+  function run({ session, cwd, text, images = [], model, effort, mode, onEnd, onWords }, accountSwitch = false) {
     if (isEnding()) throw new Error(CLOSING);
     const bin = findClaude();
     if (!bin) throw new Error('Claude Code is not installed on this computer.');
@@ -59,6 +64,8 @@ export function createRunner({ settings }) {
       let e;
       try { e = JSON.parse(l); } catch { return; }
       if (e.type === 'result') result = e;
+      const w = e.type === 'stream_event' && !e.parent_tool_use_id ? wordsIn(e.event) : null;
+      if (w) onWords?.(w.words, w.fresh);
     };
     child.stdout.setEncoding('utf8').on('data', d => {
       const lines = (buf + d).split('\n');
@@ -77,7 +84,7 @@ export function createRunner({ settings }) {
       if (failed && !accountSwitch && /This session was started with/i.test(why + err)) {
         // Nobody above to catch it here: the folder may be gone by now.
         try {
-          return run({ session, cwd, text, images, model, effort, mode, onEnd }, true);
+          return run({ session, cwd, text, images, model, effort, mode, onEnd, onWords }, true);
         } catch (e) {
           return onEnd?.({ cancelled, error: e.message });
         }

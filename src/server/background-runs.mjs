@@ -26,6 +26,7 @@ export function createBackgroundRuns({ dataDir, telegram }) {
         runner.run({
           session: chat.id, cwd, text: msg.text, images: msg.images,
           model: telegram.modelOf(chat.id), effort: telegram.effortOf(chat.id), mode: telegram.modeOf(chat.id), onEnd,
+          onWords: (words, fresh) => telegram.words(chat.id, words, fresh),
         });
       } catch (e) {
         undo();
