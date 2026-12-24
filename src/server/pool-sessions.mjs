@@ -17,7 +17,10 @@ const isOff = port => new Promise(done => {
   };
   socket.on('connect', () => say(false)).on('timeout', () => say(false)).on('error', e => say(e.code === 'ECONNREFUSED'));
 });
-/** None when the proxy is off, since nobody can be at work through it. Rejects when the proxy does not answer: for whoever must not take that for "nobody is at work". */
+/**
+ * None when the proxy is off, since nobody can be at work through it. Rejects when it does not answer: for whoever must not
+ * take that for "nobody is at work".
+ */
 export async function poolSessionsForSure() {
   const cfg = await readConfig(), port = cfg?.proxy?.port;
   if (port && await isOff(port)) return [];
