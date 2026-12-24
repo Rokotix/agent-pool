@@ -3,11 +3,12 @@
 import { $, esc } from '../base/dom.mjs';
 import { appendTerm, jobState, showOutput, termClear, termCmd, termExit } from '../base/command-output.mjs';
 import { state } from '../base/pool-state.mjs';
-import { uiConfirm } from '../base/question-dialog.mjs';
 import { api } from '../base/server-api.mjs';
 import { toast } from '../base/toast.mjs';
 
+const AGAIN_MS = 3000;
 let found = null;   // the server's answer: { ides, supported, port, demo }
+let again = null;   // while open windows are on their way
 
 export function openIdes() {
   $('#ideList').innerHTML = '<div class="rempty">Looking for IDEs…</div>';
@@ -21,6 +22,9 @@ async function load() {
     return;
   }
   draw();
+  clearTimeout(again);
+  const onPage = !!$('#ideList').offsetParent, busy = $('#ideList').querySelector?.('button:disabled');
+  if (onPage && !busy && found.ides.some(ide => ide.switching === 'waiting')) again = setTimeout(load, AGAIN_MS);
 }
 
 // A connected editor whose sign-in to Claude needs a hand. Connecting again settles both.
@@ -28,9 +32,16 @@ const SIGN_IN = {
   missing: { text: 'Not signed in to Claude here, so the chat asks for it', button: 'Skip sign-in' },
   unneeded: { text: 'Signed in to Claude here, but not using it', button: 'Use my sign-in' },
 };
+// Windows that were open when it was connected or disconnected. New chats are right at once.
+const SWITCHING = {
+  waiting: { look: '', text: 'New chats are ready. Open windows reload once their chats rest' },
+  manual: { look: 'warn', text: 'New chats are ready. For older ones, reload the window once' },
+};
+/** Connected, but the extension could not be installed. Connecting again tries it once more. */
+const missing = ide => ide.state === 'connected' && !ide.extension && ide.cli;
 function buttons(ide) {
   const off = label => `<button data-ide-off="${ide.id}">${label}</button>`;
-  const help = SIGN_IN[ide.signIn];
+  const help = missing(ide) ? { button: 'Install Claude Code' } : SIGN_IN[ide.signIn];
   if (ide.state === 'connected') {
     return (help ? `<button class="primary" data-ide-on="${ide.id}">${help.button}</button>` : '') + off('Disconnect');
   }
@@ -39,9 +50,11 @@ function buttons(ide) {
 }
 function note(ide) {
   if (ide.error) return `<span class="err">${esc(ide.error)}</span>`;
-  const help = SIGN_IN[ide.signIn];
+  const help = SIGN_IN[ide.signIn], open = SWITCHING[ide.switching];
   if (help) return `<span class="warn">${help.text}</span>`;
+  if (open) return `<span class="${open.look}">${open.text}</span>`;
   if (ide.extension) return `Claude Code ${esc(ide.extension)}`;
+  if (missing(ide)) return '<span class="err">Claude Code could not be installed here</span>';
   return ide.cli ? 'Connect installs Claude Code' : 'Claude Code not installed';
 }
 function ideRow(ide) {
@@ -70,10 +83,10 @@ function report(title, lines, ok) {
   jobState(ok ? 'ok' : 'fail', title);
   if (!ok) showOutput();
 }
-function confirmSwitch(ide) {
-  const message = `${ide.name} currently uses: ${ide.current}.\n`
-    + `It will use Agent Pool (:${found.port}) instead. Disconnect puts the current setting back.`;
-  return uiConfirm({ title: `Switch ${ide.name} to Agent Pool?`, message, ok: 'Switch' });
+function done(ide, connect, extension) {
+  if (!connect) return `${ide.name} disconnected.`;
+  if (!extension) return `${ide.name} is set up, but Claude Code could not be installed in it.`;
+  return `${ide.name} connected.${ide.state === 'other' ? ' Disconnect puts back what it used before.' : ''}`;
 }
 async function change(button, ide, connect) {
   const action = connect ? 'connect' : 'disconnect', label = button.textContent;
@@ -81,9 +94,9 @@ async function change(button, ide, connect) {
   button.textContent = 'Restoring…';
   if (connect) button.textContent = ide.extension ? 'Connecting…' : 'Installing…';
   try {
-    const { log } = await api(`/api/ide/${action}`, { id: ide.id });
-    report(`${action} ${ide.name}`, log, true);
-    toast(`${ide.name} ${connect ? 'connected' : 'restored'}. Reload its window to apply.`);
+    const { log, extension } = await api(`/api/ide/${action}`, { id: ide.id });
+    report(`${action} ${ide.name}`, log, !connect || extension);
+    toast(done(ide, connect, extension));
   } catch (e) {
     report(`${action} ${ide.name}`, [e.message], false);
   }
@@ -91,10 +104,9 @@ async function change(button, ide, connect) {
   button.disabled = false;
   load();
 }
-$('#ideList').onclick = async e => {
+$('#ideList').onclick = e => {
   const b = e.target.closest('[data-ide-on], [data-ide-off]');
   if (!b) return;
   const connect = 'ideOn' in b.dataset, ide = found.ides.find(x => x.id === (b.dataset.ideOn || b.dataset.ideOff));
-  if (connect && ide.state === 'other' && !(await confirmSwitch(ide))) return;
   change(b, ide, connect);
 };

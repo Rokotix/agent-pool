@@ -13,8 +13,10 @@ export function findClaude() {
   const dirs = [...(process.env.PATH || '').split(delimiter), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
     ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])];
   for (const d of dirs) if (d && existsSync(join(d, bin))) return join(d, bin);
-  // The IDE extension brings its own.
-  for (const e of ['.vscode', '.cursor', '.windsurf', '.vscode-insiders', '.vscode-oss', '.antigravity']) {
+  // The extension of an editor brings its own. VS Code first, then any other editor that has it.
+  let hidden = [];
+  try { hidden = readdirSync(home).filter(n => n.startsWith('.') && n !== '.vscode').sort(); } catch { /* only VS Code is looked at */ }
+  for (const e of ['.vscode', ...hidden]) {
     const root = join(home, e, 'extensions');
     let names = [];
     try { names = readdirSync(root).filter(n => n.startsWith('anthropic.claude-code-')); } catch { continue; }

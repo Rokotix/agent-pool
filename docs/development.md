@@ -56,7 +56,7 @@ file is created.
 | `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `telegram-tabs.mjs`, `open-elsewhere.mjs`, `open-chats.mjs`, `open-sessions.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write, or only once they are opened again |
 | `reopen-chat.mjs`, `chat-process.mjs`, `chat-titles.mjs`, `editor-helper.mjs`, `vsix.mjs`, `../editor-helper/` | Opening an old chat again in its editor: asking for it, whether the chat is at rest, what its tab is called, installing the extension that does it, its package, the extension |
 | `remote.mjs`, `remote-*.mjs`, `cloudflared.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs` | Remote access, chats of other devices |
-| `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `jsonc.mjs`, `claude-app.mjs`, `claude-app-features.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
+| `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `window-switch.mjs`, `window-rest.mjs`, `jsonc.mjs`, `claude-app.mjs`, `claude-app-features.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
 
 ## Tests
@@ -211,11 +211,21 @@ Commands that would write outside this folder are refused in the UI: `run`, `att
 
 ## IDE setup
 
-Settings → Connect finds VS Code, Cursor, Windsurf, VSCodium and other VS Code based IDEs. **Connect**
+Settings → Connect lists the IDEs built on VS Code that are on this computer. `src/server/editor-scan.mjs` finds them by their
+`product.json` (its program, settings and extensions folders), in the usual install folders, on the PATH, and on a Mac wherever
+Spotlight knows an app, so one without a name in `editors.mjs` is found too. `AP_EDITOR_ROOTS` replaces those places: every test
+sets it, so that none finds a real editor. JetBrains IDEs run the `claude` of a terminal and have no such setting. **Connect**
 installs the Claude Code extension when it is missing and sets `claudeCode.environmentVariables` to
 `ANTHROPIC_BASE_URL=http://localhost:3466` in the IDE's `settings.json`, edited in place so comments
 survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
-`data/ide-backups/`; **Disconnect** restores them. Reload the IDE window afterwards.
+`data/ide-backups/`; **Disconnect** restores them.
+
+It takes one press. The extension reads its variables for every chat it starts, so new chats are right at once. Windows that were
+open load themselves again (`window-switch.mjs`): our small extension (`src/editor-helper/switch.js`) is put into the editor for
+as long as that takes, and a window goes once its chats rest and nobody is at work in it, for an hour at most. The app asks in
+`data/switch/<IDE>/ask.json`, a window answers beside it under its process id. A window that still runs an older version of our
+extension does not answer, and Windows has none: the row then says to reload the window once. Only the
+IDE's default profile is connected, not one with settings of its own.
 
 The extension asks for a login on a computer that is signed out of Claude, though the proxy needs none. Connect asks the
 extension's own Claude Code (`auth status`, from 2.1.41), and when it is signed out adds `ANTHROPIC_AUTH_TOKEN=agent-pool`, a

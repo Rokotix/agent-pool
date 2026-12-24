@@ -1,12 +1,15 @@
 // The small extension Agent Pool puts into connected editors. A Claude Code chat that was open before Telegram was linked
 // runs in a process that nothing can write to. Opened again in its tab, it is started through Agent Pool's program.
 //
-// Agent Pool writes what it asks for into the folder `reopen` beside that program, and gets the answer there. Nothing else
-// is done here: no network, and no program but the one that tells how long nobody has touched the computer.
+// Agent Pool writes what it asks for into the folder `reopen` beside that program, and gets the answer there. For an editor
+// that was just connected it asks every window to be loaded again (switch.js). Nothing else is done here: no network, and no
+// program but the one that tells how long nobody has touched the computer.
 const { execFile } = require('node:child_process');
 const { readdir, readFile, rename, writeFile } = require('node:fs/promises');
 const { basename, dirname, join } = require('node:path');
 const vscode = require('vscode');
+const { agentPool } = require('./package.json');
+const { createSwitch } = require('./switch.js');
 
 const LOOK_MS = 1000, SHOWN_MS = 400;
 const QUIET_MS = 10_000;        // the window is in front, but nobody touches the computer
@@ -69,7 +72,7 @@ async function obstacle({ list, others, until }, tab) {
   const shown = tab === null ? [] : allTabs().filter(t => isChat(t) && t !== tab);
   const atStake = others.filter(o => !shown.some(t => named(t, o.titles)));
   if (atStake.some(o => !o.rests)) return 'at-work';
-  for (const file of [list, ...atStake.map(o => o.list)]) if (!await idle(file)) return 'at-work';
+  for (const file of [...(list ? [list] : []), ...atStake.map(o => o.list)]) if (!await idle(file)) return 'at-work';
   return Date.now() > until ? 'too-late' : null;
 }
 /**
@@ -77,8 +80,12 @@ async function obstacle({ list, others, until }, tab) {
  * brings back its chats, files and terminals. Every chat in it has to rest, and nothing may run that would end.
  */
 const tabless = new Set();      // looked for once: not shown again and again while something else is at work
-async function wholeWindow(ask) {
+function wholeWindow(ask) {
   tabless.add(ask.id);
+  return loadAgain(ask);
+}
+/** RELOAD when the window can be loaded again now, else what speaks against it. */
+async function loadAgain(ask) {
   if (ask.othersWork || vscode.debug.activeDebugSession || vscode.tasks.taskExecutions.length) return 'at-work';
   if (vscode.workspace.notebookDocuments.length) return 'notebook';
   const stay = vscode.workspace.getConfiguration('terminal.integrated').get('enablePersistentSessions') !== false;
@@ -136,7 +143,7 @@ async function answer(dir, name) {
   const file = join(dir, `${ask.id}.answer`);
   await writeFile(`${file}.tmp`, JSON.stringify({ n: ask.n, result: result === RELOAD ? 'done' : result }), { mode: 0o600 });
   await rename(`${file}.tmp`, file);
-  if (result === RELOAD) await vscode.commands.executeCommand('workbench.action.reloadWindow');      // ends this program too
+  if (result === RELOAD) await reload();
 }
 async function look() {
   const dir = folder();
@@ -145,11 +152,19 @@ async function look() {
   for (const name of names.filter(n => n.endsWith('.ask'))) await answer(dir, name).catch(() => {});     // taken back meanwhile
 }
 
+const reload = () => vscode.commands.executeCommand('workbench.action.reloadWindow');   // ends this program too
+const switching = createSwitch({ folder: agentPool?.folder, root: vscode.env?.appRoot, mayLoad: loadAgain, RELOAD });
+async function follow() {
+  if (leaving) return;
+  leaving = await switching.look();
+  if (leaving) await reload();
+}
+
 let timer = null, stopped = false;
 exports.activate = () => {
   const next = () => {
     noteUse();
-    if (!stopped) timer = setTimeout(() => look().finally(next), LOOK_MS);
+    if (!stopped) timer = setTimeout(() => look().then(follow).catch(() => {}).finally(next), LOOK_MS);
   };
   next();
 };

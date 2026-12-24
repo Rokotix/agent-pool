@@ -6,17 +6,15 @@ import { join } from 'node:path';
 import { request } from 'node:http';
 import { ROOT } from './support/app-server.mjs';
 import { apiWorld, assertKeys } from './support/api-world.mjs';
+import { placeEditor, PRODUCTS } from './support/made-up-editor.mjs';
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 let w;
 
 // An editor in the throwaway home, so that the list of editors is never empty.
 function editorFolder({ env }) {
-  const user = {
-    darwin: join(env.HOME, 'Library', 'Application Support', 'Code', 'User'),
-    win32: join(env.APPDATA, 'Code', 'User'),
-  }[process.platform] ?? join(env.XDG_CONFIG_HOME, 'Code', 'User');
-  mkdirSync(user, { recursive: true });
+  mkdirSync(env.AP_EDITOR_ROOTS);
+  placeEditor(env.AP_EDITOR_ROOTS, PRODUCTS.vscode);
 }
 
 before(async () => {
@@ -126,7 +124,7 @@ test('GET /api/ide', async () => {
   assertKeys(r, 'demo port ides supported', 'ide');
   assert.equal(r.demo, true);
   assert(r.ides.some(i => i.id === 'vscode'));
-  for (const i of r.ides) assertKeys(i, 'id name cli running extension signIn settingsPath state current restorable error', i.id);
+  for (const i of r.ides) assertKeys(i, 'id name cli running switching extension signIn settingsPath state current restorable error', i.id);
 });
 
 test('GET /api/jobs/:id/stream of a finished job', async () => {

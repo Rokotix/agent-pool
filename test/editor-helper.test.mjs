@@ -7,13 +7,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createEditorHelper, HAS_HELPER } from '../src/server/editor-helper.mjs';
-import { IDES, findCli, userDir } from '../src/server/editors.mjs';
+import { userDir } from '../src/server/editors.mjs';
 import { vsix, zip } from '../src/server/vsix.mjs';
 import { throwawayFolder } from './support/cleanup.mjs';
 
 const source = name => readFileSync(new URL(`../src/editor-helper/${name}`, import.meta.url), 'utf8');
-const ABOUT = source('package.json'), CODE = source('extension.js'), VERSION = JSON.parse(ABOUT).version;
-const CODIUM = IDES.find(i => i.id === 'vscodium');
+const ABOUT = source('package.json'), VERSION = JSON.parse(ABOUT).version;
+const CODE = { 'extension.js': source('extension.js'), 'switch.js': source('switch.js') };
+const CODIUM = { id: 'vscodium', name: 'VSCodium', dir: 'VSCodium', ext: '.vscode-oss/extensions' };
 const NO_UNZIP = spawnSync('unzip', ['-v']).status === 0 ? false : 'unzip is not on this computer';
 
 /** Unpacks with unzip, after it has tested the file. @returns (path) => Buffer */
@@ -28,7 +29,7 @@ function unpacked(bytes) {
 test('the package is a zip file with the same bytes inside', { skip: NO_UNZIP }, () => {
   const read = unpacked(vsix(ABOUT, CODE));
   assert.deepEqual(read('extension/package.json'), Buffer.from(ABOUT));
-  assert.deepEqual(read('extension/extension.js'), Buffer.from(CODE));
+  for (const [name, text] of Object.entries(CODE)) assert.deepEqual(read(`extension/${name}`), Buffer.from(text));
   const manifest = read('extension.vsixmanifest').toString();
   assert.match(manifest, new RegExp(`Id="reopen-chats" Version="${VERSION}" Publisher="agent-pool"`));
   assert.match(read('[Content_Types].xml').toString(), /Extension="\.vsixmanifest"/);
@@ -42,22 +43,18 @@ test('contents that are not ASCII, and empty ones, come out as they went in', { 
 
 test('the same input gives the same bytes', () => {
   assert.deepEqual(vsix(ABOUT, CODE), vsix(ABOUT, CODE));
-  assert.notDeepEqual(vsix(ABOUT, CODE), vsix(ABOUT, `${CODE} `));
+  assert.notDeepEqual(vsix(ABOUT, CODE), vsix(ABOUT, { ...CODE, 'switch.js': `${CODE['switch.js']} ` }));
 });
 
-const installed = () => {
-  const app = ['/Applications', join(homedir(), 'Applications')].some(root => existsSync(join(root, 'VSCodium.app')));
-  return process.platform === 'darwin' && app;
-};
-const SKIP = (!HAS_HELPER && 'the extension is not used on Windows')
-  || (installed() && 'VSCodium is installed here, and its real program must not be run');
+const SKIP = !HAS_HELPER && 'the extension is not used on Windows';
 
 /** A home of its own, and a `codium` that notes what it is asked and keeps the list of extensions as an editor does. */
 function world(t, { wrapper = 'ours', cli = true } = {}) {
   const home = throwawayFolder(), bin = join(home, 'bin'), dataDir = join(home, 'data'), program = join(dataDir, 'claude-in-editor.sh');
   const log = join(home, 'calls'), broken = join(home, 'broken'), list = join(home, CODIUM.ext, 'extensions.json');
-  const before = { HOME: process.env.HOME, PATH: process.env.PATH, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
-  Object.assign(process.env, { HOME: home, PATH: [bin, '/bin'].join(delimiter) });
+  const before = { HOME: process.env.HOME, PATH: process.env.PATH, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    AP_EDITOR_ROOTS: process.env.AP_EDITOR_ROOTS };
+  Object.assign(process.env, { HOME: home, PATH: [bin, '/bin'].join(delimiter), AP_EDITOR_ROOTS: join(home, 'Programs') });
   delete process.env.XDG_CONFIG_HOME;
   t.after(() => {
     for (const [name, value] of Object.entries(before)) {
@@ -77,7 +74,6 @@ const there = args[0] === '--install-extension';
 const entry = { identifier: { id: 'agent-pool.reopen-chats' }, version: ${JSON.stringify(VERSION)} };
 fs.writeFileSync(${JSON.stringify(list)}, JSON.stringify(there ? [entry] : []));
 `, { mode: 0o755 });
-    assert.equal(findCli(CODIUM).cli, join(bin, 'codium'));
   }
   const settings = join(userDir(CODIUM), 'settings.json');
   const set = to => writeFileSync(settings, JSON.stringify({ 'claudeCode.claudeProcessWrapper': to }));   // none for no `to`
@@ -97,7 +93,8 @@ test('installs where the wrapper setting is our program, once', { skip: SKIP }, 
   const w = world(t), file = join(w.dataDir, 'reopen-chats.vsix');
   await w.helper.settle(true);
   assert.deepEqual(w.calls(), [['--install-extension', file, '--force']]);
-  assert.deepEqual(readFileSync(file), vsix(ABOUT, CODE));
+  const about = { ...JSON.parse(ABOUT), agentPool: { folder: join(w.dataDir, 'switch') } };
+  assert.deepEqual(readFileSync(file), vsix(JSON.stringify(about, null, 2), CODE));
   assert.equal(w.helper.ready(), true);
   await w.helper.settle(true);
   assert.equal(w.calls().length, 1);
@@ -286,4 +283,37 @@ test('no editor program is run once the app is ending', { skip: SKIP }, t => {
   assert.deepEqual(w.calls(), []);
   assert.equal(settledInChild(w, false), 'true');        // the same process does run it otherwise
   assert.deepEqual(verbs(w), ['--install-extension']);
+});
+
+test('held for a while, it is there without our program and goes again', { skip: SKIP }, async t => {
+  const w = world(t, { wrapper: null });
+  assert.equal(await w.helper.hold(CODIUM), true);
+  assert.equal(w.helper.ready(), false, 'no chat there can be written to');
+  await w.helper.settle(false);
+  assert.deepEqual(verbs(w), ['--install-extension'], 'it stays while it is held');
+  await w.helper.release(CODIUM);
+  assert.deepEqual(w.calls()[1], UNINSTALL);
+});
+
+test('held where our program is, it stays afterwards', { skip: SKIP }, async t => {
+  const w = world(t);
+  await w.helper.settle(true);
+  await w.helper.hold(CODIUM);
+  await w.helper.release(CODIUM);
+  assert.equal(w.calls().filter(args => args[0] === UNINSTALL[0]).length, 0);
+  assert.equal(w.helper.ready(), true);
+});
+
+test('held while a round is under way that began without it', { skip: SKIP }, async t => {
+  const w = world(t, { wrapper: null }), said = t.mock.method(console, 'error', () => {});
+  w.helper.settle(false);
+  assert.equal(await w.helper.hold(CODIUM), true);
+  assert.deepEqual([verbs(w), said.mock.callCount()], [['--install-extension'], 0]);
+});
+
+test('held, but it cannot be installed', { skip: SKIP }, async t => {
+  t.mock.method(console, 'error', () => {});
+  const w = world(t, { wrapper: null });
+  w.broken();
+  assert.equal(await w.helper.hold(CODIUM), false);
 });

@@ -1,28 +1,44 @@
-// The editors that can run the Claude Code extension: where they are and where they keep their settings.
+// The editors that can run the Claude Code extension: those on this computer, and where they keep their settings.
 
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { homedir, platform } from 'node:os';
-import { join, delimiter } from 'node:path';
+import { join } from 'node:path';
+import { onPath, scanEditors } from './editor-scan.mjs';
 
-// id, display name, macOS app bundles, CLI name, user-data folder name, extensions folder (under ~)
-export const IDES = [
-  { id: 'vscode', name: 'VS Code', apps: ['Visual Studio Code.app', 'Code.app'], bin: 'code', dir: 'Code', ext: '.vscode/extensions' },
-  {
-    id: 'vscode-insiders', name: 'VS Code Insiders', apps: ['Visual Studio Code - Insiders.app'],
-    bin: 'code-insiders', dir: 'Code - Insiders', ext: '.vscode-insiders/extensions',
-  },
-  { id: 'cursor', name: 'Cursor', apps: ['Cursor.app'], bin: 'cursor', dir: 'Cursor', ext: '.cursor/extensions' },
-  { id: 'windsurf', name: 'Windsurf', apps: ['Windsurf.app'], bin: 'windsurf', dir: 'Windsurf', ext: '.windsurf/extensions' },
-  { id: 'vscodium', name: 'VSCodium', apps: ['VSCodium.app'], bin: 'codium', dir: 'VSCodium', ext: '.vscode-oss/extensions' },
-  {
-    id: 'antigravity', name: 'Antigravity', apps: ['Antigravity.app'],
-    bin: 'antigravity', dir: 'Antigravity', ext: '.antigravity/extensions',
-  },
-  { id: 'kiro', name: 'Kiro', apps: ['Kiro.app'], bin: 'kiro', dir: 'Kiro', ext: '.kiro/extensions' },
-  { id: 'trae', name: 'Trae', apps: ['Trae.app'], bin: 'trae', dir: 'Trae', ext: '.trae/extensions' },
+// Names people know them by. id, name, CLI name, user-data folder, extensions folder (under ~). Others are found all the same.
+const KNOWN = [
+  { id: 'vscode', name: 'VS Code', bin: 'code', dir: 'Code', ext: '.vscode/extensions' },
+  { id: 'vscode-insiders', name: 'VS Code Insiders', bin: 'code-insiders', dir: 'Code - Insiders', ext: '.vscode-insiders/extensions' },
+  { id: 'cursor', name: 'Cursor', bin: 'cursor', dir: 'Cursor', ext: '.cursor/extensions' },
+  { id: 'windsurf', name: 'Windsurf', bin: 'windsurf', dir: 'Windsurf', ext: '.windsurf/extensions' },
+  { id: 'vscodium', name: 'VSCodium', bin: 'codium', dir: 'VSCodium', ext: '.vscode-oss/extensions' },
+  { id: 'antigravity', name: 'Antigravity', bin: 'antigravity', dir: 'Antigravity', ext: '.antigravity/extensions' },
+  { id: 'kiro', name: 'Kiro', bin: 'kiro', dir: 'Kiro', ext: '.kiro/extensions' },
+  { id: 'trae', name: 'Trae', bin: 'trae', dir: 'Trae', ext: '.trae/extensions' },
 ];
-export const SUPPORTED = IDES.map(i => i.name);
+export const SUPPORTED = KNOWN.map(i => i.name);
+
+/** Stays the same from one scan to the next: what was changed in an editor is kept under it. */
+function idOf(dir) {
+  const slug = dir.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const id = slug || createHash('sha256').update(dir).digest('hex').slice(0, 12);
+  return KNOWN.some(k => k.id === id) ? `other-${id}` : id;
+}
+
+/**
+ * Every editor there is a name for, and every other one found here: { id, name, bin, dir, ext, cli, program, root }.
+ * `program` is null for one that is not found here, `cli` when its command line is not.
+ */
+export async function allEditors() {
+  const found = await scanEditors(KNOWN.map(k => k.bin));
+  const known = await Promise.all(KNOWN.map(async ide => {
+    const here = found.find(f => f.dir === ide.dir);
+    return here ? { ...here, id: ide.id, name: ide.name } : { ...ide, cli: await onPath(ide.bin), program: null, root: null };
+  }));
+  const others = found.filter(f => !KNOWN.some(k => k.dir === f.dir)).map(f => ({ ...f, id: idOf(f.dir) }));
+  const byName = others.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  return [...known, ...byName.filter((ide, i) => byName.findIndex(o => o.id === ide.id) === i)];
+}
 
 export function userDir(ide) {
   const home = homedir();
@@ -31,32 +47,5 @@ export function userDir(ide) {
   return join(process.env.XDG_CONFIG_HOME || join(home, '.config'), ide.dir, 'User');
 }
 
-export function findCli(ide) {
-  if (platform() === 'darwin') {
-    for (const root of ['/Applications', join(homedir(), 'Applications')]) {
-      for (const app of ide.apps) {
-        const p = join(root, app, 'Contents', 'Resources', 'app', 'bin', ide.bin);
-        if (existsSync(p)) return { cli: p, app: join(root, app) };
-      }
-    }
-  }
-  const exts = platform() === 'win32' ? ['.cmd', '.exe', ''] : [''];
-  for (const d of (process.env.PATH || '').split(delimiter)) {
-    for (const e of exts) {
-      const p = join(d, ide.bin + e);
-      if (d && existsSync(p)) return { cli: p, app: null };
-    }
-  }
-  return { cli: null, app: null };
-}
-
-export function runningApps() {
-  if (platform() === 'win32') return Promise.resolve('');
-  return new Promise(res => {
-    const c = spawn('ps', ['-axo', 'comm='], { stdio: ['ignore', 'pipe', 'ignore'] });
-    let out = '';
-    c.stdout.on('data', d => { out += d; });
-    c.on('close', () => res(out));
-    c.on('error', () => res(''));
-  });
-}
+/** Whether an editor runs, by the command lines of all processes. @param all processes(), or null */
+export const isRunning = (ide, all) => !!ide.program && !!all && [...all.values()].some(p => p.line.startsWith(ide.program));
