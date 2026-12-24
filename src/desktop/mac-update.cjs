@@ -2,41 +2,16 @@
 // Instead the app downloads the new .zip, checks its sha512 from latest-mac.yml and swaps its own bundle in place.
 
 const { app, dialog, shell } = require('electron');
-const { createHash } = require('node:crypto');
 const { execFile, spawn } = require('node:child_process');
-const { accessSync, constants, createWriteStream, mkdtempSync, readdirSync, unlinkSync, writeFileSync } = require('node:fs');
+const { accessSync, constants, mkdtempSync, readdirSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { dirname, join } = require('node:path');
+const { download } = require('./download.cjs');
 
 function pick(files, ext) {
   const list = (files || []).filter(f => f.url.toLowerCase().endsWith(ext));
   const arch = process.arch;
   return list.find(f => f.url.includes(arch)) || list.find(f => arch === 'x64' && !/arm64/.test(f.url)) || list[0];
-}
-
-// Download a release file to `dest`, reporting progress and checking the sha512 from latest-mac.yml.
-async function download(file, dest, { feedUrl, set }) {
-  const res = await fetch(new URL(file.url, feedUrl).toString());
-  if (!res.ok || !res.body) throw new Error(`Download failed (HTTP ${res.status}).`);
-  const total = Number(res.headers.get('content-length')) || file.size || 0;
-  const hash = createHash('sha512');
-  const out = createWriteStream(dest);
-  let got = 0, shown = -1;
-  try {
-    for await (const chunk of res.body) {
-      hash.update(chunk);
-      if (!out.write(chunk)) await new Promise(r => out.once('drain', r));
-      got += chunk.length;
-      const pct = total ? Math.floor(got * 100 / total) : null;
-      if (pct === shown) continue;
-      shown = pct;
-      set({ progress: pct });
-    }
-  } finally { await new Promise(r => out.end(r)); }
-  if (file.sha512 && hash.digest('base64') !== file.sha512) {
-    try { unlinkSync(dest); } catch { /* it stays in the folder, and is not opened: the error below says so */ }
-    throw new Error('The download is damaged (checksum mismatch). Try again.');
-  }
 }
 
 const run = (cmd, args) => new Promise((resolve, reject) => {

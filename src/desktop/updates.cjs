@@ -11,7 +11,7 @@ const { installMac, ownBundle } = require('./mac-update.cjs');
 const CHECK_EVERY = 6 * 60 * 60 * 1000;
 const MAC = process.platform === 'darwin';
 
-let updater = null, feedUrl = null, send = () => {}, beforeInstall = async () => {};
+let updater = null, feedUrl = null, send = () => {}, beforeInstall = async () => {}, notInstalled = async () => {};
 let st = { status: 'idle', version: null, notes: null, progress: null, error: null };
 let info = null, checking = null;
 
@@ -32,6 +32,7 @@ function readFeed() {
 function init(opts) {
   send = opts.send;
   beforeInstall = opts.beforeInstall;
+  notInstalled = opts.notInstalled;
   feedUrl = app.isPackaged ? readFeed() : null;
   if (!feedUrl) return set({ status: 'unsupported' });
   ({ autoUpdater: updater } = require('electron-updater'));
@@ -82,6 +83,19 @@ async function check(interactive) {
   return state();
 }
 
+// quitAndInstall() does not throw when the installer cannot be started: it tells its listeners, and the app goes on.
+async function restartInto() {
+  let failure = null;
+  const note = e => { failure = e; };
+  await beforeInstall();
+  updater.once('error', note);
+  updater.quitAndInstall(true, true);
+  updater.off('error', note);
+  if (!failure) return;
+  await notInstalled();
+  throw failure;
+}
+
 async function install() {
   if (!updater || !info || !['available', 'error'].includes(st.status)) return state();
   try {
@@ -90,8 +104,7 @@ async function install() {
       set({ status: 'downloading', progress: 0, error: null });
       await updater.downloadUpdate();
       set({ status: 'ready', progress: 100 });
-      await beforeInstall();
-      updater.quitAndInstall(true, true);
+      await restartInto();
     }
   } catch (e) {
     set({ status: 'error', error: String(e?.message || e).split('\n')[0] });
