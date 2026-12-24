@@ -220,12 +220,15 @@ installs the Claude Code extension when it is missing and sets `claudeCode.envir
 survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
 `data/ide-backups/`; **Disconnect** restores them.
 
-It takes one press. The extension reads its variables for every chat it starts, so new chats are right at once. Windows that were
-open load themselves again (`window-switch.mjs`): our small extension (`src/editor-helper/switch.js`) is put into the editor for
-as long as that takes, and a window goes once its chats rest and nobody is at work in it, for an hour at most. The app asks in
-`data/switch/<IDE>/ask.json`, a window answers beside it under its process id. A window that still runs an older version of our
-extension does not answer, and Windows has none: the row then says to reload the window once. Only the
-IDE's default profile is connected, not one with settings of its own.
+It takes one press. The extension reads its variables for every chat it starts, so new chats are right at once. In VS Code and
+VSCodium a window with a chat from before, or that shows only the sign-in, loads itself again (`window-switch.mjs`): our small
+extension (`src/editor-helper/switch.js`) is put into the editor for as long as that takes, and a window goes once its chats
+rest and nobody touched it for a while, for an hour at most. Text typed and not sent is lost then. The app asks in
+`data/switch/<IDE>/ask.json`, a window answers beside it under its process id. Just before it goes it looks at Claude's own list
+of chats once more, so that one that began meanwhile holds it back. Windows of another computer (SSH, containers) read the
+settings there and are left alone. The row says to reload the window once where it cannot be done: other editors, whose own
+agents would end with the window, Windows, and a window that still runs an older version of our extension. Only the IDE's
+default profile is connected, not one with settings of its own.
 
 The extension asks for a login on a computer that is signed out of Claude, though the proxy needs none. Connect asks the
 extension's own Claude Code (`auth status`, from 2.1.41), and when it is signed out adds `ANTHROPIC_AUTH_TOKEN=agent-pool`, a

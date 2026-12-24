@@ -288,11 +288,27 @@ test('no editor program is run once the app is ending', { skip: SKIP }, t => {
 test('held for a while, it is there without our program and goes again', { skip: SKIP }, async t => {
   const w = world(t, { wrapper: null });
   assert.equal(await w.helper.hold(CODIUM), true);
-  assert.equal(w.helper.ready(), false, 'no chat there can be written to');
+  assert.equal(w.helper.ready(), null, 'nobody said yet whether chats are to be written to');
   await w.helper.settle(false);
+  assert.equal(w.helper.ready(), false, 'no chat there can be written to');
   assert.deepEqual(verbs(w), ['--install-extension'], 'it stays while it is held');
   await w.helper.release(CODIUM);
   assert.deepEqual(w.calls()[1], UNINSTALL);
+});
+
+test('held before it is known what else is wanted: only that editor is looked at', { skip: SKIP }, async t => {
+  const w = world(t), first = createEditorHelper({ dataDir: w.dataDir, program: w.program });
+  await first.settle(true);
+  const later = createEditorHelper({ dataDir: w.dataDir, program: w.program });
+  await later.hold({ id: 'cursor' });
+  assert.deepEqual(verbs(w), ['--install-extension'], 'what the last run put into another editor stays');
+  await later.hold(CODIUM);
+  await later.release(CODIUM);
+  assert.equal(verbs(w).includes(UNINSTALL[0]), false, 'and so does the one of an editor that starts our program');
+  const other = world(t, { wrapper: null });
+  await other.helper.hold(CODIUM);
+  await other.helper.release(CODIUM);
+  assert.deepEqual(other.calls().at(-1), UNINSTALL, 'what was only held goes again');
 });
 
 test('held where our program is, it stays afterwards', { skip: SKIP }, async t => {

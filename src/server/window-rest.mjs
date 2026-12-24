@@ -7,7 +7,7 @@ import { codexRuns, codexWrites, isUnder, processes, rests } from './chat-proces
 import { titlesOf } from './chat-titles.mjs';
 
 const CODEX_MS = 10 * 60_000;    // a turn without an answer that nothing was heard of for longer is over
-const CLAUDE = /^\S*\/claude(\s|$)/;
+const CLAUDE = /[\\/]claude(\.exe)?(\s|$)|anthropic\.claude-code|claude-code[\\/]cli\.js/i;
 
 /** The transcript of a chat the app does not know: in the folder of its project. '' when it has none yet. */
 async function lookFor(id) {
@@ -19,10 +19,20 @@ async function lookFor(id) {
   return '';
 }
 
-/** @param openChats `listed()` gives the open chats, or null @param chats createChats() */
-export function createWindowRest({ openChats, chats }) {
+function isAlive(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch (e) { return e.code === 'EPERM'; }
+}
+
+/**
+ * @param openChats `listed()` gives the open chats, or null @param chats createChats()
+ * @param looks whether somebody else has `chats` look again and again. If not, it is done here each time
+ */
+export function createWindowRest({ openChats, chats, looks = true }) {
   /** Whether Codex is at work in an editor. It would end with the window, and in which window it is, is not known. */
   async function codexWorks() {
+    if (!looks && !await chats.scan().then(() => true, () => false)) return true;        // not known
     const known = chats.list().filter(c => c.agent === 'Codex' && c.where === 'IDE' && Date.now() - c.lastSeen < CODEX_MS);
     const last = await Promise.all(known.map(async c => c.active || (await chats.conversation(c.id))?.turns.at(-1)));
     return last.some(turn => turn === true || turn && !turn.answer && !turn.stopped);
@@ -45,19 +55,25 @@ export function createWindowRest({ openChats, chats }) {
     /** Whether a Claude Code runs in it that is not in the list of open chats, so that nobody knows what it does. */
     async unknown(host, all) {
       const open = await openChats.listed() || [];
-      const inList = pid => open.some(o => o.pid === pid || isUnder(all, pid, o.pid));
+      // One in the list can have a program of ours above it, and what it started below it.
+      const inList = pid => open.some(o => o.pid === pid || isUnder(all, pid, o.pid) || isUnder(all, o.pid, pid));
       return [...all].some(([pid, { line }]) => CLAUDE.test(line) && isUnder(all, pid, host) && !inList(pid));
     },
-    /** The windows of an editor that have a chat open: their processes. @param program where it runs from */
-    async windows(program, all) {
-      const open = await openChats.listed() || [], found = new Set();
-      for (const { pid } of open) {
-        let at = all.get(pid)?.parent;
-        while (all.has(at) && !all.get(at).line.startsWith(program)) at = all.get(at).parent;
-        if (all.has(at)) found.add(at);
-      }
-      return found;
+    /**
+     * The processes of the chats that are open in an editor since before `at`.
+     * @param program where the editor runs from @param all processes(), or null: then those of any editor
+     */
+    async older(program, all, at) {
+      const old = (await openChats.listed() || []).filter(o => o.editor === true && !(o.began >= at) && isAlive(o.pid));
+      if (!all) return old.map(o => o.pid);
+      const inside = pid => {
+        for (let up = all.get(pid)?.parent; all.has(up); up = all.get(up).parent) if (all.get(up).line.startsWith(program)) return true;
+        return false;
+      };
+      return old.map(o => o.pid).filter(inside);
     },
+    /** The processes of all chats in the list, those that ended included. */
+    listedPids: async () => (await openChats.listed() || []).map(o => o.pid),
     processes,
   };
 }

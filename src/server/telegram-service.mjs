@@ -28,8 +28,9 @@ const CLAUDE_MODELS = ['Default', 'Opus', 'Sonnet', 'Haiku'].map(name => ({ valu
 export function createTelegramService({ ide, overview, pool }) {
   // The chats of the user's other devices (see tap.mjs).
   const tap = createTap({ wanted: () => telegram.linked, onAnswer: (chat, a) => telegram.answer(chat, a) });
+  const getSessions = async () => (await askIfUp(await readConfig(), '/teamclaude/chats'))?.sessions || [];
   const chats = createChats({
-    getSessions: async () => (await askIfUp(await readConfig(), '/teamclaude/chats'))?.sessions || [],
+    getSessions,
     onUser: (chat, u) => telegram.said(chat, u),
     onAnswer: (chat, a) => telegram.answer(chat, a),
     onStep: (chat, s) => telegram.step(chat, s),
@@ -56,7 +57,9 @@ export function createTelegramService({ ide, overview, pool }) {
     dropWaiting: id => deliver.takeBack(id),
   });
   const helper = createEditorHelper({ dataDir: DATA_DIR, program: join(DATA_DIR, PROGRAM) });
-  const windows = createWindowSwitch({ helper, rest: createWindowRest({ openChats: { listed }, chats }) });
+  // Also without Telegram, when nobody looks at the chats: it has its own, which tells nobody anything.
+  const quiet = createChats({ getSessions, onAnswer() {} });
+  const windows = createWindowSwitch({ helper, rest: createWindowRest({ openChats: { listed }, chats: quiet, looks: false }) });
   const deliver = createDeliver({
     dataDir: DATA_DIR, chats, telegram, helper, wrapTaken: () => hook.wrapTaken(), reaches: () => hook.reachesEditors(),
     async proxyPort() {

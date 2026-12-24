@@ -18,6 +18,8 @@ export function connectRoutes({ rules, ide, hook, claudeApp, windows }) {
     }],
     // IDE: point the Claude Code extension of VS Code / Cursor / ... at this pool (writes the IDE's settings.json).
     ['GET', '/api/ide', async ({ res }) => send(res, 200, { demo: DEMO, ...(await ide.list()) })],
+    // Only how far the open windows are, asked for again and again: the whole list looks through the computer.
+    ['GET', '/api/ide/switching', async ({ res }) => send(res, 200, windows.states())],
     ['POST', /^\/api\/ide\/(connect|disconnect)$/, async ({ req, res, match }) => {
       if (DEMO) return send(res, 409, { error: NOT_IN_DEMO });
       const { id } = await readBody(req);

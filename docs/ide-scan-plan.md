@@ -44,3 +44,10 @@ Status: in work. Written by: AGP. Branch `feat/ide-scan`.
 7. Switch: window at rest, at work and later at rest, in use, other editor's window, window opened after, no window, helper that
    cannot be installed, old helper that does not answer, app quits, second Connect meanwhile, nothing changed.
 8. Real VS Code on Linux.
+
+After the first review:
+
+9. Not loaded again: a window of another computer, one without a chat from before, editors with an agent of their own.
+10. Held back: a chat that began or did something since the app looked, Codex without Telegram, a Claude Code not in the list.
+11. The processes cannot be listed at first; Windows, which has no such list; `claude` in a terminal.
+12. An unknown editor that is gone while connected; two connects at once; a program of the same name; quit, then Disconnect.

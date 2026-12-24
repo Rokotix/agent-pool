@@ -54,6 +54,7 @@ async function checkBadBodies(w, action) {
 async function connectAndBack(w) {
   const file = join(userFolder(w.env), 'settings.json');
   const port = (await w.get('/api/ide')).body.port;
+  assert.deepEqual(await w.get('/api/ide/switching'), { status: 200, body: {} });
   const connected = await w.post('/api/ide/connect', { id: 'vscode' });
   assert.equal(connected.status, 200);
   assert.deepEqual(Object.keys(connected.body), ['ok', 'log', 'extension']);

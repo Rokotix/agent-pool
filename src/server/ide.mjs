@@ -37,25 +37,31 @@ export function createIde({ dataDir, port: getPort, switching = () => null }) {
     await chmod(stateFile, 0o600).catch(e => { if (e.code !== 'ENOENT') throw e; });
     await writeFile(stateFile, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
   };
+  /** Those a scan finds, and those that were connected and are found no longer: they can still be disconnected. */
+  const editors = async () => {
+    const [found, saved] = await Promise.all([allEditors(), loadState()]);
+    const gone = Object.entries(saved).filter(([id, { editor }]) => editor && !found.some(ide => ide.id === id));
+    return [...found, ...gone.map(([id, { editor }]) => ({ ...editor, id, cli: null, program: null, root: null }))];
+  };
   const byId = async id => {
-    const ide = (await allEditors()).find(i => i.id === id);
+    const ide = (await editors()).find(i => i.id === id);
     if (!ide) throw new Error(`Unknown IDE: ${id}`);
     return ide;
   };
 
   async function list() {
     const port = await getPort();
-    const [editors, all, saved] = await Promise.all([allEditors(), processes(), loadState()]);
+    const [here, all, saved] = await Promise.all([editors(), processes(), loadState()]);
     const out = [];
-    for (const ide of editors) {
-      const here = !!(ide.program || ide.cli);
-      if (!here && !existsSync(userDir(ide))) continue;
+    for (const ide of here) {
+      const isHere = !!(ide.program || ide.cli);
+      if (!isHere && !existsSync(userDir(ide))) continue;
       let cur, error = null;
       try { cur = await readSettings(ide); } catch (e) { error = `settings.json could not be read: ${e.message}`; }
       if (cur?.problem) error = cur.problem;
       const d = cur && !cur.problem ? describe(cur.entries, port) : { state: 'none', text: '—' };
       // Only its settings are left. Elsewhere than on a Mac it can also be where nobody looked, such as a portable copy.
-      if (!here && process.platform === 'darwin' && !saved[ide.id] && d.state !== 'connected') continue;
+      if (!isHere && process.platform === 'darwin' && !saved[ide.id] && d.state !== 'connected') continue;
       const extension = await findExtension(ide.ext);
       out.push({
         id: ide.id, name: ide.name, cli: !!ide.cli, running: isRunning(ide, all), switching: switching(ide.id),
@@ -86,7 +92,8 @@ export function createIde({ dataDir, port: getPort, switching = () => null }) {
     // Keep the first snapshot: reconnecting must not overwrite the values from before Agent Pool.
     if (!state[ide.id]) {
       const previous = cur.entries ? cur.entries.filter(e => MANAGED.has(e?.name)) : null;
-      state[ide.id] = { previous, keyExisted: !!cur.entries, at: new Date().toISOString() };
+      const { name, bin, dir, ext } = ide;
+      state[ide.id] = { previous, keyExisted: !!cur.entries, at: new Date().toISOString(), editor: { name, bin, dir, ext } };
     }
     const keep = (cur.entries || []).filter(e => !MANAGED.has(e?.name));
     const next = settleSignIn(known, [...keep, { name: 'ANTHROPIC_BASE_URL', value: `http://localhost:${port}` }]);
@@ -138,7 +145,7 @@ export function createIde({ dataDir, port: getPort, switching = () => null }) {
    */
   async function wrap(program, ours, onFailure = () => {}) {
     const port = await getPort(), state = await loadState(), taken = [];
-    for (const ide of await allEditors()) {
+    for (const ide of await editors()) {
       try {
         if (await wrapOne({ ide, dataDir, port, program, ours, connected: !!state[ide.id] })) taken.push(ide.name);
       } catch (e) {
@@ -150,7 +157,14 @@ export function createIde({ dataDir, port: getPort, switching = () => null }) {
     return taken;
   }
 
-  return { list, connect, disconnect, wrap };
+  // One change at a time: each reads what is saved, and writes it anew.
+  let last = Promise.resolve();
+  const inTurn = change => id => {
+    const done = last.then(() => change(id));
+    last = done.catch(() => {});
+    return done;
+  };
+  return { list, connect: inTurn(connect), disconnect: inTurn(disconnect), wrap };
 }
 
 // exported for tests
