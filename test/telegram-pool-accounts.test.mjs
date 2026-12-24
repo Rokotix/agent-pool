@@ -59,10 +59,11 @@ test('an account is moved to a place, also after others were moved', async () =>
 });
 
 test('accounts with one name are not mixed up, and a removed one is gone', async () => {
-  const m = await w.ask('/accounts', /^Accounts/), was = JSON.stringify(w.config().accounts);
+  const m = await w.ask('/accounts', /^Accounts/);
   await w.pressed(m, `pool:off:${keyOf(5)}`);
-  assert.match(m.text, /^Not done: two accounts have this name/);
-  assert.equal(JSON.stringify(w.config().accounts), was);
+  assert.match(m.text, /^Twin is turned off now/);
+  assert.deepEqual([w.stored(5).disabled, !!w.stored(6).disabled], [true, false]);
+  await w.pressed(m, `pool:on:${keyOf(5)}`);
   const cfg = w.config();
   w.write({ ...cfg, accounts: cfg.accounts.filter(a => a.id !== 'ID-SECRET-7') });
   for (const d of [`off:${keyOf(7)}`, `place:${keyOf(7)}:1`, `v:account:${keyOf(7)}`]) {

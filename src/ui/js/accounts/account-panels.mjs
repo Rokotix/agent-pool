@@ -32,7 +32,7 @@ export function quotaPanel(a) {
 }
 
 function orderRow(a) {
-  const i = state.accounts.findIndex(x => x.name === a.name), n = state.accounts.length, auto = state.autoOrder;
+  const i = state.accounts.indexOf(a), n = state.accounts.length, auto = state.autoOrder;
   const how = auto
     ? 'set automatically. Turn off Auto order in the list to change it.'
     : 'the top of the list is used first. You can also drag cards in the list.';
@@ -60,12 +60,12 @@ export const settingsPanel = a => `
   </div>
   <div class="sect"><h4>Limits &amp; network</h4>${endRow(a)}${proxyRow(a)}</div>`;
 
-export function actionsPanel() {
+export function actionsPanel(a) {
   const needsProxy = state.up ? '' : 'disabled title="Needs the proxy running"';
   return `
     <div class="sect"><h4>Account</h4>
       ${row('Use this account', 'Send new conversations here now', button('switch', 'Use', `class="primary" ${needsProxy}`))}
-      ${row('Sign in again', 'Get a fresh token in the browser', button('relogin', 'Sign in'))}
+      ${a.type === 'apikey' ? '' : row('Sign in again', 'Get a fresh token in the browser', button('relogin', 'Sign in'))}
       ${row('Release conversations', 'Unpin every conversation held by this account', button('release', 'Release', needsProxy))}
       ${row('Rename', 'Change the name shown everywhere', button('rename', 'Rename…'))}
     </div>

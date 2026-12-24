@@ -5,11 +5,12 @@ import { state } from '../base/pool-state.mjs';
 import { bar, modelChips, providerName, quotaBlock } from '../base/quota-view.mjs';
 import { fmtAgo, fmtIn, fmtNum, pct } from '../base/text-format.mjs';
 import { openDetails } from '../accounts/account-details.mjs';
-import { choose } from '../accounts/chosen-account.mjs';
+import { choose, keyOf } from '../accounts/chosen-account.mjs';
 
 // A stopped provider serves nothing; a notice says so.
 const stoppedProviders = () => new Set((state.stopped || []).map(x => x.provider));
-const byName = name => state.accounts.find(a => a.name === name);
+/** The accounts in use now, one per provider that is not stopped. */
+const inUse = stopped => state.accounts.filter(a => a.live?.active && !stopped.has(a.provider));
 const failed = a => a.live && (a.live.status === 'error' || a.live.error);
 
 function average(accounts, window) {
@@ -24,21 +25,20 @@ function averageBlock(label, v) {
 function stoppedNotice(s) {
   const until = s.until ? ` Quota ${fmtIn(s.until)}.` : '';
   return `<div class="callout warn stopped"><b>${providerName(s)} requests are stopped.</b>
-    Out of quota: ${s.accounts.map(esc).join(', ')}.${until}</div>`;
+    ${s.signIn ? 'Need a new sign-in' : 'Out of quota'}: ${s.accounts.map(esc).join(', ')}.${until}</div>`;
 }
 
 function servingBlock(a, showProvider) {
   const q = a.quota || {}, name = esc(a.name);
-  const uses = (state.serving || []).flatMap(r => r.accounts).filter(x => x.name === a.name).map(x => x.at || 0);
-  const at = Math.max(0, ...uses);
+  const at = a.live?.lastUsed;
   return `<div class="sect servingnow"><h4>Serving now${showProvider ? ` · ${providerName(a)}` : ''}</h4>
-    <div class="cur-top"><button class="cur-name" data-pick="${name}" title="${name}">${name}</button>${modelChips(a)}
+    <div class="cur-top"><button class="cur-name" data-pick="${esc(keyOf(a))}" title="${name}">${name}</button>${modelChips(a)}
       <small>${at ? fmtAgo(at) : ''}</small></div>
     ${quotaBlock('5-hour session', q.h5, q.h5Reset)}${quotaBlock('Week', q.d7, q.d7Reset)}</div>`;
 }
 // The accounts in use now, one per provider: their models and their own quota.
 function servingHtml(stopped) {
-  const using = (state.currents || []).map(byName).filter(a => a && !stopped.has(a.provider));
+  const using = inUse(stopped);
   if (state.up && using.length) return using.map(a => servingBlock(a, using.length > 1)).join('');
   let why = 'The proxy is off.';
   if (state.up) why = stopped.size ? 'Stopped.' : 'No account in use yet.';
@@ -59,11 +59,11 @@ function tilesHtml(using, current, ready) {
 let drawn = '';
 export function drawOverview() {
   const all = state.accounts, stopped = stoppedProviders();
-  const using = (state.currents || []).filter(n => !stopped.has(byName(n)?.provider));
+  const using = inUse(stopped).map(a => a.name);
   const current = using.length > 1 ? `${using.length} accounts` : using[0];
-  const shown = all.map(a => [a.name, a.disabled, a.cordoned, a.quota, a.live?.status, a.live?.requests]);
+  const shown = all.map(a => [a.name, a.disabled, a.cordoned, a.quota, a.live?.status, a.live?.requests, a.live?.active, a.live?.lastUsed]);
   const minute = Math.floor(Date.now() / 60000);
-  const key = JSON.stringify([shown, current, state.up, state.sessions, state.serving, state.stopped, minute]);
+  const key = JSON.stringify([shown, current, state.up, state.sessions, state.stopped, minute]);
   if (key === drawn) return;
   drawn = key;
   const usable = all.filter(a => !a.disabled && !a.mirrored && !failed(a));
@@ -80,6 +80,8 @@ export function drawOverview() {
 $('#overviewBox').addEventListener('click', e => {
   const b = e.target.closest('[data-pick]');
   if (!b) return;
-  choose(b.dataset.pick);
+  const a = state.accounts.find(x => keyOf(x) === b.dataset.pick);
+  if (!a) return;
+  choose(a);
   openDetails();
 });

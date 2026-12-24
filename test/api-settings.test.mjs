@@ -35,7 +35,7 @@ const rows = ids => ids.map(id => {
 
 test('saved quota is shown while the proxy is off', async () => {
   const o = await overview();
-  assert.deepEqual([o.demo, o.up, o.serving, o.sessions, o.current], [false, false, [], null, null]);
+  assert.deepEqual([o.demo, o.up, o.sessions, o.current], [false, false, null, null]);
   assert.deepEqual(o.accounts.slice(0, 3).map(a => [a.live, a.quotaSource]), [[null, 'saved'], [null, 'saved'], [null, null]]);
 });
 

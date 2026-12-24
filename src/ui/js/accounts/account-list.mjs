@@ -8,7 +8,7 @@ import { toast } from '../base/toast.mjs';
 import { openAddAccount } from './add-account.mjs';
 import { detailsOpen, openDetails } from './account-details.mjs';
 import { isDragging } from './account-order.mjs';
-import { choose, chooseExisting, drawRound, forgetDrawn, selected } from './chosen-account.mjs';
+import { choose, chooseExisting, drawRound, forgetDrawn, keyOf, selected } from './chosen-account.mjs';
 
 function tags(a, h) {
   const showHealth = h.cls === 'bad' || h.cls === 'warn' || a.disabled;
@@ -25,7 +25,7 @@ const quotaRow = (label, v, reset) =>
 
 function cardHtml(a, i, open) {
   const h = health(a), q = a.quota || {}, name = esc(a.name);
-  const classes = `acct${open && a.name === selected ? ' sel' : ''}${a.disabled ? ' off' : ''}`;
+  const classes = `acct${open && keyOf(a) === selected ? ' sel' : ''}${a.disabled ? ' off' : ''}`;
   const canDrag = state.accounts.length > 1 && !state.autoOrder;
   const hint = state.autoOrder ? 'The top account is used first' : 'Drag to change the order: the top account is used first';
   return `<button class="${classes}" data-i="${i}" draggable="${canDrag}" title="${hint}">
@@ -56,7 +56,7 @@ $('#acctList').addEventListener('click', e => {
   if (e.target.closest('[data-add]')) return openAddAccount();
   const b = e.target.closest('.acct');
   if (!b) return;
-  choose(state.accounts[Number(b.dataset.i)].name);
+  choose(state.accounts[Number(b.dataset.i)]);
   openDetails();
 });
 $('#btnRefresh').onclick = () => {

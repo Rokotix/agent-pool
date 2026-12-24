@@ -30,12 +30,16 @@ async function engine(ctx, args) {
   taken(ctx, !/did not reload/.test(r.err));
   return r;
 }
-/** The engine goes by the name, for some commands without looking at capitals: refused when that could mean another. */
+/**
+ * What the engine is told: the name, or the id where the name could mean another account (some commands do not look at
+ * capitals) or an option. It is the name that shows in the engine's own words.
+ */
 function nameFor({ s, a }) {
   const bare = x => x.name.trim().toLowerCase();
-  if (s.accounts.filter(x => bare(x) === bare(a)).length > 1) throw new Error('two accounts have this name. Rename one in the app first.');
-  if (a.name.startsWith('-')) throw new Error('its name begins with a dash. Rename it in the app first.');
-  return a.name;
+  const shared = s.accounts.filter(x => bare(x) === bare(a)).length > 1;
+  if (!shared && !a.name.startsWith('-')) return a.name;
+  if (!a.id) throw new Error('its name cannot be told from another. Rename it in the app first.');
+  return a.id;
 }
 
 // ── accounts ──
@@ -46,7 +50,7 @@ async function use(ctx, key) {
   const { code, err } = await engine(ctx, ['switch', name]);
   if (code === null) throw new Error('the proxy does not answer right now.');      // nothing is stored for this one
   if (/will not route/.test(err)) return `${found.name} is chosen, but it cannot be used right now, so requests go to another account.`;
-  if (!(await ctx.pool.overview()).currents.includes(name)) throw new Error('the pool still uses another account.');
+  if (!(await find(ctx, key)).a.live?.active) throw new Error('the pool still uses another account.');
   return `${found.name} is in use now.`;
 }
 /** A switch of an account. Run also when it stands as wanted: the proxy may not have taken it over the last time. */

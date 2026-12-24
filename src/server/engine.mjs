@@ -13,9 +13,9 @@ export const engineModule = file => import(pathToFileURL(join(ENGINE, 'src', fil
 /** The functions of the engine that the page's data needs. */
 export async function loadEngine() {
   const { providerOf } = await engineModule('provider.js');
-  const { servingRows, recentModelLabels } = await engineModule('dashboard.js');
+  const { recentModelLabels } = await engineModule('dashboard.js');
   const { distributionMode, resolveExpiryRouting } = await engineModule('account-manager.js').catch(() => ({}));
-  return { providerOf, servingRows, recentModelLabels, distributionMode, resolveExpiryRouting };
+  return { providerOf, recentModelLabels, distributionMode, resolveExpiryRouting };
 }
 
 /** What a function of the engine returns, or `other` when it is missing or fails. */
@@ -41,7 +41,7 @@ export function childEnv() {
   return env;
 }
 
-/** Starts an engine command. @param stdin 'pipe' or 'ignore' */
-export function spawnEngine(args, stdin) {
-  return spawn(process.execPath, [ENTRY, ...args], { cwd: DATA_DIR, env: childEnv(), stdio: [stdin, 'pipe', 'pipe'] });
+/** Starts an engine command. @param stdin 'pipe' or 'ignore' @param more 'ipc' for one that is asked to end over IPC */
+export function spawnEngine(args, stdin, ...more) {
+  return spawn(process.execPath, [ENTRY, ...args], { cwd: DATA_DIR, env: childEnv(), stdio: [stdin, 'pipe', 'pipe', ...more] });
 }

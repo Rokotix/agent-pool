@@ -12,8 +12,7 @@ let currentJob = null, stream = null;   // the command that is followed
 // Quick account changes report with a toast; their output opens only if they fail.
 const QUIET = new Set(['enable', 'disable', 'cordon', 'uncordon', 'switch', 'release', 'remove', 'rename', 'ends', 'routing']);
 
-function refused(args, error) {
-  const label = args.join(' ');
+function refused(label, error) {
   toast(error.message);
   termCmd(label);
   appendTerm($('#term'), `${error.message}\n`);
@@ -41,16 +40,17 @@ const STILL_RUNNING = {
   ok: 'Run new command',
 };
 
-export async function run(args) {
+/** @param shown the command as the user reads it, where it tells the engine an id */
+export async function run(args, shown = args) {
   if (currentJob && !(await uiConfirm(STILL_RUNNING))) return;
   stream?.close();
   const quiet = QUIET.has(args[0]) && !args.includes('--check');
   termClear();
   if (!quiet) showOutput();
+  const label = shown.map(a => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
   let job;
-  try { job = await startJob(args); } catch (e) { return refused(args, e); }
+  try { job = await startJob(args); } catch (e) { return refused(label, e); }
   currentJob = job.id;
-  const label = args.map(a => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
   jobState('run', label);
   termCmd(label);
   $('#stdinBar').hidden = false;

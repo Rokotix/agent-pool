@@ -87,7 +87,7 @@ function checkAccounts(accounts) {
 
 test('GET /api/overview', async () => {
   const o = await json('/api/overview');
-  assertKeys(o, 'demo serving configPath cliEntry runLine platform desktop port up managed pid startedAt settings accounts '
+  assertKeys(o, 'demo configPath cliEntry runLine platform desktop port up managed pid startedAt settings accounts '
     + 'current currents stopped autoOrder awake sessions remote activity', 'overview');
   assert.deepEqual([o.demo, o.up, o.managed, o.pid, o.startedAt, o.autoOrder, o.desktop], [true, true, false, null, null, false, false]);
   assertKeys(o.settings, 'threshold distribute scoring expiry probe warmup warmupSchedule stop routes', 'settings');
@@ -97,11 +97,6 @@ test('GET /api/overview', async () => {
   assertKeys(o.remote, 'enabled hostname connected running error', 'remote');
   assertKeys(o.activity, 'start perMinute', 'activity');
   assert.equal(o.activity.perMinute.length, 60);
-  assert(o.serving.length > 0);
-  for (const row of o.serving) {
-    assertKeys(row, 'label side movedFrom accounts', 'serving');
-    for (const a of row.accounts) assertKeys(a, 'name at moved', 'serving account');
-  }
   checkAccounts(o.accounts);
 });
 

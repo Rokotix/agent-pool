@@ -8776,6 +8776,7 @@ export class AccountManager {
       // and the pool's outages, at the measured load and a busier one.
       fleetTimeline: this.fleetTimelineStatus(),
       accounts: this.accounts.map(a => ({
+        id: a.id ?? null,   // Agent Pool: names can be shared
         name: a.name,
         type: a.type,
         provider: providerOf(a),

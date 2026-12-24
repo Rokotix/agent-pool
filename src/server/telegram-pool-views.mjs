@@ -24,7 +24,7 @@ function paged(list, page, view, row) {
 
 function home(s) {
   const halted = new Set(s.stopped.map(x => x.provider));
-  const using = s.currents.map(n => s.accounts.find(a => a.name === n)).filter(a => a && !halted.has(a.provider));
+  const using = s.accounts.filter(a => a.live?.active && !halted.has(a.provider));
   return {
     title: 'Agent Pool',
     lines: [

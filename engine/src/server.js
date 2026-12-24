@@ -2001,6 +2001,7 @@ export function resolveAccountPin(accountManager, token) {
     && `${norm(a.accountUuid)}/${norm(a.orgUuid)}` === t);
 
   for (const i of [
+    at(a => a.id),   // Agent Pool: the only one that tells a Claude and a Codex account of one name apart
     qualified,
     at(a => a.accountUuid),
     at(a => a.orgUuid),

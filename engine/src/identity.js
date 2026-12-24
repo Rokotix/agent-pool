@@ -238,13 +238,16 @@ export function emailOf(acct) {
 /**
  * Find accounts matching a name-or-email query, optionally narrowed by org.
  *
+ * Agent Pool: an account id names that account alone, also where two share a name.
  * An exact display-name match wins outright. Otherwise match by email (so
  * `remove user@x.com` finds `user@x.com (Acme)`). `orgFilter` narrows by org
  * name or org UUID (prefix allowed). Returns the array of matches; the caller
  * decides what to do with 0, 1, or many.
  */
 export function matchAccounts(accounts, query, orgFilter) {
-  let matches = accounts.filter(a => a.name === query);
+  let matches = query ? accounts.filter(a => a.id === query) : [];
+  if (matches.length) return matches;
+  matches = accounts.filter(a => a.name === query);
   if (matches.length === 0) {
     matches = accounts.filter(a => emailOf(a) === query);
   }

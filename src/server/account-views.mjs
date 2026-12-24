@@ -37,6 +37,20 @@ function quotaView(q) {
 export const currentNames = status =>
   [...new Set([status?.currentAccount, ...Object.values(status?.currentAccounts || {})].filter(Boolean))];
 
+/**
+ * What the proxy says about account `a`. Told by the id: a Claude and a Codex account may share a name.
+ * An engine that gives no ids (demo mode) is asked by name.
+ */
+const rowOf = (rows, a) => rows.find(r => r.id && r.id === a.id) ?? rows.find(r => !r.id && r.name === a.name);
+
+/** Which rows of the status are in use, one per provider: Claude and Codex requests run side by side. */
+function rowsInUse(status) {
+  const rows = status?.accounts || [], at = Object.values(status?.currentIndexes || {}).filter(i => i != null);
+  if (at.length) return new Set(at.map(i => rows[i]));
+  const names = currentNames(status);
+  return new Set(rows.filter(r => names.includes(r.name)));
+}
+
 /** The providers whose requests are stopped by the user's stop rule. */
 export const stoppedProviders = status =>
   Object.entries(status?.stopped || {}).filter(([, v]) => v).map(([provider, v]) => ({ provider, ...v }));
@@ -76,7 +90,7 @@ function liveView(row, active, recentModelLabels) {
 }
 
 /** @param engine from loadEngine() */
-export function createAccountViews({ providerOf, recentModelLabels, servingRows }) {
+export function createAccountViews({ providerOf, recentModelLabels }) {
   /** Shown top to bottom in rotation order: lower priority first, config order among equals. */
   async function accounts() {
     const list = ((await readConfig())?.accounts || []).map((a, i) => accountRow(a, i, providerOf));
@@ -88,23 +102,16 @@ export function createAccountViews({ providerOf, recentModelLabels, servingRows 
     async withLive(status) {
       const list = await accounts(), rows = status?.accounts || [];
       const saved = rows.length ? [] : await savedQuota();
-      // One account in use per provider: Claude and Codex requests run side by side.
-      const inUse = new Set(currentNames(status));
+      const inUse = rowsInUse(status);
       return list.map(a => {
-        const row = rows.find(r => r.name === a.name);
-        const st = row ? null : saved.find(e => a.id && e.id === a.id) ?? saved.find(e => e.name === a.name);
+        const row = rowOf(rows, a), st = row ? null : rowOf(saved, a);
         return {
           ...a,
-          live: row ? liveView(row, inUse.has(a.name), recentModelLabels) : null,
+          live: row ? liveView(row, inUse.has(row), recentModelLabels) : null,
           quota: quotaView(row?.quota ?? st?.quota),
           quotaSource: row ? 'live' : st?.quota ? 'saved' : null,
         };
       });
     },
-    /** Which account serves which model right now. */
-    serving: status => (status ? servingRows(status) : []).map(r => ({
-      label: r.label, side: r.side, movedFrom: r.movedFrom,
-      accounts: r.accounts.map(x => ({ name: x.name, at: x.at, moved: !!x.from })),
-    })),
   };
 }

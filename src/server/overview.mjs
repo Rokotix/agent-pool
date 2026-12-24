@@ -22,7 +22,6 @@ export function createOverview({ proxy, settings, settingsView, views, awake, re
     const { up, status } = await look(cfg, port);
     return {
       demo: DEMO,
-      serving: views.serving(status),
       configPath: CONFIG_PATH,
       cliEntry: ENTRY,
       runLine: runLine(),
@@ -37,7 +36,7 @@ export function createOverview({ proxy, settings, settingsView, views, awake, re
       accounts: await views.withLive(status),
       current: status?.currentAccount ?? null,
       currents: currentNames(status),
-      stopped: stoppedProviders(status).map(v => ({ provider: v.provider, accounts: v.accounts, until: v.until })),
+      stopped: stoppedProviders(status).map(v => ({ provider: v.provider, accounts: v.accounts, until: v.until, signIn: !!v.signIn })),
       autoOrder: settings.current.autoOrder,
       awake: { wanted: settings.current.keepAwake, active: awake.active, supported: awake.supported },
       sessions: status?.sessions ? { active: status.sessions.active ?? null, known: status.sessions.known ?? null } : null,

@@ -25,7 +25,7 @@ function madeUpPool() {
   const effects = {
     disable: name => { s.accounts.find(a => a.name === name).disabled = true; },
     enable: name => { s.accounts.find(a => a.name === name).disabled = false; },
-    switch: name => { s.currents = [name]; },
+    switch: name => { for (const a of s.accounts) if (a.live) a.live.active = a.name === name; },
     threshold: v => { s.settings.threshold = Number(v); },
   };
   s.accounts.forEach(a => { a.disabled = false; });
@@ -211,15 +211,19 @@ test('a change that did not happen is not called done', async () => {
 });
 
 test('a name that begins with a dash never reaches the engine', async () => {
-  const w = world();
-  w.pool.s.accounts[0].name = '--org';
-  for (const verb of ['use', 'off', 'on', 'close', 'open']) {
+  const w = world(), [account] = w.pool.s.accounts, verbs = ['use', 'off', 'on', 'close', 'open'];
+  account.name = '--org';
+  for (const verb of verbs) w.press(`${verb}:${keyOf(account)}`);
+  await until('all were run', () => w.pool.ran.length === verbs.length);
+  assert.deepEqual(w.pool.ran, ['switch', 'disable', 'enable', 'cordon', 'uncordon'].map(verb => `${verb} id-0`));
+  account.id = null;
+  for (const verb of verbs) {
     w.press('v:home');
     await w.says(/^Agent Pool/);
-    w.press(`${verb}:${w.key(0)}`);
-    await w.says(/^Not done: its name begins with a dash\. Rename it in the app/);
+    w.press(`${verb}:${keyOf(account)}`);
+    await w.says(/^Not done: its name cannot be told from another\. Rename it in the app/);
   }
-  assert.deepEqual(w.pool.ran, []);
+  assert.equal(w.pool.ran.length, verbs.length);
 });
 
 test('errors show no file, no system code and no address', () => {
