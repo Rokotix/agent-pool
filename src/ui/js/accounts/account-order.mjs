@@ -25,8 +25,18 @@ export function moveAccount(from, to) {
   saveOrder(list);
 }
 
-const list = $('#acctList');
-const card = e => e.target.closest('.acct');
+/**
+ * Where a card goes that is dragged to the height `y`: to the place of the card there, as the others make room for it.
+ * Over the list that is the top, below it the end.
+ * @param areas { top, bottom } of each card, from the top
+ */
+export function placeAt(areas, from, y) {
+  const up = areas.findIndex(area => area.bottom >= y);
+  if (up >= 0 && up < from) return up;
+  return Math.max(from, areas.findLastIndex(area => area.top <= y));
+}
+const cards = () => [...$$('#acctList .acct')];
+const placeOf = e => placeAt(cards().map(card => card.getBoundingClientRect()), dragFrom, e.clientY);
 function clearDrop() {
   for (const el of $$('#acctList .drop-before, #acctList .drop-after')) el.classList.remove('drop-before', 'drop-after');
 }
@@ -36,36 +46,32 @@ function putBack() {
   drawAccounts();
 }
 
-list.addEventListener('dragstart', e => {
-  const b = card(e);
+$('#acctList').addEventListener('dragstart', e => {
+  const b = e.target.closest('.acct');
   if (!b) return;
   dragFrom = Number(b.dataset.i);
   b.classList.add('dragging');
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', b.dataset.i);
 });
-list.addEventListener('dragover', e => {
-  const b = card(e);
-  if (!isDragging() || !b) return;
-  e.preventDefault();
-  const r = b.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-  clearDrop();
-  if (Number(b.dataset.i) !== dragFrom) b.classList.add(after ? 'drop-after' : 'drop-before');
-});
-list.addEventListener('drop', e => {
+// The whole page takes the card: for the top it is let go over the list as often as on the first card.
+document.addEventListener('dragover', e => {
   if (!isDragging()) return;
   e.preventDefault();
-  const b = card(e), from = dragFrom;
-  const after = !!b?.classList.contains('drop-after'), onCard = after || !!b?.classList.contains('drop-before');
+  const to = placeOf(e);
+  clearDrop();
+  if (to !== dragFrom) cards()[to].classList.add(to < dragFrom ? 'drop-before' : 'drop-after');
+});
+document.addEventListener('drop', e => {
+  if (!isDragging()) return;
+  e.preventDefault();
+  const from = dragFrom, to = placeOf(e);
   clearDrop();
   dragFrom = null;
-  if (!onCard) return putBack();
-  let to = Number(b.dataset.i) + (after ? 1 : 0);
-  if (to > from) to -= 1;
   if (to === from) return putBack();
   moveAccount(from, to);
 });
-list.addEventListener('dragend', () => {
+document.addEventListener('dragend', () => {
   clearDrop();
   if (!isDragging()) return;
   dragFrom = null;
