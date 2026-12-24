@@ -57,6 +57,9 @@ function chat(m) {
   else begin([m.message.content]);
 }
 
+// The app sends a program in an editor on only once it knows the tab, so this says that it does.
+if (inEditor) add(`${process.env.FAKE_LOG}.tabs`, { pid: process.pid });
+
 let input = '';
 process.stdin.setEncoding('utf8').on('data', d => {
   input += d;

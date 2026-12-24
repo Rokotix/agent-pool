@@ -5,6 +5,13 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ID, QUIET_MS, TITLE, atTheComputer, chatInTab, later, platform, start } from './support/editor-window.mjs';
 
+/** No tab is known for certain, so the window is loaded again instead. */
+async function reloads(it, over) {
+  assert.equal(await it.answer(over), 'done');
+  await it.looked();
+  assert.equal(it.world.reloads, 1);
+}
+
 test('closes exactly the chat tab and opens it again in the same column', async t => {
   const it = start(t), { world } = it, { tab, other, file } = chatInTab(world);
   world.window.activeTextEditor = { document: 'a.js', viewColumn: 1 };
@@ -19,7 +26,7 @@ test('closes exactly the chat tab and opens it again in the same column', async 
 test('a window in front and a computer that was touched: nothing is moved', async t => {
   const it = start(t), { world } = it;
   chatInTab(world);
-  atTheComputer(world, 29_000);
+  atTheComputer(world, QUIET_MS - 1000);
   assert.equal(await it.answer(), 'in-use');
   assert.deepEqual([world.opened, world.closed], [[], []]);
 });
@@ -39,16 +46,15 @@ test('a window that was not in front for the quiet time is not in use, whatever 
   assert.equal(await it.answer(), 'done');
 });
 
-test('a window in front less than the quiet time ago is in use while the computer is touched', async t => {
+test('a window that was in front a moment ago is in use, and soon no longer', async t => {
   const it = start(t), { world } = it;
   chatInTab(world);
   atTheComputer(world, 0);
   await it.looked();
   world.window.state.focused = false;
-  later(QUIET_MS - 3000);
   assert.equal(await it.answer(), 'in-use');
   assert.deepEqual([world.opened, world.closed], [[], []]);
-  later(4000);
+  later(3000);
   assert.equal(await it.answer(), 'done');
 });
 
@@ -154,7 +160,7 @@ test('a tab that closes beside the front one does not make that one another tab'
   const it = start(t), { world } = it, left = world.add('Another one', 1), tab = world.add('Not this one', 1);
   world.chats[ID] = { sideBar: true };
   world.onOpen = () => left.group.tabs.splice(0, 1);
-  assert.equal(await it.answer(), 'not-sure');
+  await reloads(it);
   assert.ok(!world.closed.includes(tab));
 });
 
@@ -165,11 +171,11 @@ test('a file that opens meanwhile does not make the tab of the chat a new one', 
   assert.deepEqual([world.closed, world.opened.length], [[tab], 2]);
 });
 
-test('the front tab was there already and another chat bears the same title: not sure', async t => {
+test('the front tab was there already and another chat bears the same title: none is closed', async t => {
   const it = start(t), { world } = it;
   world.add(TITLE, 1);
   world.chats[ID] = { sideBar: true };
-  assert.equal(await it.answer({ others: [it.other({ title: TITLE })] }), 'not-sure');
+  await reloads(it, { others: [it.other({ title: TITLE })] });
   assert.deepEqual(world.closed, []);
 });
 
@@ -177,7 +183,7 @@ test('a front tab renamed during the wait does not count as another tab', async 
   const it = start(t), { world } = it, tab = world.add('Write the release notes', 1);
   world.chats[ID] = { sideBar: true };
   world.onOpen = () => { tab.label = 'Release notes of May'; };
-  assert.equal(await it.answer(), 'not-sure');
+  await reloads(it);
   assert.deepEqual(world.closed, []);
 });
 
@@ -220,7 +226,7 @@ test('a chat that starts to work while its tab is shown keeps the tab', async t 
 test('a chat only in the side bar, for which a tab is added: that tab goes again, the others stay', async t => {
   const it = start(t), { world } = it, kept = [world.add('Another chat', 1), world.add('a.js', 1, null)];
   world.chats[ID] = { tab: null, label: TITLE };
-  assert.equal(await it.answer(), 'no-tab');
+  await reloads(it);
   assert.deepEqual(world.closed.map(tab => tab.label), [TITLE]);
   assert.deepEqual(world.groups[0].tabs, kept);
   assert.equal(world.opened.length, 1);
@@ -230,7 +236,7 @@ test('a side bar that opens while a file is in front closes nothing', async t =>
   const it = start(t), { world } = it;
   world.add('a.js', 1, null);
   world.chats[ID] = { sideBar: true };
-  assert.equal(await it.answer(), 'no-tab');
+  await reloads(it);
   assert.deepEqual(world.closed, []);
 });
 
@@ -238,7 +244,7 @@ test('another Claude tab in front with another label is left alone', async t => 
   const it = start(t), { world } = it;
   world.add('Write the release notes', 1);
   world.chats[ID] = { sideBar: true };
-  assert.equal(await it.answer(), 'not-sure');
+  await reloads(it);
   assert.deepEqual(world.closed, []);
 });
 
@@ -246,17 +252,17 @@ test('another tab whose whole label is only the start of the title is left alone
   const it = start(t), { world } = it;
   world.add('Fix', 1);                          // a chat of its own, not cut off: there is no ellipsis
   world.chats[ID] = { sideBar: true };
-  assert.equal(await it.answer(), 'not-sure');
+  await reloads(it);
   assert.deepEqual(world.closed, []);
 });
 
 // Claude Code cuts a title after 24 characters and puts one ellipsis; three dots belong to a title of its own.
-for (const [cut, result] of [['…', 'done'], ['...', 'not-sure']]) {
+for (const [cut, result] of [['…', 'opened anew'], ['...', 'not known by it']]) {
   test(`a tab already in front whose label is the start of the title and "${cut}": ${result}`, async t => {
     const it = start(t), { world } = it, label = `${TITLE.slice(0, 12)}${cut}`, tab = world.add(label, 2);
     world.chats[ID] = { tab, label };
-    assert.equal(await it.answer(), result);
-    assert.deepEqual(world.closed, result === 'done' ? [tab] : []);
+    assert.equal(await it.answer(), 'done');
+    assert.deepEqual(world.closed, cut === '…' ? [tab] : []);
   });
 }
 

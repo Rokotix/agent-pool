@@ -9,7 +9,9 @@ const { basename, dirname, join } = require('node:path');
 const vscode = require('vscode');
 
 const LOOK_MS = 1000, SHOWN_MS = 400;
-const QUIET_MS = 30_000;        // somebody who stops to think may have half a message typed, which would be lost
+const QUIET_MS = 10_000;        // the window is in front, but nobody touches the computer
+const BEHIND_MS = 2000;         // another program is in front: whoever wrote the message is not typing here
+const RELOAD = 'reload';
 const OPEN = 'claude-vscode.editor.open', CHAT = /claudeVSCodePanel/, ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const sleep = ms => new Promise(done => { setTimeout(done, ms); });
 const groups = () => vscode.window.tabGroups;
@@ -45,7 +47,7 @@ const untouched = () => new Promise(done => {
  */
 async function inUse() {
   noteUse();
-  if (Date.now() - usedAt >= QUIET_MS) return false;
+  if (!vscode.window.state.focused) return Date.now() - usedAt < BEHIND_MS;
   const quiet = await untouched();
   return quiet === null || quiet < QUIET_MS;
 }
@@ -59,15 +61,31 @@ function named(tab, titles) {
   const label = plain(tab.label), start = label.endsWith('…') ? label.slice(0, -1) : null;
   return titles.map(plain).some(title => start ? title.startsWith(start) : label !== '' && title === label);
 }
-/** What speaks against closing a tab now. Null when nothing does. @param tab the one to close, when it is known */
+/** What speaks against closing a tab now. Null when nothing does. @param tab the one to close, null for the whole window */
 async function obstacle({ list, others, until }, tab) {
   if (Date.now() > until) return 'too-late';
   if (await inUse()) return 'in-use';
   // A chat that no other tab shows may be behind this one in the same tab, and would end with it.
-  const shown = allTabs().filter(t => isChat(t) && t !== tab), atStake = others.filter(o => !shown.some(t => named(t, o.titles)));
+  const shown = tab === null ? [] : allTabs().filter(t => isChat(t) && t !== tab);
+  const atStake = others.filter(o => !shown.some(t => named(t, o.titles)));
   if (atStake.some(o => !o.rests)) return 'at-work';
   for (const file of [list, ...atStake.map(o => o.list)]) if (!await idle(file)) return 'at-work';
   return Date.now() > until ? 'too-late' : null;
+}
+/**
+ * For a chat that no tab shows, or not for certain, so most likely in the side bar: the whole window is loaded again, which
+ * brings back its chats, files and terminals. Every chat in it has to rest, and nothing may run that would end.
+ */
+const tabless = new Set();      // looked for once: not shown again and again while something else is at work
+async function wholeWindow(ask) {
+  tabless.add(ask.id);
+  if (ask.othersWork || vscode.debug.activeDebugSession || vscode.tasks.taskExecutions.length) return 'at-work';
+  if (vscode.workspace.notebookDocuments.length) return 'notebook';
+  const stay = vscode.workspace.getConfiguration('terminal.integrated').get('enablePersistentSessions') !== false;
+  if (vscode.window.terminals.some(terminal => !stay || 'pty' in terminal.creationOptions)) return 'terminal';
+  const kept = vscode.workspace.getConfiguration('files').get('hotExit') !== 'off';
+  if (!kept && vscode.workspace.textDocuments.some(document => document.isDirty)) return 'unsaved';
+  return await obstacle(ask, null) ?? RELOAD;
 }
 /** Opens it in the place where it was. Its tab is gone by now, so this is tried twice. */
 async function openAnew(id, column) {
@@ -80,21 +98,22 @@ async function openAnew(id, column) {
 }
 
 async function reopen(ask) {
+  if (tabless.has(ask.id)) return wholeWindow(ask);
   const { id, titles, others } = ask, before = allTabs(), against = await obstacle(ask);
   if (against) return against;
   const editor = vscode.window.activeTextEditor, was = front(), wasAt = place(was);
   await show(id);
   await sleep(SHOWN_MS);
   const tab = front();
-  if (!isChat(tab)) return 'no-tab';
+  if (!isChat(tab)) return wholeWindow(ask);
   if (!before.includes(tab)) {
-    if (allTabs().length <= before.length) return 'not-sure';
-    await groups().close(tab);                             // it was in none, so in the side bar: the new tab goes again
-    return 'no-tab';
+    if (allTabs().length <= before.length) return wholeWindow(ask);
+    await groups().close(tab);                             // it was in none: the new tab goes again
+    return wholeWindow(ask);
   }
   // The tab in front was there already: the chat may be in the side bar, and this another one, even of the same name.
   const stayed = tab === was || place(tab) === wasAt;
-  if (stayed && (!named(tab, titles) || others.some(o => named(tab, o.titles)))) return 'not-sure';
+  if (stayed && (!named(tab, titles) || others.some(o => named(tab, o.titles)))) return wholeWindow(ask);
   const now = await obstacle(ask, tab);
   if (now) return now;
   if (front() !== tab) return 'in-use';
@@ -106,15 +125,18 @@ async function reopen(ask) {
 }
 
 const answered = new Set();
+let leaving = false;            // the window is about to be loaded again: nothing else is begun in it
 async function answer(dir, name) {
   const ask = JSON.parse(await readFile(join(dir, name), 'utf8')), key = `${ask.id} ${ask.n}`;
   // Every window sees the file. The chat is in the one whose process started it.
-  if (ask.host !== process.pid || !ID.test(ask.id) || !Array.isArray(ask.others) || answered.has(key)) return;
+  if (ask.host !== process.pid || !ID.test(ask.id) || !Array.isArray(ask.others) || answered.has(key) || leaving) return;
   answered.add(key);
   const result = await reopen(ask).catch(() => 'failed');
+  leaving = result === RELOAD;
   const file = join(dir, `${ask.id}.answer`);
-  await writeFile(`${file}.tmp`, JSON.stringify({ n: ask.n, result }), { mode: 0o600 });
+  await writeFile(`${file}.tmp`, JSON.stringify({ n: ask.n, result: result === RELOAD ? 'done' : result }), { mode: 0o600 });
   await rename(`${file}.tmp`, file);
+  if (result === RELOAD) await vscode.commands.executeCommand('workbench.action.reloadWindow');      // ends this program too
 }
 async function look() {
   const dir = folder();

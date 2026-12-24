@@ -20,7 +20,7 @@ const got = runs => runs().map(r => r.got || r.start).filter(Boolean);
 
 /** Two messages that waited for a run, on their way as one into a tab that has said nothing yet. */
 async function twoHeldBack() {
-  const all = await setUp(), { tg, open } = all;
+  const all = await setUp(), { tg, open, tabKnown } = all;
   tg.say('LONG one');
   await tg.wait(/Working on it/);
   tg.say('two');
@@ -30,7 +30,8 @@ async function twoHeldBack() {
   assert.equal(tg.all(/still working/).length, 2);
   const tab = open();
   await tg.wait(/ANSWER to LONG one/, 15_000);
-  await sleep(1500);
+  await tabKnown();
+  await sleep(1500);      // for the kept messages to reach the tab's program, which shows nothing of it
   return { ...all, tab };
 }
 
@@ -58,9 +59,9 @@ test('turning writing off counts them too', { skip: noBackgroundRun }, async () 
 const noHolding = process.platform === 'win32' && 'a program cannot be held still with a signal on Windows';
 test('/stop does not wait for a program that hangs, and what became of the message is told later',
   { skip: noHolding }, async () => {
-  const { tg, runs, open } = await setUp();
+  const { tg, runs, open, tabKnown } = await setUp();
   const tab = open();
-  await sleep(1500);
+  await tabKnown();
   tab.kill('SIGSTOP');
   tg.say('held back');
   await sleep(500);

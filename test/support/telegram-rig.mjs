@@ -1,6 +1,6 @@
 // What the Telegram tests need: a fake Bot API, throwaway folders, Telegram's side of the app alone. The whole app is in
 // telegram-app.mjs. AP_TEST_ROOT names another copy of the app, to see a test fail without its fix.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,8 @@ export const SESSION = '11111111-1111-4111-8111-111111111111';
 export const ROOT = process.env.AP_TEST_ROOT || resolve(HERE, '..', '..');
 export const TOKEN = `123456789:${'A'.repeat(35)}`;
 export const OWNER = 42;
+// Has Node call itself claude. On Linux version 24 is MainThread to `ps`, whatever it was started as and also with --title.
+export const AS_CLAUDE = ['--import', 'data:text/javascript,process.title=%22claude%22'];
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 // As a URL, because on Windows a path such as C:\... is not one that import() takes. A name may carry a query
 // (`telegram.mjs?<port>`) to get a copy of its own of the module; that belongs on the URL, not in the file's path.
@@ -130,3 +132,7 @@ export async function linkedTelegram(tg, over = {}, saved = {}) {
   await telegram.init();
   return { telegram, got, list };
 }
+
+/** Resolves once `ps` calls a process claude: it is given that name (AS_CLAUDE) only while it starts. */
+export const calledClaude = child => until('the name of the process',
+  () => /claude/.test(spawnSync('ps', ['-o', 'comm=', '-p', String(child.pid)], { encoding: 'utf8' }).stdout));

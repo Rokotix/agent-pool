@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from './support/telegram-app.mjs';
-import { fakeTelegram, folder, fromApp, ROOT, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
+import { AS_CLAUDE, calledClaude, fakeTelegram, folder, fromApp, ROOT, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
 
 const WIN = { skip: process.platform === 'win32' && 'a link to Node stands in for Claude Code' };
 let tg, a;
@@ -50,11 +50,12 @@ function extensionsThere(at) {
 }
 
 /** A chat open in a process that messages cannot get into, listed as Claude Code lists it. */
-function oldTab(entrypoint = 'claude-vscode') {
+async function oldTab(entrypoint = 'claude-vscode') {
   const named = a.at('claude-code'), fake = fileURLToPath(new URL('support/fake-claude.mjs', import.meta.url));
-  if (!existsSync(named)) symlinkSync(process.execPath, named);      // the name of a process is what it was started as
-  const child = start(named, [fake, '--input-format', 'stream-json'], { stdio: ['pipe', 'ignore', 'inherit'], env: {
+  if (!existsSync(named)) symlinkSync(process.execPath, named);      // the name of a process on macOS
+  const child = start(named, [...AS_CLAUDE, fake, '--input-format', 'stream-json'], { stdio: ['pipe', 'ignore', 'inherit'], env: {
     ...process.env, FAKE_LOG: a.at('tab.log'), FAKE_TRANSCRIPT: a.at('tab.jsonl') } });
+  await calledClaude(child);
   const file = a.at(`claude/sessions/${child.pid}.json`);
   mkdirSync(a.at('claude/sessions'), { recursive: true });
   writeFileSync(file, JSON.stringify({ pid: child.pid, sessionId: SESSION, status: 'idle', entrypoint }));
@@ -78,7 +79,7 @@ test('a linked bot answers prompts and writes to agents without being asked, and
 });
 
 test('a chat that was open before: the message is kept, nothing is asked, and it goes in once the chat is opened again', WIN, async () => {
-  const tab = oldTab();
+  const tab = await oldTab();
   const from = tg.sent.length, at = pattern => tg.sent.slice(from).findIndex(m => pattern.test(m.text));
   tg.say('first');
   await tg.wait(/Kept for a moment\./);
@@ -97,7 +98,7 @@ test('a chat that was open before: the message is kept, nothing is asked, and it
 
 test('a message sent after one that is kept does not overtake it, opened again or closed', WIN, async () => {
   const got = () => a.runs().map(r => r.got || r.start).filter(Boolean).join('|');
-  const tab = oldTab(), from = tg.sent.length;
+  const tab = await oldTab(), from = tg.sent.length;
   tg.say('one');
   await until('it is kept', () => tg.sent.slice(from).some(m => /Kept for a moment/.test(m.text)));
   tab.close();
@@ -113,7 +114,7 @@ test('a message sent after one that is kept does not overtake it, opened again o
 
 test('a chat of the editor that is open in a terminal now is not taken for one in the editor', WIN, async () => {
   const from = tg.sent.length;
-  const tab = oldTab('cli');
+  const tab = await oldTab('cli');
   tg.say('in a terminal');
   await until('the question', () => tg.sent.slice(from).some(m => /open on the computer/.test(m.text)));
   assert(!tg.sent.slice(from).some(m => /Kept for a moment|Reload Window/.test(m.text)));
