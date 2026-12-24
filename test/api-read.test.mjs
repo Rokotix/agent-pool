@@ -55,12 +55,12 @@ test('logo and favicon', async () => {
     assert.equal(r.headers['content-security-policy'], "default-src 'none'; style-src 'unsafe-inline'; sandbox", path);
     assert.match(r.text, /<svg/, path);
     if (path === '/logo.svg') assert.equal(r.text, logo);
-    else assert(!/fill:\s*#000000|fill="#000000"/.test(r.text), 'tinted');
+    else assert.match(r.text, /<svg[^>]*><style>@media \(prefers-color-scheme: dark\) \{ path \{ fill: white \} \}<\/style>/, 'white on dark');
   }
 });
 
 test('fonts', async () => {
-  const fonts = ['questrial-400', 'plex-sans-400', 'plex-sans-500', 'plex-sans-ext-400', 'plex-sans-ext-500', 'plex-mono-400'];
+  const fonts = ['questrial-latin', 'questrial-latin-ext', 'questrial-vietnamese'];
   for (const name of fonts) {
     const r = await w.raw({ path: `/fonts/${name}.woff2`, headers: { 'x-ui-token': undefined } });
     assert.equal(r.status, 200, name);
