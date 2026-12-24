@@ -1,107 +1,48 @@
 /* Output of a command, and the line to answer it. */
 
-pre.term {
-  flex: 1;
+#outModal { z-index: 42; }
+pre.term, pre.mini {
   margin: 0;
-  padding: 10px 14px 14px;
-  background: transparent;
-  color: var(--ink);
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  min-height: 0;
-  font: var(--text-small)/1.65 var(--mono);
+  font: var(--text-micro)/1.6 var(--font-mono);
 }
-#outModal { z-index: 42; }
-#outModal .drawer-head h3 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#outModal pre.term { min-height: 160px; }
-pre.term a { color: var(--accent); }
-pre.term[hidden] { display: none; }
-pre.term:empty::before {
-  content: attr(data-empty);
-  color: var(--muted);
-  font-size: var(--text-note);
-  font-family: var(--sans);
-}
+pre.term { flex: 1; min-height: 160px; padding: 12px 20px 16px; color: var(--color-text-secondary); }
+
+/* A command, its end, and a note of the page */
 pre.term .tc {
   display: block;
-  margin-top: 10px;
-  padding-top: 10px;
-  color: var(--accent);
-  font-weight: 400;
-  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+  color: var(--color-text);
+  border-top: 1px solid var(--color-line);
 }
-pre.term .tc:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-pre.term .tc::before { content: "$ "; color: var(--muted); }
+pre.term .tc:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+pre.term .tc::before { content: "$ "; color: var(--color-text-muted); }
 pre.term .tx {
   display: inline-block;
   margin-top: 4px;
-  font-size: var(--text-label);
   padding: 0 6px;
-  border-radius: var(--corner);
-  font-family: var(--mono);
+  border: 1px solid;
+  border-radius: var(--radius-check);
 }
-pre.term .tx.ok { color: var(--ok); background: var(--hover); }
-pre.term .tx.fail { color: var(--bad); background: var(--hover); }
-pre.term .tn { color: var(--muted); }
+pre.term .tn { color: var(--color-text-muted); }
 .stdin {
   display: flex;
-  gap: 8px;
-  padding: 4px 4px 4px 12px;
   align-items: center;
+  gap: 8px;
   flex: none;
-  border: 0;
-  border-radius: var(--corner);
-  background: var(--panel);
-  margin: 0 12px var(--foot);
+  padding: 7px 20px;
+  border-top: 1px solid var(--color-line);
 }
-.stdin:focus-within {
-  outline: 2px solid var(--ink);
-  outline-offset: 0;
-  border: 0;
-}
-.stdin .pr {
-  font: 600 var(--text-note) var(--mono);
-  color: var(--accent);
-  font-weight: 400;
-}
-.stdin input {
-  flex: 1;
-  border: 0;
-  color: var(--ink);
-  padding: 6px 0;
-  background: transparent;
-  height: 32px;
-  font: var(--text-small) var(--mono);
-  outline: none;
-}
-.stdin input::placeholder { color: var(--muted); }
-.stdin button {
-  font-weight: 600;
-  padding: 4px 10px;
-  background: var(--accent);
-  color: var(--on-accent);
-  height: 28px;
-}
+.stdin .pr { color: var(--color-text-muted); font-family: var(--font-mono); }
+.stdin input { flex: 1; }
 pre.mini {
-  font: var(--text-log)/1.5 var(--mono);
-  padding: 8px 10px;
-  max-height: 150px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  margin: 10px 0 0;
-  background: var(--bg);
-  color: var(--ink);
-  border-radius: var(--corner);
+  max-height: 160px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-panel);
 }
-pre.mini a { color: var(--accent); }
-.stdin input:focus { outline: none; }

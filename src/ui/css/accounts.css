@@ -1,91 +1,49 @@
-/* The list on the Accounts tab. */
+/* The list on the Accounts tab: one card per account. */
 
-.acct {
-  display: block;
-  text-align: left;
-  cursor: pointer;
-  border-radius: var(--corner);
-  background: var(--panel);
-  border: 0;
-  margin: 0 12px 8px;
-  width: calc(100% - 24px);
-  padding: 12px 14px;
-  text-transform: none;
-  letter-spacing: 0;
-  font: 400 var(--text-field)/1.45 var(--sans);
-  height: auto;
-  transition: background .2s ease;
-}
-.acct:hover { background: color-mix(in srgb, var(--ink) 4%, var(--panel)); border: 0; }
-.acct.sel { box-shadow: inset 2px 0 var(--accent); border: 0; }
-.acct.off { opacity: .55; }
-.acct[draggable="true"] { cursor: grab; }
-.acct.dragging { opacity: .4; }
-.acct.drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
-.acct.drop-after { box-shadow: 0 3px 0 0 var(--accent); }
-.acct-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.acct-top .nm {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-.acct .meta {
-  color: var(--muted);
-  margin-top: 6px;
-  font-size: var(--text-small);
-}
+.autosw { display: flex; align-items: center; gap: 8px; font-size: var(--text-mini); cursor: pointer; }
+#acctList { display: grid; gap: 8px; }
 
 /* Name and tags on one line, the two quota bars across the whole card below */
-#acctList .acct {
+.acct {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(62%);
-  row-gap: 5px;
-  column-gap: 24px;
   align-items: center;
-  margin: 0 18px 6px;
-  width: calc(100% - 36px);
+  gap: 6px 24px;
+  height: auto;
+  padding: 12px 16px;
+  text-align: left;
+  line-height: 1.5;
+  border-color: var(--color-line);
+  border-radius: var(--radius-frame);
+  background: var(--color-panel);
 }
-#acctList .acct-top { grid-area: 1 / 1; margin: 0; }
-#acctList .meta {
-  grid-area: 1 / 2;
-  margin: 0;
-  white-space: normal;
-  min-width: 0;
-  text-align: right;
-}
-#acctList .meta > :last-child { margin-right: 0; }
-#acctList .meta > * {
-  max-width: 100%;
+.acct:hover:enabled { border-color: var(--color-line-strong); background: var(--color-hover); }
+.acct.off .nm, .acct.off .pct { color: var(--color-text-muted); }
+.acct.off .bar { opacity: .5; }
+.acct[draggable="true"] { cursor: grab; }
+.acct.dragging { opacity: .4; }
+
+/* Where the dragged card goes: a line in the gap */
+.acct.drop-before { box-shadow: 0 -5px 0 -3px var(--color-page), 0 -6px 0 -2px var(--color-focus); }
+.acct.drop-after { box-shadow: 0 5px 0 -3px var(--color-page), 0 6px 0 -2px var(--color-focus); }
+.acct-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.acct-top .nm {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: top;
+  font-size: var(--text-small);
 }
-#acctList .qrow { grid-column: 1 / -1; margin: 0; }
-#acctList .acct-top + .qrow { margin-top: 4px; }
-.autosw {
+.acct .meta {
+  grid-area: 1 / 2;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 400 var(--text-small)/1 var(--sans);
-  color: var(--ink);
-  cursor: pointer;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
 }
+.acct .meta > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.acct .qrow { grid-column: 1 / -1; }
 
 @media (max-width: 600px) {
-
-  /* Name and tags on one line, the two quota bars across the whole card below */
-  #acctList .acct {
-    margin: 0 12px 6px;
-    width: calc(100% - 24px);
-    column-gap: 14px;
-  }
+  .acct { padding: 12px; column-gap: 12px; }
 }

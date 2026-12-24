@@ -25,14 +25,12 @@ function stretches(values) {
 }
 function drawLine(values, max) {
   const x = i => (i / (values.length - 1) * 100).toFixed(2), y = n => (100 - n / max * 100).toFixed(2);
-  let line = '', area = '';
+  let line = '';
   for (const minutes of stretches(values)) {
     const points = minutes.map(i => `${x(i)} ${y(values[i])}`).join('L');
     line += `M${points}${minutes.length === 1 ? 'h0' : ''}`;
-    area += `M${x(minutes[0])} 100L${points}L${x(minutes.at(-1))} 100Z`;
   }
   $('#actLine').setAttribute('d', line);
-  $('#actArea').setAttribute('d', area);
 }
 function drawEnd(value, max) {
   const dot = $('#actEnd');

@@ -9,7 +9,7 @@ import { apiWorld } from './support/api-world.mjs';
 const UI = join(ROOT, 'src', 'ui'), NONE = { 'x-ui-token': undefined };
 const list = (folder, end) => readdirSync(join(UI, folder), { recursive: true })
   .filter(f => f.endsWith(end)).map(f => `/${folder}/${f.split(sep).join('/')}`);
-const styles = list('css', '.css'), modules = list('js', '.mjs');
+const styles = list('css', '.css'), modules = list('js', '.mjs'), scripts = list('js', '.js');
 let w;
 
 before(async () => { w = await apiWorld(); });
@@ -23,10 +23,23 @@ test('the page has all its parts and loads every style', async () => {
   }
   const linked = [...text.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1]);
   assert.deepEqual(linked.toSorted(), styles.toSorted());
+  const plain = [...text.matchAll(/<script src="([^"]+)"><\/script>/g)];
+  assert.deepEqual(plain.map(m => m[1]), scripts);
+  assert(plain[0].index < text.indexOf('<link rel="stylesheet"'), 'the theme is set before anything is painted');
+});
+
+test('the fonts the styles name and the logo are handed out', async () => {
+  const theme = readFileSync(join(UI, 'css', 'theme.css'), 'utf8'), fonts = [...theme.matchAll(/url\((\/fonts\/[^)]+)\)/g)].map(m => m[1]);
+  assert.equal(fonts.length, 3);
+  for (const path of [...fonts, '/logo.svg', '/favicon.svg']) {
+    const r = await w.raw({ path, headers: NONE });
+    assert.equal(r.status, 200, path);
+    assert.equal(r.headers['content-type'], path.endsWith('.svg') ? 'image/svg+xml' : 'font/woff2', path);
+  }
 });
 
 test('styles and modules need no token, are never kept, and do not hold the token', async () => {
-  for (const path of [...styles, ...modules]) {
+  for (const path of [...styles, ...modules, ...scripts]) {
     const r = await w.raw({ path, headers: NONE });
     assert.equal(r.status, 200, path);
     assert.equal(r.headers['content-type'], `text/${path.endsWith('.css') ? 'css' : 'javascript'}; charset=utf-8`, path);

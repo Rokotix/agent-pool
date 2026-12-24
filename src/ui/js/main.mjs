@@ -3,6 +3,7 @@
 import { $ } from './base/dom.mjs';
 import { loadOverview, onOverview } from './base/pool-state.mjs';
 import { closeOutput } from './base/run-command.mjs';
+import './base/theme.mjs';
 import { drawActivity } from './overview/activity-chart.mjs';
 import './overview/desktop-update.mjs';
 import { drawHeader } from './overview/header.mjs';

@@ -23,12 +23,12 @@
     <!-- step 2: required input / confirm -->
     <div class="wz" data-step="form">
       <div data-for="api">
-        <label class="lbl" for="wzKey">Anthropic API key</label>
-        <input class="big" id="wzKey" type="password" placeholder="sk-ant-api03-…" autocomplete="off">
+        <label for="wzKey">Anthropic API key</label>
+        <input id="wzKey" type="password" placeholder="sk-ant-api03-…" autocomplete="off">
       </div>
       <div data-for="longlived">
-        <label class="lbl" for="wzName">Account name</label>
-        <input class="big" id="wzName" placeholder="e.g. max-year-1" autocomplete="off">
+        <label for="wzName">Account name</label>
+        <input id="wzName" placeholder="e.g. max-year-1" autocomplete="off">
       </div>
       <div data-for="import" class="callout warn">This takes the token Claude Code is using. If the main proxy on this machine
         (:3456) also holds this account, both share one refresh token and can break each other's sign-in.
@@ -43,9 +43,9 @@
         <button id="wzCopyLink">Copy link</button>
       </div>
       <div id="wzPasteBox" hidden>
-        <label class="lbl" for="wzPaste">Paste the code the sign-in page shows</label>
+        <label for="wzPaste">Paste the code the sign-in page shows</label>
         <div class="linkbox">
-          <input class="big" id="wzPaste" autocomplete="off" style="flex:1">
+          <input id="wzPaste" autocomplete="off" style="flex:1">
           <button class="primary" id="wzPasteSend">Send</button>
         </div>
       </div>

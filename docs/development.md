@@ -21,8 +21,8 @@ file is created.
 | Path | What it is |
 |---|---|
 | `src/server/` | Local HTTP server, started by `server.mjs`; see below |
-| `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
-| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs` and `download.cjs`), page bridge (`preload.cjs`) |
+| `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors, text sizes and corners in `theme.css` only, dark and light, as in ops), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
+| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), its theme (`window-theme.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs` and `download.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |

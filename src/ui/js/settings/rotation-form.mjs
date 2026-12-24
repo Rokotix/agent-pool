@@ -8,10 +8,8 @@ import { fillStop } from './stop-accounts.mjs';
 let before = null;   // the form as it was opened
 
 function drawDependent() {
-  const probe = $('#probeOn').checked;
   $('#distScoring').hidden = $('#dist').value !== 'adaptive';
-  $('#probe').disabled = !probe;
-  $('#probe').closest('.unit').classList.toggle('off', !probe);
+  $('#probe').disabled = !$('#probeOn').checked;
 }
 function read() {
   const text = id => $(id).value.trim();
