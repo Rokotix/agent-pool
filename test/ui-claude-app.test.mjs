@@ -67,7 +67,7 @@ test('connecting and updating each say what they do, and what is turned on', asy
   assert.deepEqual([update.title, update.ok, update.asked], ['Update the Claude app\'s settings?', 'Update', ['/api/claude-app/connect']]);
   assert.match(connect.message, /without a sign-in.*Not available there/s);
   assert.doesNotMatch(update.message, /without a sign-in/);
-  for (const { message } of [connect, update]) assert.match(message, /any website.*iOS Simulator runs apps outside the sandbox/s);
+  for (const { message } of [connect, update]) assert.match(message, /In every mode Claude may open any website.*iOS Simulator runs apps outside the sandbox/s);
   assert.match(connect.toast, /^Claude connected\./);
   assert.match(update.toast, /^Claude updated\./);
 });

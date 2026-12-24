@@ -140,6 +140,18 @@ test('connected by a version that recorded no features: all of them are new', as
   assert.deepEqual(applied(w), full);
 });
 
+test('allowed sites set under the earlier name of that setting stay the limit', async () => {
+  const w = world();
+  await w.app.connect();
+  const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`), { allowedEgressHosts: _, ...left } = applied(w);
+  const limited = { ...left, coworkEgressAllowedHosts: ['a.example.com'] };
+  writeFileSync(file, JSON.stringify(limited));
+  writeFileSync(join(w.data, 'claude-app-state.json'), '{"appliedId":""}');
+  assert.equal((await w.app.status()).outdated, false);
+  await w.app.connect();
+  assert.deepEqual(applied(w), limited);
+});
+
 test('a key the app has encrypted since then still counts as connected', async () => {
   const w = world();
   await w.app.connect();

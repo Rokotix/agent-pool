@@ -5,10 +5,10 @@ import { uiConfirm } from '../base/question-dialog.mjs';
 import { api } from '../base/server-api.mjs';
 import { toast } from '../base/toast.mjs';
 
-const ON = 'Turned on: import and export, web access, the built-in browser, Design and Slides, Auto mode, coordinated projects, '
+const ON = 'Turned on, unless you turned it off in Claude: import and export, web access, the built-in browser, Design and Slides, Auto mode, coordinated projects, '
   + 'the iOS Simulator, and desktop extensions you have installed.\n\n'
   + 'In Auto mode, which such projects start in, Claude decides itself what needs your approval, also in the browser on most sites '
-  + 'you are signed in to. Its commands may reach any website. The iOS Simulator runs apps outside the sandbox. The addresses of '
+  + 'you are signed in to. In every mode Claude may open any website, and its commands may reach it. The iOS Simulator runs apps outside the sandbox. The addresses of '
   + 'public sites in the browser are checked with Anthropic.\n\n'
   + 'You can turn each off in Claude: Developer, Configure Third-Party Inference.';
 const ASK = 'Claude will open on Agent Pool, without a sign-in. Developer Mode is turned on for it. '

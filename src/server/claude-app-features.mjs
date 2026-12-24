@@ -16,8 +16,11 @@ const FEATURES = {
 };
 export const NAMES = Object.keys(FEATURES);
 
+// The name before 19.28495.0. The new one wins where both are set, and would lift a limit the user set under this one.
+const EARLIER = { allowedEgressHosts: 'coworkEgressAllowedHosts' };
+
 // Offered once: the app deletes keys itself, and one that is gone since then was the user's choice.
-const news = (entry, offered) => NAMES.filter(name => !(name in entry) && !offered.includes(name));
+const news = (entry, offered) => NAMES.filter(name => !(name in entry || EARLIER[name] in entry || offered.includes(name)));
 
 /** Our entry with the features it was not offered before. What the user set in the app's own window stays. */
 export const withFeatures = (entry, connection, offered) => ({

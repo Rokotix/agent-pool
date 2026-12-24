@@ -233,6 +233,7 @@ That mode leaves some features off until the configuration turns them on: import
 browser, Design and Slides, Auto mode outside Code, projects that Claude coordinates, the iOS Simulator, desktop extensions. `claude-app-features.mjs` lists them.
 What the user sets in the app's own window stays until **Disconnect**: each feature is offered once, and `data/claude-app-state.json`
 notes which were. One added later shows **Update** on the page.
+Web access needs version 19.28495 of the app or later.
 Web search, the 1M context and the checks of Auto mode need no setting, only that the proxy passes them on unchanged
 (`test/claude-app-needs.test.mjs`, with a made-up upstream: what real accounts answer is not tested). Duet, voice, Claude in Chrome and
 cloud sessions do not exist in that mode. SSH sessions stay off: the proxy's address means nothing on another host.
