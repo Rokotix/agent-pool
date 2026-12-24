@@ -18,20 +18,21 @@
       </select>
     </div>
   </div>
-  <div class="sfield" title="Send small periodic requests to keep the quota window open">
-    <div><b>Keep-warm</b><small style="color:var(--warn)">Spends quota</small></div>
+  <div class="sfield">
+    <div><b>Start 5-hour windows early</b>
+      <small>Claude accounts start counting before they are needed, so they reset sooner. Uses a little quota.</small></div>
     <div class="ctl">
-      <select id="warmMode">
-        <option value="off">Off</option>
-        <option value="interval">Every N seconds</option>
-        <option value="reset">Daily reset at</option>
-        <option value="rolling">Rolling 5h from</option>
+      <label class="switch"><input type="checkbox" id="warmOn" aria-label="Start 5-hour windows early"><span></span></label>
+      <select id="warmMode" aria-label="When">
+        <option value="interval">As soon as possible</option>
+        <option value="reset">Daily, to reset at</option>
+        <option value="rolling">Reset every 5 hours from</option>
       </select>
-      <label class="igrp" id="warmGrp"><input id="warm" type="number" min="60" placeholder="600"><span>sec</span></label>
-      <label class="igrp" id="warmTimeGrp"><input id="warmTime" placeholder="15:30"><span>HH:MM</span></label>
-      <input id="warmTz" placeholder="Timezone">
+      <label class="igrp" id="warmTimeGrp"><input id="warmTime" placeholder="15:30" aria-label="Time"><span>HH:MM</span></label>
+      <input id="warmTz" placeholder="Timezone" aria-label="Timezone">
     </div>
   </div>
+  <div id="warmList" hidden></div>
   <div class="sfield" title="Read quota periodically (spends no quota)">
     <div><b>Auto-refresh quota</b></div>
     <div class="ctl row">

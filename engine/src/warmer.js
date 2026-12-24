@@ -24,6 +24,7 @@ import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
 import { encodePinComponent } from './claude-env.js';
 import { providerOf } from './provider.js';
+import { heldBack, keyOf, noteWarmed, restsUntil, weekSpent } from './warm-limits.js';
 import {
   ROLLING_NEAR_RESET_TOLERANCE_MS,
   ROLLING_POST_RESET_BUFFER_MS,
@@ -336,7 +337,7 @@ export class Warmer {
     if (am.isEntitlementDenied(account.index)) return 'entitlement cooldown';
     const reset = account.quota?.unified5hReset;
     if (reset && now < reset) return '5h window already running'; // a future reset ⇒ session already running
-    return null;
+    return heldBack(account, now, am);
   }
 
   /** Warm every eligible account once. Overlapping cycles are skipped. Sequential
@@ -487,13 +488,13 @@ export class Warmer {
    *  status put back as it was. */
   async warmAccount(account, signal, shouldContinue = () => true, isStillEligible = () => true) {
     const startedAt = Date.now();
-    const previousStatus = this.accountStatus.get(account.name);
+    const previousStatus = this.accountStatus.get(keyOf(account));
     this._record(account, { status: 'running', startedAt });
     try {
       await this.am.ensureTokenFresh(account.index);
       if (signal?.aborted || !shouldContinue()) {
-        if (previousStatus) this.accountStatus.set(account.name, previousStatus);
-        else this.accountStatus.delete(account.name);
+        if (previousStatus) this.accountStatus.set(keyOf(account), previousStatus);
+        else this.accountStatus.delete(keyOf(account));
         return false;
       }
       if (account.status === 'error') {
@@ -506,12 +507,13 @@ export class Warmer {
         return true;
       }
       if (!isStillEligible()) {
-        if (previousStatus) this.accountStatus.set(account.name, previousStatus);
-        else this.accountStatus.delete(account.name);
+        if (previousStatus) this.accountStatus.set(keyOf(account), previousStatus);
+        else this.accountStatus.delete(keyOf(account));
         return false;
       }
       const code = await this.spawnFn(this._spawnSpec(account, signal));
       const finishedAt = Date.now();
+      if (code === 0) noteWarmed(account, this.nowFn());
       this._record(account, {
         status: code === 0 ? 'ok' : 'error',
         error: code === 0 ? null : `claude exited ${code}`,
@@ -538,16 +540,20 @@ export class Warmer {
     // is array position, so removing an account would repoint this at a
     // different one. Fall back to the display name when the uuid isn't known
     // yet (e.g. before the first profile fetch).
-    const identity = account.accountUuid && account.orgUuid
+    // Agent Pool: the id first, as two accounts can share everything else.
+    const identity = account.id || (account.accountUuid && account.orgUuid
       ? `${account.accountUuid}/${account.orgUuid}`
-      : account.accountUuid || account.name;
+      : account.accountUuid || account.name);
     const pin = encodePinComponent(identity);
     const baseUrl = `http://127.0.0.1:${this.port}/tc-acct/${pin}`;
     return {
       command: this.commandFn(),
       // `--bare -p`: minimal, non-interactive, auth strictly via ANTHROPIC_API_KEY
       // (which this proxy strips and replaces with the pinned account's token).
-      args: ['-p', '--bare', '--model', this.model, '--output-format', 'text', this.prompt],
+      // Agent Pool: without the user's settings, whose `env` would win over the one below and send the warm-up to
+      // whichever account is in use, and without a chat left behind.
+      args: ['-p', '--bare', '--setting-sources=', '--no-session-persistence', '--model', this.model,
+        '--output-format', 'text', this.prompt],
       env: {
         ...process.env,
         ANTHROPIC_BASE_URL: baseUrl,
@@ -570,9 +576,12 @@ export class Warmer {
       lastRunFinishedAt: iso(this.lastRunFinishedAt),
       nextRunAt: iso(this.nextRunAt),
       accounts: this.am.accounts.map(account => {
-        const status = this.accountStatus.get(account.name);
+        const status = this.accountStatus.get(keyOf(account));
         const applicable = warmApplicable(account);
         return {
+          id: account.id ?? null,
+          restsUntil: iso(restsUntil(account, this.nowFn())),
+          weekSpent: weekSpent(account, this.nowFn(), this.am),
           name: account.name,
           status: applicable ? (status?.status || 'never') : 'not-applicable',
           lastWarmedAt: iso(status?.finishedAt),
@@ -585,8 +594,8 @@ export class Warmer {
   }
 
   _record(account, status) {
-    this.accountStatus.set(account.name, {
-      ...(this.accountStatus.get(account.name) || {}),
+    this.accountStatus.set(keyOf(account), {
+      ...(this.accountStatus.get(keyOf(account)) || {}),
       ...status,
     });
   }
@@ -605,7 +614,7 @@ function defaultSpawn({ command, args, env, timeoutMs, signal }) {
       // spawn never resolves (it only tries .exe), so warming failed with ENOENT.
       // Same platform guard `teamclaude run` applies to its own spawnSync.
       // An absolute path is the native binary, so it must not go through the shell.
-      child = spawn(command, args, { env, stdio: 'ignore', shell: claudeSpawnShell(command) });
+      child = spawn(command, args, { env, stdio: 'ignore', shell: claudeSpawnShell(command), windowsHide: true });
     } catch (err) {
       reject(err);
       return;

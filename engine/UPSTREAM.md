@@ -15,4 +15,6 @@ Local changes:
 - `src/server.js`: `pathRefusal` lets only request targets that are paths be forwarded, checked before an account is chosen.
 - `src/server.js` (`relayHead` and its two calls, the refusal in `relayUpgrade`) and `serveLocalAIPassthrough` in `src/local-ai.js`: an answer whose status or headers cannot be passed on gives 502.
 - `matchAccounts` in `src/identity.js`, `resolveAccountPin` in `src/server.js` and `id` in the accounts of `getStatus` in `src/account-manager.js`: an account id is taken where a command or a request names one account (not in routes), as a Claude and a Codex account can share a name.
+- `src/claude-finder.js` (new), used in `src/index.js`, and the two options in `_spawnSpec` in `src/warmer.js`: keep-warm finds the Claude Code of an editor's extension, reaches the account it is for whatever the user's settings say, and leaves no chat behind.
+- `src/warm-limits.js` (new), used in `src/warmer.js`, with `id` in its status and as its pin: keep-warm sends an account one message per window at most, also when the account does not say when that ends, none once its weekly quota is used up, and never through another account that shares its name or person.
 - The `message` listener beside the signals in `src/index.js`: `{ type: 'shutdown' }` over IPC ends the server in order, for Windows, where a signal ends it at once.

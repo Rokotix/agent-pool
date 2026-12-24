@@ -14,13 +14,13 @@ export const CODEX_UPSTREAM = 'codex.example.com';
 export const ACCOUNT_KEY = 'made-up-account';
 const PRELOAD = pathToFileURL(join(ENGINE, '..', 'test', 'support', 'one-receiver.mjs')).href;
 
-function writeConfig(world, port) {
+function writeConfig(world, port, more) {
   const config = world.config();
   const signedIn = { type: 'oauth', accessToken: ACCOUNT_KEY, refreshToken: 'made-up', expiresAt: Date.now() + 86_400_000 };
   Object.assign(config, { upstream: `http://${UPSTREAM}`, autoUpdate: false, accounts: [
     { name: 'A', type: 'apikey', apiKey: ACCOUNT_KEY },
     { ...signedIn, name: 'C', provider: 'codex', upstream: `http://${CODEX_UPSTREAM}` },
-  ] });
+  ] }, more);
   config.proxy.port = port;
   writeFileSync(world.configFile, JSON.stringify(config));
 }
@@ -45,15 +45,17 @@ async function receiver(t) {
 /**
  * `got` is what arrived anywhere, `hosts()` every host the proxy connected to, `port` the proxy, `gateway` the gateway.
  * `upstream.answer` and `upstream.upgrade` can be replaced to answer in any other way.
+ * @param answer the first `upstream.answer` @param config more of the engine's config @param own more of its environment
  */
-export async function engineWorld(t) {
+export async function engineWorld(t, { answer, config, own } = {}) {
   const { got, port: receiverPort, upstream } = await receiver(t);
+  if (answer) upstream.answer = answer;
   const world = await remoteWorld(t);
   const port = await freePort(), log = join(world.data, 'hosts');
-  writeConfig(world, port);
+  writeConfig(world, port, config);
   const env = {
     ...process.env, TEAMCLAUDE_CONFIG: world.configFile, TEAMCLAUDE_DISABLE_AUTOUPDATE: '1', NO_COLOR: '1',
-    HOSTS_LOG: log, RECEIVER_PORT: String(receiverPort),
+    HOSTS_LOG: log, RECEIVER_PORT: String(receiverPort), ...own,
   };
   const child = track(spawn(process.execPath, ['--import', PRELOAD, join(ENGINE, 'src', 'index.js'), 'server', '--headless'],
     { cwd: world.data, env, stdio: 'ignore' }));

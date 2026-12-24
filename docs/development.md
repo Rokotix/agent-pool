@@ -246,6 +246,17 @@ Accounts → **Auto order** sorts the accounts every minute so that quota about 
 rule, the earliest reset first, then by how far the weekly quota is behind its pace. It works by writing each account's `priority`. The priorities
 from before are kept in `data/app-settings.json` and put back when it is turned off.
 
+## Starting 5-hour windows early
+
+The 5-hour window of a Claude account starts with its first message, so accounts used one after the other also reset one after
+the other. Settings → Rotation → **Start 5-hour windows early** has the engine's keep-warm (`engine/src/warmer.js`) look every
+10 minutes for accounts whose window is not running, and send each one short message to Haiku through Claude Code. The program is
+found by `src/server/claude-program.mjs`, also when only an editor's extension brings it. It runs without the user's settings,
+since an `ANTHROPIC_BASE_URL` there would send the message to the account in use, and it saves no chat.
+Codex accounts, accounts without a 5-hour limit and those whose weekly quota is at the switch threshold are left out. One
+that does not say when its window ends gets no second message for almost 5 hours (`engine/src/warm-limits.js`). The user's shared rules are added to these
+messages too, as to every request.
+
 ## Stop when out of quota
 
 Settings → Rotation → **Stop when out of quota** makes the proxy answer 429 once the chosen accounts are

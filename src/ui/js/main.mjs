@@ -16,12 +16,13 @@ import { addAccountOpen, closeAddAccount, openAddAccount } from './accounts/add-
 import { drawAccounts, onAccounts } from './accounts/chosen-account.mjs';
 import { drawProxyWarning } from './settings/cli-commands.mjs';
 import { drawRemoteDot } from './settings/remote-access.mjs';
+import { drawEarly } from './settings/early-windows.mjs';
 import { closeSettings } from './settings/settings-page.mjs';
 
 const REFRESH_MS = 5000;
 
 for (const draw of [drawAccountList, drawDetails]) onAccounts(draw);
-for (const draw of [drawHeader, drawRemoteDot, drawProxyWarning, drawOverview, drawActivity, drawAccounts]) onOverview(draw);
+for (const draw of [drawHeader, drawRemoteDot, drawProxyWarning, drawOverview, drawActivity, drawAccounts, drawEarly]) onOverview(draw);
 
 // Closes what lies on top: a dialog first, then the page below it.
 function closeTop() {

@@ -51,6 +51,7 @@ import { ClaudeResetRedeemer, expiringWindowWarning } from './claude-resets.js';
 import { createResetActions } from './reset-actions.js';
 import { createDashboardLogin, WrongAccountError } from './dashboard-login.js';
 import { Warmer, warmApplicable } from './warmer.js';
+import { claudeCommand } from './claude-finder.js';
 import { formatWarmupScheduleConfirmation, resolveWarmupConfig } from './warmup-schedule.js';
 import { TUI, ACCOUNT_SORTS } from './tui.js';
 import { SessionTitles } from './session-titles.js';
@@ -1303,6 +1304,7 @@ async function serverCommand() {
     schedule: config.warmupSchedule || null,
     port,
     apiKey: config.proxy?.apiKey,
+    commandFn: claudeCommand,
   });
   warmer.start();
 
