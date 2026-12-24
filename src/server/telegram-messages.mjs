@@ -23,21 +23,28 @@ export function createMessages(t) {
     const choice = getChats().filter(chats.canWrite).slice(0, MAX_CHOICE);
     if (!choice.length) return out.push(NO_CHAT, chats.menu());
     const why = lost ? 'I no longer know which chat that message is from. '
-      : link.cfg.current ? 'The chat you picked is not in the pool any more. ' : '';
+      : chats.currentId() ? 'The chat you picked is not in the pool any more. ' : '';
     t.held.askWhich({ msg, reply: !!to }, `${why}Which chat is this for?`, choice);
+  }
+  /** The message it answers, if any. In a topic each message can be marked as an answer to the one that made the topic. */
+  function answered(m) {
+    const to = m.reply_to_message;
+    if (!t.topics.on() || !to) return to?.message_id;
+    const here = t.topics.here(), of = out.chatOf(to.message_id);
+    return of && (!here || of === here) ? to.message_id : undefined;          // a topic is never left
   }
   /** What is typed goes to the chat the user picked, until they pick another. Only a reply goes elsewhere, to the
    *  chat of its message, and that does not change the pick. */
   function pass(m, to, msg) {
     const lost = !!to && !out.knows(to);                  // from before a restart
-    const chat = lost ? null : getChat(to ? out.chatOf(to) : link.cfg.current);
+    const chat = lost ? null : getChat(to ? out.chatOf(to) : chats.currentId());
     if (!chat) return whichChat(msg, { to, lost });
     if (!msg.images.length && t.prompts.typed(chat.id, msg.text)) return;
     out.remember(m, chat.id);
     deliver(chat, msg);
   }
   async function onText(m, pictures = []) {
-    const text = typed(m), to = m.reply_to_message?.message_id;
+    const text = typed(m), to = answered(m);
     if (await command(text, m)) return;
     if (!text && !pictures.length) return out.push('Only text and pictures can be sent to an agent.');
     if (isOld(m)) return out.push(OLD);
@@ -61,5 +68,13 @@ export function createMessages(t) {
     }, ALBUM_MS);
   }
 
-  return { deliver, onMessage: m => (m.photo || m.document ? onPicture(m) : onText(m)) };
+  /** Telegram's own lines, such as that a message was pinned. */
+  const isNotice = m => !!m.pinned_message || Object.keys(m).some(k => k.startsWith('forum_topic_'));
+  return {
+    deliver,
+    async onMessage(m) {
+      if (isNotice(m)) return;
+      return m.photo || m.document ? onPicture(m) : onText(m);
+    },
+  };
 }

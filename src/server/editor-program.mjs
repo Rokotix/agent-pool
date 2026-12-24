@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { hasWindowsProgram, installWindowsProgram } from './editor-program-windows.mjs';
 
 const WIN = process.platform === 'win32';
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'route-wrapper.mjs');
+const HERE = dirname(fileURLToPath(import.meta.url)), SCRIPT = 'route-wrapper.mjs';
+const SCRIPTS = ['route-link.mjs', SCRIPT];      // the one that is started comes last
 /** Whether this copy of the app has what it needs. On Windows that is made when the app is built. */
 export const HAS_PROGRAM = !WIN || hasWindowsProgram();
 export const PROGRAM = WIN ? 'claude-in-editor.exe' : 'claude-in-editor.sh';
@@ -31,9 +32,12 @@ ELECTRON_RUN_AS_NODE=1 exec ${q(process.execPath)} ${q(js)} ${q(sock)} "$@"
  * carries can decide which program is put in the editors.
  */
 export async function installProgram({ dir, sock }) {
-  const js = join(dir, 'route-wrapper.mjs'), program = join(dir, PROGRAM);
-  await copyFile(SCRIPT, `${js}.tmp`);
-  await rename(`${js}.tmp`, js);
+  const js = join(dir, SCRIPT), program = join(dir, PROGRAM);
+  for (const name of SCRIPTS) {
+    const file = join(dir, name);
+    await copyFile(join(HERE, name), `${file}.tmp`);
+    await rename(`${file}.tmp`, file);
+  }
   if (WIN) return installWindowsProgram({ dir, js, sock, program });
   await writeFile(`${program}.tmp`, shell(js, sock));
   await chmod(`${program}.tmp`, 0o700);

@@ -9,9 +9,10 @@ import { createDoor } from './editor-door.mjs';
  * @param before (session) => Promise: resolves when the chat may be opened in the editor
  * @param moved  (): something was said in an open chat
  * @param ended  (session, again): a turn was over; again() says whether the next one has begun since
+ * @param words  (session, piece, fresh): the agent is writing this; fresh: it begins something new
  * @param closed (session): it is not open there any more
  */
-export function createRoutes({ sock, before, moved, ended, closed }) {
+export function createRoutes({ sock, before, moved, ended, closed, words }) {
   const links = new Set();     // { session, write, acks }
   const door = createDoor(sock);
   const sends = new Map();     // key of a message without an answer yet -> its link
@@ -19,37 +20,81 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
   let server = null, n = 0, models = null;     // models: as Claude Code last listed them
   /** Never the same twice: a program in the editor outlives the app. */
   const nextKey = () => `${launch}-${++n}`;
-  const keep = (l, m) => { if (Array.isArray(m.models)) models = l.models = m.models; if (m.model) l.model = m.model; };
+  function keep(l, m) {
+    if (Array.isArray(m.models)) models = l.models = m.models;
+    if (m.model) l.model = m.model;
+  }
   const find = id => [...links].reverse().find(l => l.session === id);
 
   const gone = id => { if (id && !find(id)) closed?.(id); };
 
+  function greeted(l, m) {
+    Object.assign(l, { session: m.session || null, turns: !!m.turns });
+    links.add(l);
+    keep(l, m);
+    if (m.starting) Promise.resolve(l.session && before(l.session)).catch(() => {}).then(() => l.write({ go: 1 }));
+  }
+  function movedOn(l, m) {
+    const { turn } = l;
+    moved?.();
+    if (m.ended && l.session) ended?.(l.session, () => l.turn !== turn);
+  }
+  function acknowledged(l, m) {
+    if (m.model) l.model = m.model;
+    l.acks.get(m.ack)?.(m);
+    l.acks.delete(m.ack);
+  }
+  /** One line of a program in an editor. */
+  function hear(l, m) {
+    if (m.prove) l.write({ proof: door.prove(String(m.prove).slice(0, 100)) });
+    else if (m.hello) greeted(l, m);
+    else if (m.models) keep(l, m);
+    else if (typeof m.words === 'string') { if (l.session) words?.(l.session, m.words, !!m.fresh); }
+    else if (m.begun) l.turn++;
+    else if (m.moved) movedOn(l, m);
+    else if (m.session) l.session = m.session;
+    else if (m.ack) acknowledged(l, m);
+    else if (m.model) l.model = m.model;
+  }
   function take(s) {
     const l = { session: null, turn: 0, acks: new Map(), write: o => s.write(JSON.stringify(o) + '\n') };
     let buf = '';
     s.setEncoding('utf8');
     s.on('data', d => {
-      buf += d; const ls = buf.split('\n'); buf = ls.pop();
+      const ls = (buf + d).split('\n');
+      buf = ls.pop();
       for (const x of ls) {
-        let m; try { m = JSON.parse(x) || {}; } catch { continue; }
-        if (m.prove) l.write({ proof: door.prove(String(m.prove).slice(0, 100)) });
-        else if (m.hello) {
-          l.session = m.session || null; l.turns = !!m.turns; links.add(l); keep(l, m);
-          if (m.starting) Promise.resolve(l.session && before(l.session)).catch(() => {}).then(() => l.write({ go: 1 }));
-        } else if (m.models) keep(l, m);
-        else if (m.begun) l.turn++;
-        else if (m.moved) {
-          const turn = l.turn;
-          moved?.();
-          if (m.ended && l.session) ended?.(l.session, () => l.turn !== turn);
-        }
-        else if (m.session) l.session = m.session;
-        else if (m.ack) { if (m.model) l.model = m.model; l.acks.get(m.ack)?.(m); l.acks.delete(m.ack); }
-        else if (m.model) l.model = m.model;
+        let m;
+        try { m = JSON.parse(x) || {}; } catch { continue; }
+        hear(l, m);
       }
     });
     s.on('error', () => {});
-    s.on('close', () => { links.delete(l); for (const f of l.acks.values()) f(null); gone(l.session); });
+    s.on('close', () => {
+      links.delete(l);
+      for (const f of l.acks.values()) f(null);
+      gone(l.session);
+    });
+  }
+  /** Asks an open chat to change or say something. @param read (answer): what to resolve with; nothing: it failed */
+  function asked(id, what, ms, read) {
+    const l = find(id), k = nextKey();
+    return new Promise((ok, no) => {
+      const fail = m => {
+        clearTimeout(t);
+        l?.acks.delete(k);
+        no(new Error(m?.error || 'the editor did not take it. Reload its window and try again.'));
+      };
+      const t = setTimeout(fail, ms);
+      if (!l) return fail();
+      l.acks.set(k, m => {
+        const got = m && read(m);
+        if (!got) return fail(m);
+        clearTimeout(t);
+        ok(got);
+      });
+      l.write({ ...what, n: k });
+    });
   }
 
   return {
@@ -91,33 +136,26 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
     /** { models: [{ value, id, name, about }], model }; models null when none were ever listed. */
     models: id => ({ models: find(id)?.models || models, model: find(id)?.model || null }),
     /** Changes the model of the open chat, from its next step on. */
-    setModel(id, value) {
-      const l = find(id), k = nextKey();
-      return new Promise((ok, no) => {
-        const fail = m => { clearTimeout(t); l?.acks.delete(k); no(new Error(m?.error || 'the editor did not take it. Reload its window and try again.')); };
-        const t = setTimeout(fail, 15_000);
-        if (!l) return fail();
-        l.acks.set(k, m => { clearTimeout(t); if (m?.model) ok(m.model); else fail(m); });
-        l.write({ setModel: value, n: k });
-      });
-    },
+    setModel: (id, value) => asked(id, { setModel: value }, 15_000, m => m.model),
     /**
      * How the open chat is set: { effort, ultracode, ultracodeOk, mode }, after `change` ({ effortLevel, ultracode, mode },
      * any of them) when given. Without a change it is null when the chat does not say.
      */
     state(id, change) {
-      const l = find(id), k = nextKey();
-      return new Promise((ok, no) => {
-        const fail = m => { clearTimeout(t); l?.acks.delete(k); if (!change) return ok(null); no(new Error(m?.error || 'the editor did not take it. Reload its window and try again.')); };
-        const t = setTimeout(fail, change ? 15_000 : 2000);
-        if (!l) return fail();
-        l.acks.set(k, m => { clearTimeout(t); if (m?.state) ok(m.state); else fail(m); });
-        l.write({ state: change || {}, n: k });
-      });
+      const got = asked(id, { state: change || {} }, change ? 15_000 : 2000, m => m.state);
+      return change ? got : got.catch(() => null);
     },
     /** Takes back every message Claude Code does not have yet, or those for one chat: each is refused with `why`. */
     withdraw(why, id) { for (const [k, l] of sends) if (!id || l.session === id) l.write({ drop: k, why }); },
-    interrupt(id) { const l = find(id); l?.write({ interrupt: 1 }); return !!l; },
-    close() { server?.close(); server = null; for (const l of links) l.write({ bye: 1 }); },
+    interrupt(id) {
+      const l = find(id);
+      l?.write({ interrupt: 1 });
+      return !!l;
+    },
+    close() {
+      server?.close();
+      server = null;
+      for (const l of links) l.write({ bye: 1 });
+    },
   };
 }

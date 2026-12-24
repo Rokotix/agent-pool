@@ -51,11 +51,18 @@ export function createButtons(t) {
     async w(key) {
       const c = chats.byKey(key);
       if (!c || !chats.canWrite(c)) return { notice: 'This chat cannot be written to.' };
+      if (t.topics.on()) {                 // of before there were topics
+        await chats.open(c);
+        return DONE;
+      }
       await chats.pick(c.id);
       out.push(chats.writingTo(c), {}, c.id);
       return DONE;
     },
-    o: ofChat(async c => { await chats.open(c); }),
+    o: ofChat(async c => {
+      await chats.open(c);
+      return t.topics.on() ? { notice: 'It is in its topic now.' } : {};
+    }),
     e: ofChat(async (c, skip) => { await chats.open(c, Number(skip) || 0); }),
     // of earlier versions
     send: OLD_VERSION, all: OLD_VERSION, f: OLD_VERSION,

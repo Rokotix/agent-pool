@@ -11,6 +11,7 @@ export function createName({ link, out, chats }) {
 
   /** What it should be called now, or null to leave it. */
   function wanted() {
+    if (link.cfg.topicMode) return link.cfg.ownName;      // the topics have the names
     const c = chats.current();
     if (c) return plainLabel(c).slice(0, 64);
     return link.cfg.current ? null : link.cfg.ownName;

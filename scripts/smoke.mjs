@@ -85,7 +85,7 @@ try {
   await until('the Telegram page', () => api('/api/telegram'));
   // The hook script Claude Code runs (a shell script, or PowerShell on Windows) reports session and process.
   const from = f => import(pathToFileURL(join(app, 'src', 'server', f)).href);
-  const { hookServer } = await from('approvals.mjs'), { openEntry } = await from('open-chats.mjs');
+  const { hookServer } = await from('hook-server.mjs'), { openEntry } = await from('open-chats.mjs');
   let told = null;
   const onOpen = async (id, pid) => { told = `${id} ${pid}`; };
   const hook = await hookServer({ port: 0, secret: 'smoke', onAsk: async () => null, onOpen });

@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 
 const PASSING = /^(Could not reach|Another program|The bot token)/;
-const WANTED = { timeout: 25, allowed_updates: ['message', 'callback_query'] };
+const WANTED = { timeout: 25, allowed_updates: ['message', 'callback_query', 'stopped_message_generation'] };
 
 function reason(e) {
   if (e.code === 409) return 'Another program is using this bot. Make a separate bot for Agent Pool.';

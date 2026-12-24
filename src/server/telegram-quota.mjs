@@ -7,11 +7,11 @@ import { hasReset, percent } from './quota-alerts.mjs';
 export const QUOTA_COMMANDS = [
   ['quota', 'Quota of all accounts'], ['claude', 'Quota of the Claude accounts'], ['codex', 'Quota of the Codex accounts'],
 ];
-const PROVIDERS = { claude: 'Claude', codex: 'Codex' };
+export const PROVIDERS = { claude: 'Claude', codex: 'Codex' };
 const PAGE = 3500, MAX_NAME = 60;         // Telegram takes 4096 characters
 const HOLD = 3000;                        // quick taps get the figures of the first
 const OLD = 10 * 60_000;                  // figures older than this say so, even with the proxy on
-const WINDOWS = [['h5', '5-hour'], ['d7', 'Week']], OF_MODELS = [['sonnet', 'Sonnet, week'], ['fable', 'Fable, week']];
+export const WINDOWS = [['h5', '5-hour'], ['d7', 'Week']], OF_MODELS = [['sonnet', 'Sonnet, week'], ['fable', 'Fable, week']];
 // The engine's reasons (unavailableReason) in words. Any other is a pause, as on the page.
 const REASONS = {
   quota: 'out of quota', exhausted: 'out of quota', 'upstream-rejected': 'out of quota', throttled: 'limited',
@@ -19,19 +19,19 @@ const REASONS = {
   error: 'error', credential: 'error', entitlement: 'error', billing: 'error', routing: 'error',
 };
 
-const providerOf = a => a.provider === 'codex' ? 'codex' : 'claude';
+export const providerOf = a => a.provider === 'codex' ? 'codex' : 'claude';
 /** A name as plain words: nothing in it may be taken for formatting. */
-function plain(name) {
+export function plain(name) {
   const s = String(name ?? '').replace(/[*`\0]/g, '').replace(/\s+/g, ' ').replace(/\]\(/g, '] (').trim() || 'No name';
   const all = [...s];
   return all.length > MAX_NAME ? all.slice(0, MAX_NAME).join('') + '…' : s;
 }
-function span(ms) {
+export function span(ms) {
   const m = Math.max(1, Math.round(ms / 60_000)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
   const parts = d ? [[d, 'd'], [h, 'h']] : [[h, 'h'], [m % 60, 'm']];
   return parts.filter(([n]) => n).map(([n, unit]) => n + unit).join(' ');
 }
-function clock(at, now) {
+export function clock(at, now) {
   const today = new Date(at).toDateString() === new Date(now).toDateString();
   return new Date(at).toLocaleString('en-GB', { ...(today ? {} : { weekday: 'short' }), hour: '2-digit', minute: '2-digit' });
 }
@@ -53,7 +53,7 @@ function age(a, now) {
   return known.length && now - at > OLD ? `Measured ${ago}` : '';
 }
 /** What is to be said of an account besides its figures. */
-function stateOf(a, threshold, now) {
+export function stateOf(a, threshold, now) {
   if (a.disabled) return 'off';
   if (a.mirrored) return 'not signed in, see Agent Pool';
   const L = a.live, word = L?.unavailable && (REASONS[L.unavailable] || 'paused');

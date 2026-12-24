@@ -1,11 +1,14 @@
 // The commands the user can type, and the buttons under the text field, which send a word of their own each.
 
-import { MENU } from './telegram-chats.mjs';
+import { MENU } from './telegram-menu.mjs';
 
 export const STALE_S = 300;                      // a command older than this was sent while the app was off
 export const isOld = m => !!m.date && Date.now() / 1000 - m.date > STALE_S;
 
-const WORDS = new Map([[MENU.chats, '/chats'], [MENU.exit, '/exit'], [MENU.model, '/model'], [MENU.mode, '/mode']]);
+// All of them always: buttons stay on the screen when topics are turned on or off.
+const WORDS = new Map([
+  [MENU.chats, '/chats'], [MENU.exit, '/exit'], [MENU.model, '/model'], [MENU.mode, '/mode'], [MENU.stop, '/stop'], [MENU.pool, '/pool'],
+]);
 /** What was typed, with the word of a button as its command. */
 export function typed(m) {
   const text = (m.text || m.caption || '').trim(), word = text.replace(/^[^\p{L}/]+/u, '');       // earlier versions began with a symbol
@@ -20,6 +23,7 @@ export function createCommands(t) {
   const tell = text => { out.push(text, chats.menu()); };
 
   async function exit() {
+    if (t.topics.on()) return tell('There is nothing to leave: each chat has a topic of its own.');
     const c = chats.current(), was = link.cfg.current;
     await chats.pick(null);
     if (!was) return tell('No chat is open here. Tap **Chats** to open one.');
@@ -30,7 +34,17 @@ export function createCommands(t) {
     tell('That /stop was sent a while ago, so nothing was stopped. Send it again if you still want it.');
   }
   function clear(rest, m) {
-    if (!isOld(m)) t.clear(m.message_id).catch(e => { link.error = e.message; });   // not waited for: polling goes on
+    if (isOld(m)) return;
+    if (t.topics.on()) return clearTopic();
+    t.clear(m.message_id).catch(e => { link.error = e.message; });   // not waited for: polling goes on
+  }
+  /** All topics share the numbers of their messages, so one is emptied by removing it. */
+  async function clearTopic() {
+    const c = chats.current();
+    if (!c) return tell('Send /clear in the topic of a chat to remove that topic. The chat itself goes on.');
+    if (t.prompts.asks(c.id)) return tell('The agent waits for an answer here. Answer it first, then send /clear again.');
+    try { await t.topics.remove(c.id); } catch (e) { return tell(`This topic was not removed: ${e.message}`); }
+    t.held.emptied(id => out.chatOf(id) === c.id);       // what still waits for an answer is asked again
   }
   function effort(level) {
     const c = chats.current();
