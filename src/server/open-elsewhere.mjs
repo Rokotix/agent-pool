@@ -11,7 +11,7 @@ export function createOpenElsewhere({ chats, telegram, openChats, reachable }) {
   }
   return {
     /** Open in an editor since before messages could get in there: once it is opened again, they do. */
-    fromBefore: (chat, state) => state === 'open' && chat.where === 'IDE' && reachable(),
+    fromBefore: async (chat, state) => state === 'open' && reachable() && (await openChats.inEditor(chat.id) ?? chat.where === 'IDE'),
     /** @param over () => whether the message was dropped meanwhile */
     async ask(chat, msg, state, over) {
       if (state === 'open') await refuseAtWork(chat.id);

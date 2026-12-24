@@ -9,18 +9,27 @@ import { join } from 'node:path';
 const WIN = process.platform === 'win32';
 const folder = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions');
 
-/** [{ pid, id }], those of processes that ended without tidying up included. Null when there is no such list. */
+/** [{ pid, id, editor, started }], those of processes that ended without tidying up included. Null when there is no such list. */
 export async function listed() {
   let names;
   try { names = await readdir(folder()); } catch { return null; }
-  const all = await Promise.all(names.filter(n => /^\d+\.json$/.test(n)).map(async n => {
-    try {
-      const { pid, sessionId } = JSON.parse(await readFile(join(folder(), n), 'utf8'));
-      return Number.isInteger(pid) && typeof sessionId === 'string' ? { pid, id: sessionId } : null;
-    } catch { return null; }         // being written, or just gone
-  }));
+  const all = await Promise.all(names.filter(n => /^\d+\.json$/.test(n)).map(async n => await read(n) ?? sleep(50).then(() => read(n))));
   return all.filter(Boolean);
 }
+const sleep = ms => new Promise(done => { setTimeout(done, ms); });
+async function read(name) {
+  try {
+    const { pid, sessionId, entrypoint, procStart } = JSON.parse(await readFile(join(folder(), name), 'utf8'));
+    if (!Number.isInteger(pid) || typeof sessionId !== 'string') return null;
+    return { pid, id: sessionId, editor: entrypoint ? /vscode/i.test(entrypoint) : null, started: procStart };
+  } catch { return null; }         // being written, or just gone
+}
+/** Whether the process is the one in the list, and not a later one with its id. Only macOS writes a time to compare. */
+export const isSame = ({ pid, started }) => process.platform !== 'darwin' || !/^\w{3} \w{3} /.test(started || '') || new Promise(done => {
+  const env = { ...process.env, TZ: 'UTC', LC_ALL: 'C' };
+  const same = (a, b) => Math.abs(Date.parse(`${a} UTC`) - Date.parse(`${b} UTC`)) <= 2000;
+  execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, env }, (e, out) => done(!e && same(String(out).trim(), started)));
+});
 export const isListed = (all, pid) => all.some(s => s.pid === pid);
 
 const COMMAND = WIN ? ['tasklist', ['/FI', 'IMAGENAME eq claude.exe', '/FO', 'CSV', '/NH']] : ['ps', ['-xo', 'pid=,comm=']];

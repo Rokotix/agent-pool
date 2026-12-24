@@ -8,7 +8,7 @@
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
-import { isListed, listed, unlisted } from './open-sessions.mjs';
+import { isListed, isSame, listed, unlisted } from './open-sessions.mjs';
 
 export const OPEN_PATH = '/hooks/agent-pool-open';
 const WIN = process.platform === 'win32', MAX = 300;
@@ -74,10 +74,24 @@ export function createOpenChats({ dataDir }) {
     await rename(FILE + '.tmp', FILE);
   };
 
+  async function inList(id, all) {
+    for (const s of all) if (s.id === id && await isClaude(s.pid) && await isSame(s)) return s;
+    return null;
+  }
+  /** Asks a process to end, and waits for it. */
+  async function end(pid) {
+    try { process.kill(pid, 'SIGTERM'); } catch { return false; }
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 250));
+      if (!await isClaude(pid)) return true;
+    }
+    return false;
+  }
   /** The process a chat is open in, or null: as Claude Code lists it itself, else as our hooks reported it. */
   async function openIn(id) {
     const all = await listed() || [];
-    for (const s of all) if (s.id === id && await isClaude(s.pid)) return s.pid;
+    const found = await inList(id, all);
+    if (found) return found.pid;
     const pid = (await load()).get(id);
     return pid && !isListed(all, pid) && await isClaude(pid) ? pid : null;
   }
@@ -101,16 +115,12 @@ export function createOpenChats({ dataDir }) {
       const all = await listed();
       return all && !(await unlisted(all)).length ? 'closed' : 'unknown';
     },
-    /** Asks the process of an open chat to end, and waits for it. False when it does not. */
+    /** Whether an open chat is open in an editor. Null when the list does not tell. */
+    inEditor: async id => (await inList(id, await listed() || []))?.editor ?? null,
+    /** Ends every process an open chat is open in. False when one does not end. */
     async close(id) {
-      const pid = await openIn(id);
-      if (!pid) return true;
-      try { process.kill(pid, 'SIGTERM'); } catch { return false; }
-      for (let i = 0; i < 30; i++) {
-        await new Promise(r => setTimeout(r, 250));
-        if (!await isClaude(pid)) return true;
-      }
-      return false;
+      for (let pid = await openIn(id); pid; pid = await openIn(id)) if (!await end(pid)) return false;
+      return true;
     },
   };
 }

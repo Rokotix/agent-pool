@@ -5,7 +5,7 @@ import { readBody, send } from '../http-io.mjs';
 export function telegramRoutes({ telegram, chats, deliver, hook }) {
   const view = () => ({
     ...telegram.view(), reachesEditors: hook.reachesEditors(), editorProblem: hook.editorProblem(),
-    setsEditors: hook.setsEditors(),
+    setsEditors: hook.setsEditors(), setupProblem: hook.setupProblem(),
   });
   /** Takes back the option that was just turned on, when it cannot be put in place. */
   async function takeBack(body) {

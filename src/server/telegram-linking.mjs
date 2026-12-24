@@ -31,7 +31,7 @@ export function createLinking(t) {
       const chatName = m.from?.username ? '@' + m.from.username : m.from?.first_name || 'Telegram';
       await link.save({ chatId: m.chat.id, chatName, keys: true });
       showCommands();
-      const problem = await t.onLinked().then(() => '', e => `\n\nPrompts and messages for agents do not work yet: ${e.message}`);
+      const problem = await t.onLinked().then(() => '', e => `\n\nPrompts and messages for agents do not work yet: ${e.message} It is tried again every minute.`);
       out.push(`Linked to Agent Pool.\n\n${chats.howTo()}${problem}`, chats.menu());
     },
     async init() {
@@ -43,11 +43,14 @@ export function createLinking(t) {
         await link.save({ keys: true }).catch(() => {});
         out.push(`Agent Pool was updated. ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
       }
-      if (link.wasOff) {
-        await link.save({}).catch(() => {});
-        out.push('New in Agent Pool: you can answer the prompts of agents and write to them from here.');
-      }
       showCommands();
+    },
+    /** The settings of Claude Code are in place: prompts and messages work. */
+    ready() {
+      if (!link.wasOff || !link.cfg.chatId) return;
+      link.wasOff = false;
+      link.save({}).catch(() => {});
+      out.push('New in Agent Pool: you can answer the prompts of agents and write to them from here.');
     },
     async connect(given) {
       if (demo) throw new Error('Demo mode: Telegram is disabled.');

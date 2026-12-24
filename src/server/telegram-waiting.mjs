@@ -1,6 +1,8 @@
 // Messages from Telegram that no agent has yet: kept until a run in the background ends, or on their way to a chat.
 // Until one is handed over it can be dropped, also while the app still looks where the chat is open.
 
+import { joined } from './telegram-text.mjs';
+
 export function createWaiting() {
   const kept = new Map();      // chat id -> messages for its next turn
   const coming = new Map();    // chat id -> those on their way: { n: how many messages, dropped }
@@ -39,6 +41,13 @@ export function createWaiting() {
       kept.delete(id);
       way.n = list.length;
       return list;
+    },
+    /** `msg`, which is on its way, with those kept before it. They set out with it. */
+    before(id, msg, way) {
+      const list = kept.get(id) || [];
+      kept.delete(id);
+      way.n += list.length;
+      return joined([...list, msg]);
     },
     /** Both return how many messages will not be sent: those kept for the next turn, or also those on their way. */
     dropKept, drop,

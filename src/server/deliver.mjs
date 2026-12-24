@@ -9,7 +9,7 @@ import { createOpenChats } from './open-chats.mjs';
 import { createOpenElsewhere } from './open-elsewhere.mjs';
 import { createRoutes } from './routes.mjs';
 import { createEntering } from './telegram-entering.mjs';
-import { FROM_BEFORE, createTabs } from './telegram-tabs.mjs';
+import { createTabs } from './telegram-tabs.mjs';
 import { createUnsent } from './telegram-unsent.mjs';
 import { createWaiting } from './telegram-waiting.mjs';
 import { joined } from './telegram.mjs';
@@ -66,7 +66,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
   });
   const openChats = createOpenChats({ dataDir });
   const elsewhere = createOpenElsewhere({ chats, telegram, openChats, reachable: () => reaches() && !wrapTaken().length });
-  const tabs = createTabs({ routes, openChats, waiting, ready: chat => sendKept(chat) });
+  const tabs = createTabs({ routes, openChats, waiting, ready: chat => sendKept(chat), notice: (...told) => telegram.notice(...told) });
   const chatOf = id => chats.get(id) || { id };
 
   /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */
@@ -102,18 +102,14 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
     telegram.notice(chat, busy ? 'Sent. The agent is at work and reads it at its next step.' : 'Working on it.', chat.id);
   }
 
-  function keep(chat, msg, way) {
+  function later(chat, msg, way) {
     way.arrived();
     waiting.keep(chat.id, msg);
-  }
-  function later(chat, msg, way) {
-    keep(chat, msg, way);
     telegram.notice(chat, 'It is still working. This is sent as soon as it has answered.');
   }
   function onceReopened(chat, msg, way) {
-    keep(chat, msg, way);
-    tabs.watch(chat);
-    telegram.notice(chat, FROM_BEFORE, chat.id);
+    way.arrived();
+    tabs.keep(chat, msg);
   }
   /** What was kept for a chat goes there now. @param after Promise: waited for first */
   function sendKept(chat, after = null) {
@@ -122,7 +118,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
       await after;
       if (way.over()) return;
       const next = waiting.take(chat.id, way);      // only now: they may have been dropped meanwhile
-      if (next.length) await pass(chat, joined(next), false, way);
+      if (next.length) await pass(chat, joined(next), 'closed', way);
     }).catch(e => telegram.notice(chat, `Not sent: ${e.message}`));
   }
 
@@ -136,18 +132,21 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
     sendKept(chat, answered);
   }
 
+  /** @param sure true: the user wants it closed where it is open. 'closed': it was seen to be closed, or was in our own run. */
   async function pass(chat, msg, sure, way) {
     if (chat.remote) throw new Error('that chat runs on another device, so it can only be read here.');
     const src = chats.source(chat.id);
     if (!src) throw new Error('its transcript is no longer on this computer.');
     if (src.kind !== 'claude') throw new Error('Codex chats can only be read here. Claude Code chats take messages.');
-    if (routes.has(chat.id)) return intoEditor(chat, msg, way);
+    if (routes.has(chat.id)) return intoEditor(chat, waiting.before(chat.id, msg, way), way);
     if (runner.busy(chat.id)) return later(chat, msg, way);
+    if (tabs.has(chat.id) && waiting.has(chat.id)) return onceReopened(chat, msg, way);      // in the order they were sent
     const port = await proxyPort();
     if (!port) throw new Error('the proxy is off.');
     const state = await openChats.state(chat.id);
-    if (!sure && elsewhere.fromBefore(chat, state)) return way.over() ? undefined : onceReopened(chat, msg, way);
-    if (!sure && (state === 'open' || (state === 'unknown' && !src.oneOff))) return elsewhere.ask(chat, msg, state, way.over);
+    if (sure !== true && await elsewhere.fromBefore(chat, state)) return way.over() ? undefined : onceReopened(chat, msg, way);
+    const asks = state === 'open' ? sure !== true : state === 'unknown' && !sure && !src.oneOff;
+    if (asks) return elsewhere.ask(chat, msg, state, way.over);
     if (state === 'open') await elsewhere.close(chat.id, way.over);
     // Looked at again, with nothing in between: it may have been opened, or turned off or dropped, while this waited.
     if (way.over()) return;

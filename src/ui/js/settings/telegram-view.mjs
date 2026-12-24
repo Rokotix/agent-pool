@@ -89,6 +89,9 @@ const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="
   <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
   can go into it. Open Agent Pool again to put the program back and try it once more.</div>` : '');
 
+const setupProblem = t => (t.setupProblem ? `<div class="callout warn" style="margin:12px 0 0">
+  <b>Not working yet:</b> ${esc(t.setupProblem)} Agent Pool tries again every minute.</div>` : '');
+
 const linkedView = t => `${statusRow(t)}${sendRow(t)}
   <h4 class="shead">Chats in the pool</h4>
   ${allRow(t)}${chatRows(t)}${hint(ABOUT_CHATS)}
@@ -96,7 +99,7 @@ const linkedView = t => `${statusRow(t)}${sendRow(t)}
   ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
   <h4 class="shead">Control from Telegram</h4>
   <p class="shint">You can answer permission prompts and questions, and send messages to agents: Claude Code on this computer only.</p>
-  ${editorProblem(t)}${hint(aboutControl(t))}`;
+  ${setupProblem(t)}${editorProblem(t)}${hint(aboutControl(t))}`;
 
 export function telegramHtml(t) {
   if (t.linked || t.demo) return errorBox(t) + linkedView(t);

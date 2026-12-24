@@ -12,6 +12,7 @@ import { openEntry } from './open-chats.mjs';
 const HOOK_STATE = join(DATA_DIR, 'telegram-hook.json');
 const WRAPPER = join(DATA_DIR, PROGRAM);
 const WIN = process.platform === 'win32';
+const RETRY_MS = Number(process.env.AP_HOOK_RETRY_MS) || 60_000;
 
 async function readState() {
   try { return JSON.parse(await readFile(HOOK_STATE, 'utf8')); } catch { return null; }   // never on
@@ -38,6 +39,7 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
   let reaches = HAS_PROGRAM && !WIN;
   let problem = null;            // why the last trial run failed, in words for the user
   let queue = Promise.resolve();
+  let failed = null, retry = null;      // failed: why the settings could not be changed
 
   /** Without the program Claude Code would not start from an editor: then the editors are left as they were. */
   async function putInPlace() {
@@ -92,12 +94,25 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     return run;
   }
   /** Makes the hook's listener and Claude Code's settings match the options. */
-  const sync = () => inTurn(match);
+  async function sync() {
+    clearTimeout(retry);
+    try {
+      await inTurn(match);
+      failed = null;
+      telegram.ready?.();
+    } catch (e) {
+      failed = e.message;
+      retry = setTimeout(() => sync().catch(() => {}), RETRY_MS).unref();
+      throw e;
+    }
+  }
 
   return {
     sync, wrapEditors: () => inTurn(wrapEditors),
     /** Whether a message gets into a chat that is open in a connected editor. */
-    reachesEditors: () => reaches,
+    reachesEditors: () => reaches && !failed,
+    /** Why prompts and messages do not work at all. It is tried again by itself. */
+    setupProblem: () => failed,
     /** Why it does not, when the program for editors was there but would not run. Null while nothing is wrong. */
     editorProblem: () => problem,
     /**
@@ -107,6 +122,9 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
      */
     setsEditors: () => !DEMO && HAS_PROGRAM,
     wrapTaken: () => wrapTaken,
-    close() { hook?.close(); },
+    close() {
+      clearTimeout(retry);
+      hook?.close();
+    },
   };
 }

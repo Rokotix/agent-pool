@@ -123,7 +123,7 @@ export function createTelegram(given) {
     step: t.turns.step, answer: t.turns.answer, said: t.turns.said,
     sending: sent.sending, queued: sent.queued, turnOver: sent.turnOver, turnEnded: sent.turnEnded,
     runOver: sent.runOver, runEnded: sent.runEnded, editorClosed: sent.editorClosed,
-    init: t.linking.init, connect: t.linking.connect, disconnect: t.linking.disconnect, close: t.polling.stop,
+    init: t.linking.init, ready: t.linking.ready, connect: t.linking.connect, disconnect: t.linking.disconnect, close: t.polling.stop,
     get linked() { return linked(); },
     get options() {
       const { prompts: asks, control, alerts } = link.cfg;

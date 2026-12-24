@@ -305,7 +305,7 @@ again whenever the app starts; the page has no switch for them. Turned off throu
   message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands
   it over at the next step. The app and the program talk over `data/route.sock`, which only the user can open.
   With the app closed or gone, Claude Code starts as usual. A wrapper the user set is left alone. A chat that was open
-  before the setting was there has no way in: its messages are kept, the user is told once to reload the editor's window,
+  before the setting was there has no way in: its messages are kept, the user is told to reload the editor's window,
   and they go in when the chat is opened again or is open nowhere for 10 seconds (`src/server/telegram-tabs.mjs`).
   On Windows the extension needs an .exe: a launcher (`src/windows/claude-in-editor.cs`, built by
   `npm run build:windows`, put in place by `editor-program-windows.mjs`) that starts the program on a Node of its

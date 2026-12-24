@@ -68,6 +68,8 @@ jobs:
           test/editor-pipe-windows.test.mjs
           test/editor-program-windows.test.mjs
           test/telegram-delivery.test.mjs
+          test/telegram-tabs.test.mjs
+          test/messages-of-agents.test.mjs
           test/telegram-take-back.test.mjs
           test/telegram-next-turn.test.mjs
           test/stopping-the-proxy.test.mjs
