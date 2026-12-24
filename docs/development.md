@@ -55,7 +55,7 @@ file is created.
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
 | `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `telegram-tabs.mjs`, `open-elsewhere.mjs`, `open-chats.mjs`, `open-sessions.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write, or only once they are opened again |
 | `remote.mjs`, `remote-*.mjs`, `cloudflared.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs` | Remote access, chats of other devices |
-| `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `jsonc.mjs`, `claude-app.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
+| `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `jsonc.mjs`, `claude-app.mjs`, `claude-app-features.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
 
 ## Tests
@@ -228,6 +228,15 @@ Settings → Connect → Desktop app sets up the Claude app's own mode for gatew
 the user quits and reopens it. The folder of its claude.ai mode is not touched. **Disconnect** puts back what was there, from
 `data/claude-app-state.json`. The folder and the library are documented by Anthropic; `deploymentMode` in
 `claude_desktop_config.json` and `developer_settings.json` were read in version 19.56994, so check them when it stops working.
+
+That mode leaves some features off until the configuration turns them on: import and export, web access in the Claude tab, the built-in
+browser, Design and Slides, Auto mode outside Code, projects that Claude coordinates, the iOS Simulator, desktop extensions. `claude-app-features.mjs` lists them.
+What the user sets in the app's own window stays until **Disconnect**: each feature is offered once, and `data/claude-app-state.json`
+notes which were. One added later shows **Update** on the page.
+Web access needs version 19.28495 of the app or later.
+Web search, the 1M context and the checks of Auto mode need no setting, only that the proxy passes them on unchanged
+(`test/claude-app-needs.test.mjs`, with a made-up upstream: what real accounts answer is not tested). Duet, voice, Claude in Chrome and
+cloud sessions do not exist in that mode. SSH sessions stay off: the proxy's address means nothing on another host.
 
 ## Automatic order
 

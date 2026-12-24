@@ -12,7 +12,7 @@ const skip = process.platform === 'win32' ? 'the folders of Windows are not look
 test('connect and back', { skip }, async () => {
   const w = await apiWorld({ prepare });
   try {
-    assert.deepEqual((await w.get('/api/claude-app')).body, { demo: false, installed: true, state: 'none', managed: false, error: null });
+    assert.deepEqual((await w.get('/api/claude-app')).body, { demo: false, installed: true, state: 'none', outdated: false, managed: false, error: null });
     assert.deepEqual(await w.post('/api/claude-app/connect', {}), { status: 200, body: { ok: true } });
     assert.equal((await w.get('/api/claude-app')).body.state, 'connected');
     assert.deepEqual(await w.post('/api/claude-app/disconnect', {}), { status: 200, body: { ok: true } });

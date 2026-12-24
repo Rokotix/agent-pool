@@ -29,15 +29,20 @@ function world({ port = PORT, used = true, files = {} } = {}) {
 }
 const META = join('configLibrary', '_meta.json'), APP = 'claude_desktop_config.json', DEV = 'developer_settings.json';
 const applied = w => w.read(join('configLibrary', `${w.read(META).appliedId}.json`));
+const FEATURES = {
+  claudeAiImport: { enabled: true, exportEnabled: true }, allowedEgressHosts: ['*'], builtinBrowserEnabled: true, artifactsEnabled: true,
+  artifactsDesignEnabled: true, artifactsSlidesEnabled: true, artifactsDesignSystemsEnabled: true, autoModeEnabled: true,
+  projectCoordinatorEnabled: true, iosSimulatorEnabled: true, isDesktopExtensionEnabled: true,
+};
 const stateOf = async w => (await w.app.status()).state;
 
-test('connecting writes the gateway, Developer Mode and the mode, for the owner only', async () => {
+test('connecting writes the gateway, what the app leaves off, Developer Mode and the mode, for the owner only', async () => {
   const w = world();
-  assert.deepEqual(await w.app.status(), { installed: true, state: 'none', managed: false, error: null });
+  assert.deepEqual(await w.app.status(), { installed: true, state: 'none', outdated: false, managed: false, error: null });
   await w.app.connect();
   assert.deepEqual(applied(w), {
     inferenceProvider: 'gateway', inferenceCredentialKind: 'static', inferenceGatewayAuthScheme: 'bearer',
-    inferenceGatewayBaseUrl: `http://localhost:${PORT}`, inferenceGatewayApiKey: 'agent-pool',
+    inferenceGatewayBaseUrl: `http://localhost:${PORT}`, inferenceGatewayApiKey: 'agent-pool', ...FEATURES,
   });
   assert.deepEqual([w.read(APP), w.read(DEV)], [{ deploymentMode: '3p' }, { allowDevTools: true }]);
   assert.match(w.read(META).appliedId, /^[a-f0-9-]{36}$/);
@@ -78,6 +83,73 @@ test('another gateway is told apart, and a new port is written anew', async () =
   assert.equal((await moved.status()).state, 'other');
   await moved.connect();
   assert.equal(applied(w).inferenceGatewayBaseUrl, `http://localhost:${PORT + 1}`);
+});
+
+test('connected before a feature was added: connecting again adds it, and what the user turned off stays off', async () => {
+  const w = world();
+  await w.app.connect();
+  assert.equal((await w.app.status()).outdated, false);
+  const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`);
+  const { builtinBrowserEnabled: _, ...older } = applied(w), record = join(w.data, 'claude-app-state.json');
+  // The record as it was before that feature: it names only what was offered.
+  const { offered, ...rest } = JSON.parse(readFileSync(record, 'utf8'));
+  writeFileSync(record, JSON.stringify({ ...rest, offered: offered.filter(name => name !== 'builtinBrowserEnabled') }));
+  writeFileSync(file, JSON.stringify({ ...older, autoModeEnabled: false, inferenceGatewayApiKey: 'sealed', theirs: 1 }));
+  assert.deepEqual([await stateOf(w), (await w.app.status()).outdated], ['connected', true]);
+  await w.app.connect();
+  assert.deepEqual(applied(w), { ...older, builtinBrowserEnabled: true, autoModeEnabled: false, theirs: 1 });
+  assert.equal((await w.app.status()).outdated, false);
+  await w.app.disconnect();
+  assert.deepEqual(Object.keys(w.all()), [META]);
+});
+
+test('what the app took out since it was offered is not offered again', async () => {
+  const w = world();
+  await w.app.connect();
+  const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`);
+  const { artifactsDesignEnabled: a, artifactsSlidesEnabled: b, autoModeEnabled: c, ...left } = applied(w);
+  const chosen = { ...left, artifactsEnabled: false };
+  writeFileSync(file, JSON.stringify(chosen));
+  assert.equal((await w.app.status()).outdated, false);
+  const moved = w.make(PORT + 1);
+  await moved.connect();
+  assert.deepEqual(applied(w), { ...chosen, inferenceGatewayBaseUrl: `http://localhost:${PORT + 1}` });
+});
+
+test('our entry pointed at another gateway since then: nothing of that one is kept', async () => {
+  const w = world();
+  await w.app.connect();
+  const ours = applied(w), file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`);
+  for (const url of ['https://gateway.example.com', 'http://localhost:4000']) {
+    const { autoModeEnabled: _, ...theirs } = ours;
+    writeFileSync(file, JSON.stringify({ ...theirs, inferenceGatewayBaseUrl: url, inferenceModels: ['x'], inferenceCustomHeaders: { k: 'v' } }));
+    assert.equal(await stateOf(w), 'other');
+    await w.app.connect();
+    assert.deepEqual(applied(w), ours, url);
+  }
+});
+
+test('connected by a version that recorded no features: all of them are new', async () => {
+  const w = world();
+  await w.app.connect();
+  const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`), full = applied(w);
+  writeFileSync(file, JSON.stringify(Object.fromEntries(Object.entries(full).filter(([name]) => name.startsWith('inference')))));
+  writeFileSync(join(w.data, 'claude-app-state.json'), '{"appliedId":""}');
+  assert.equal((await w.app.status()).outdated, true);
+  await w.app.connect();
+  assert.deepEqual(applied(w), full);
+});
+
+test('allowed sites set under the earlier name of that setting stay the limit', async () => {
+  const w = world();
+  await w.app.connect();
+  const file = join(w.dir, 'configLibrary', `${w.read(META).appliedId}.json`), { allowedEgressHosts: _, ...left } = applied(w);
+  const limited = { ...left, coworkEgressAllowedHosts: ['a.example.com'] };
+  writeFileSync(file, JSON.stringify(limited));
+  writeFileSync(join(w.data, 'claude-app-state.json'), '{"appliedId":""}');
+  assert.equal((await w.app.status()).outdated, false);
+  await w.app.connect();
+  assert.deepEqual(applied(w), limited);
 });
 
 test('a key the app has encrypted since then still counts as connected', async () => {
