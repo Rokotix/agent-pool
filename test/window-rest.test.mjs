@@ -99,7 +99,7 @@ test('a proxy that does not answer is not taken for one without sessions, where 
     res.end(JSON.stringify({ sessions: [] }));
   });
   await new Promise(done => { proxy.listen(0, '127.0.0.1', done); });
-  t.after(() => proxy.close());
+  t.after(() => { if (proxy.listening) proxy.close(); });
   const { CONFIG_PATH } = await import('../src/server/environment.mjs');
   const { poolSessions, poolSessionsForSure } = await import('../src/server/pool-sessions.mjs');
   mkdirSync(dirname(CONFIG_PATH), { recursive: true });
@@ -108,4 +108,6 @@ test('a proxy that does not answer is not taken for one without sessions, where 
   answers = false;
   assert.deepEqual(await poolSessions(), []);
   await assert.rejects(poolSessionsForSure(), /did not say/);
+  await new Promise(done => { proxy.close(done); });
+  assert.deepEqual(await poolSessionsForSure(), [], 'it is off: nobody works through it');
 });

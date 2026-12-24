@@ -66,9 +66,10 @@ export function createEditorHelper({ dataDir, program }) {
   /** Installed where it is needed. Resolves with whether it is there. */
   async function putIn(ide, now, version, isHeld) {
     const fits = now === version && (!isHeld || has.get(ide.id) || await looksIn(ide) === asks);
+    const noted = (await ours()).has(ide.id);
     await mark(ide, true);                 // before: the app can quit while the editor's program goes on
     const good = fits || await run(ide, 'installed', ['--install-extension', file, '--force']);
-    if (!good && !now) await mark(ide, false);
+    if (!good && !(noted && now)) await mark(ide, false);
     has.set(ide.id, good);
     return good;
   }
