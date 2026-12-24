@@ -18,11 +18,12 @@ const tokenView = () => `<ol class="tgsteps">
     They leave this computer and pass through Telegram's servers, code included.`)}`;
 
 const waitingView = t => `<div class="rm-status"><span class="spin"></span>
-    <span>Waiting for you to press Start in <b>@${esc(t.bot)}</b></span></div>
+    <span>Waiting for you to open <b>@${esc(t.bot)}</b> with this link and press Start</span></div>
   <div class="tgrow" style="margin-top:12px"><button class="primary" data-tg="open">Open Telegram</button>
     <button data-tg="copy">Copy link</button><span class="spacer"></span>
     <button class="ghost" data-tg="disconnect">Cancel</button></div>
-  ${hint(`Telegram on your phone? Send yourself the link and open it there.
+  ${hint(`The link is needed: opening the bot by hand and pressing Start is not enough.
+    Telegram on your phone? Send yourself the link and open it there.
     Only the first person to use it is linked.`)}`;
 
 // A row with a switch. `attribute` says which one it is.
@@ -66,12 +67,22 @@ const allRow = t => switchRow(t, {
 
 const ABOUT_CHATS = `You get the final answer of each turn. In Telegram, /chats opens a chat and /exit leaves it.
   For no sound, mute the bot in Telegram. Chats on your other devices show up after their first message through remote access.`;
-const ABOUT_CONTROL = `Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram.
-  Pick a chat in Telegram and type, or send a picture. A chat open in VS Code or a similar editor gets it right there,
+const IN_EDITOR = `A chat open in VS Code or a similar editor gets it right there,
   even while the agent is working. Chats that were already open when you turned this on have to be opened again once.
   A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
+const NOT_IN_EDITOR = `On this computer a message cannot get into a chat that is open, in VS Code or in a terminal:
+  that chat has to be closed first, and you are asked before it is. Messages to closed chats work.`;
+// Turned on, what a trial run of the program for editors found; turned off, what turning it on would do. Saying
+// a message cannot get into an open chat while nothing has been tried yet would state a negative as a fact.
+const reaches = t => (t.control ? t.reachesEditors : t.setsEditors);
+const aboutControl = t => `Whoever controls your Telegram account can use these, so turn on two-step verification in Telegram.
+  Pick a chat in Telegram and type, or send a picture. ${reaches(t) ? IN_EDITOR : NOT_IN_EDITOR}`;
 const HOOK_NOTE = 'Claude Code only. Adds a hook to its settings';
 const HOOKS_NOTE = 'Claude Code on this computer only. Adds hooks to its settings';
+// The program for editors was there but would not run, most often because antivirus took it away.
+const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="margin:12px 0 0">
+  <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
+  can go into it. Open Agent Pool again to put the program back and try it once more.</div>` : '');
 
 const linkedView = t => `${statusRow(t)}${sendRow(t)}
   <h4 class="shead">Chats in the pool</h4>
@@ -80,7 +91,7 @@ const linkedView = t => `${statusRow(t)}${sendRow(t)}
   ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}
   <h4 class="shead">Control from Telegram</h4>
   ${optionRow(t, 'prompts', 'Answer permission prompts and questions', HOOK_NOTE)}
-  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${hint(ABOUT_CONTROL)}`;
+  ${optionRow(t, 'control', 'Send messages to agents', HOOKS_NOTE)}${editorProblem(t)}${hint(aboutControl(t))}`;
 
 export function telegramHtml(t) {
   if (t.linked || t.demo) return errorBox(t) + linkedView(t);

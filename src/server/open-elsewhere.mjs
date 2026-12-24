@@ -1,9 +1,8 @@
 // A chat that is open on the computer where Telegram cannot write to it, such as in a terminal. The user decides whether
 // it is closed there, and it never is while the agent is at work.
 
-import { CAN_ROUTE } from './routes.mjs';
-
-export function createOpenElsewhere({ chats, telegram, openChats, wrapTaken }) {
+/** @param reachable () => whether Telegram can write to a chat that is opened in an editor from now on */
+export function createOpenElsewhere({ chats, telegram, openChats, reachable }) {
   async function refuseAtWork(id) {
     const last = (await chats.conversation(id))?.turns.at(-1);
     if (!last || last.answer || last.stopped) return;
@@ -13,7 +12,7 @@ export function createOpenElsewhere({ chats, telegram, openChats, wrapTaken }) {
   return {
     /** @param over () => whether the message was dropped meanwhile */
     async ask(chat, msg, state, over) {
-      if (state === 'open' && chat.where === 'IDE' && CAN_ROUTE && !wrapTaken().length) {
+      if (state === 'open' && chat.where === 'IDE' && reachable()) {
         throw new Error('this chat was opened in the editor before Telegram could reach it. Close its tab and open it again, '
           + 'or reload the window, then send this again. That is needed only once.');
       }

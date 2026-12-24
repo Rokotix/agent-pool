@@ -70,6 +70,46 @@ Windows, these tests are skipped and say why.
 GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
 on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
 
+`npm test` passes on Linux and macOS. On Windows it does not, and this is known and measured: on main, 98 tests
+failed and 79 passed. The cause is the test harness, not the app. One confirmed root cause is
+`test/support/remote-world.mjs`, which writes its stand-in for cloudflared as a file named `cloudflared` with a
+`#!<node>` first line and mode 755. Windows cannot run that, so every remote test waits out its 15-second timeout.
+A second confirmed root cause is `test/support/api-world.mjs`, which links the engine into a throwaway folder with
+`symlinkSync`: on Windows that needs Developer Mode or admin rights, so it fails with `EPERM` and takes the eleven
+test files that use `apiWorld()` with it. **This one is a setting of the machine, not a fault in the code**: turn
+Windows Developer Mode on (Settings, System, For developers) and those eleven files stop failing for this reason.
+Switching it needs an elevated process. It is said to be held under
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock`, which was where an unset value was found on the
+machine this was measured on; that detail is not what matters, the setting is. Developer Mode does nothing for
+the `cloudflared` cause above, which has to be fixed in the fixture. Other files fail for their own reasons, as
+early as `test/api-bad-address.test.mjs`. A whole run there does not even end: after the last file the runner
+hangs instead of printing its totals, and has to be stopped by hand, so the figures above were counted from what
+it had printed by then.
+
+What does run on Windows is `node scripts/try-windows-editor.mjs`: it drives the launcher, a stand-in extension,
+a stand-in Claude Code and a stand-in Telegram through the whole way in a throwaway folder. It needs
+`npm run build:windows` first, and GitHub Actions runs both on every pull request and before every release.
+Beside the trial, the `windows` job of `test.yml` runs the test files that do pass there, named one by one:
+`windows-launcher`, `editor-pipe`, `editor-pipe-windows`, `editor-program-windows`, `telegram-delivery`,
+`telegram-take-back` and `telegram-next-turn`. The first four cover only what is different on Windows and skip
+themselves everywhere else, so that job is the only place they run at all.
+
+`npm run build:windows` compiles `src/windows/claude-in-editor.cs` and `win32-calls.cs` with the C# compiler that
+is part of Windows, and copies the Node it runs on, into `build/windows/` (git-ignored). When working from source
+on Windows, run it once by hand; `npm run dist:win` runs it itself.
+
+Thirteen of the cases in `test/telegram-delivery.test.mjs`, `telegram-take-back.test.mjs` and
+`telegram-next-turn.test.mjs` run on Windows. Six do not, and each says its own reason in the test output rather
+than only "Windows", so that whoever lifts them knows what to build:
+
+- Five need **a Windows stand-in for Claude Code**. A run in the background starts Claude Code itself, and
+  `findClaude()` (`src/server/runner.mjs`) looks for `claude.exe`, while `test/support/telegram-app.mjs` copies
+  `fake-claude.mjs` to `bin/claude`, which Windows will not run under that name. The shipping code is right: the
+  real `claude.exe` that the IDE extension brings sits exactly where `findClaude()` looks for it
+  (`~/.vscode/extensions/anthropic.claude-code-<version>/resources/native-binary/claude.exe`), and was found
+  there on a real Windows machine. Only the fixture is wrong, so do not "fix" `findClaude()` for this.
+- One needs to hold a program still, which is `SIGSTOP` and `SIGCONT`: Node has neither on Windows.
+
 ## Desktop app
 
 The desktop app is the same UI in its own window. It starts the server itself, on its own Electron
@@ -210,7 +250,8 @@ tool calls are put into words (`src/server/words.mjs`).
 - **Other devices** (`src/server/tap.mjs`): their transcripts are not here, so the remote gateway reads
   the answers from the responses passing through it. The last five of each chat are kept, in memory only.
   No steps, no control.
-- **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code, and polled,
+- **The bot** (`src/server/telegram.mjs`): linked to one private chat through a one-time code (until then it
+  only answers that its link has to be used, `src/server/telegram-unlinked.mjs`), and polled,
   so no port is opened. The token and the options are in `data/telegram.json`. `/chats` lists
   the chats, and tapping one opens it: its last turns are shown, what is typed goes there, and the bot takes its
   name (`setMyName`, which Telegram limits; it is retried when allowed) until `/exit`. What is sent is chosen in
@@ -242,8 +283,20 @@ Two options let Telegram act on this computer. They are off by default and can o
   folder. That passes everything through and adds lines of its own: a message from Telegram goes in as a user
   message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands
   it over at the next step. The app and the program talk over `data/route.sock`, which only the user can open.
-  With the app closed or gone, Claude Code starts as usual. Not on Windows: the extension starts the program
-  without a shell. A wrapper the user set is left alone.
+  With the app closed or gone, Claude Code starts as usual. A wrapper the user set is left alone.
+  On Windows the extension needs an .exe: a launcher (`src/windows/claude-in-editor.cs`, built by
+  `npm run build:windows`, put in place by `editor-program-windows.mjs`) that starts the program on a Node of its
+  own, or Claude Code directly when something is missing. Instead of the socket there is a named pipe with a new
+  name at each start; `data/route.json` tells it, with the key the app has to prove (`editor-door.mjs`). The
+  setting is written only when a trial run of the launcher succeeds.
+  How the launcher tells a chat from any other call is its weak point, and on Windows it is the only switch there
+  is: it looks for the text ` --input-format stream-json ` in its raw command line. Extension 2.1.355 and 2.1.357
+  were both read, and both pass those as separate words, so it matches. Two things follow, and were measured by
+  running the launcher. An extension that one day writes `--input-format=stream-json`, or reorders the words,
+  would quietly stop matching: Claude Code would still start, messages from Telegram would simply never arrive.
+  And an argument whose own text contains those words, such as a one-off `-p "use --input-format stream-json"`,
+  is taken for a chat and goes through `route-wrapper.mjs`; that is harmless, because it passes everything
+  through unchanged, but it is why the switch cannot be made stricter by looking at quoting alone.
   What is typed in a followed chat on the computer is sent to Telegram as well (read from the transcript; the
   program says when to look), so both sides show the same conversation.
 - **Open nowhere** (`src/server/background-runs.mjs`, `runner.mjs`): `claude -p --resume` in the same session, as a real prompt. The

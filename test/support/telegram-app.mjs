@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { folder, freePort, listen, ROOT, SESSION, start, TOKEN, until } from './telegram-rig.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const WIN = process.platform === 'win32';
 const FOREIGN = /^(CLAUDE|ANTHROPIC|CODEX|AP_|UI_PORT$|TC_PORT$|ELECTRON_|(HTTPS?|ALL)_PROXY$)/i;
 
 function transcript(file, work) {
@@ -54,17 +55,23 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
   writeFileSync(at('data/agent-pool.json'), JSON.stringify({ proxy: { port, apiKey: 'tc-test' }, autoUpdate: false, accounts: [] }));
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !FOREIGN.test(k))),
-    HOME: at('home'), USERPROFILE: at('home'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), AP_DATA_DIR: at('data'),
+    HOME: at('home'), USERPROFILE: at('home'), APPDATA: at('appdata'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), AP_DATA_DIR: at('data'),
     PATH: `${at('bin')}${delimiter}${process.env.PATH}`, UI_PORT: String(ui), TC_PORT: String(await freePort()),
     AP_TELEGRAM_API: tg.url, FAKE_LOG: at('runs.log'), FAKE_TRANSCRIPT: talk.file,
   };
   const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
   let server = boot();
   const url = `http://127.0.0.1:${ui}`;
-  const page = await until('the app', () => fetch(url).then(r => r.text()).catch(() => null), 20_000);
-  const token = page.match(/const TOKEN = '([^']+)'/)[1];
+  // New at each start of the app.
+  const readToken = async () => {
+    const page = await until('the app', () => fetch(url).then(r => r.text()).catch(() => null), 30_000);
+    return page.match(/const TOKEN = '([^']+)'/)[1];
+  };
+  let token = await readToken();
   const api = async (path, data) => (await fetch(url + path, {
-    method: data ? 'POST' : 'GET', headers: { 'x-ui-token': token, 'content-type': 'application/json' }, body: data && JSON.stringify(data),
+    method: data ? 'POST' : 'GET',
+    headers: { 'x-ui-token': token ??= await readToken(), 'content-type': 'application/json' },
+    body: data && JSON.stringify(data),
   })).json();
   const { link } = await api('/api/telegram/connect', { token: TOKEN });
   tg.say(`/start ${link.split('=')[1]}`);
@@ -88,8 +95,9 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
     const gone = new Promise(done => { server.once('exit', done); });
     server.kill('SIGTERM');
     await gone;
-    closed?.();
+    await closed?.();
     server = boot();
+    token = null;
   }
   return {
     at, api, talk, runs, ask, restart, open: () => open(at, env), editor: () => editor(at, env),
@@ -98,9 +106,10 @@ export async function app(tg, { from = 'sdk-cli', slow = false } = {}) {
 }
 
 /** The program the app writes for editors, as one starts it to open the chat. */
-const open = (at, env) => start(at('data/claude-in-editor.sh'), [
-  at('bin/claude'), '--output-format', 'stream-json', '--input-format', 'stream-json', '--resume', SESSION,
-], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+const open = (at, env) => start(at(`data/claude-in-editor.${WIN ? 'exe' : 'sh'}`), [
+  ...(WIN ? [process.execPath, join(HERE, 'fake-claude.mjs')] : [at('bin/claude')]),
+  '--output-format', 'stream-json', '--input-format', 'stream-json', '--resume', SESSION,
+], { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
 
 /** The chat opened in an editor. */
 async function editor(at, env) {

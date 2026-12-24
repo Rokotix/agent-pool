@@ -119,7 +119,8 @@ test('GET /api/remote', async () => {
 
 test('GET /api/telegram', async () => {
   const t = await json('/api/telegram');
-  assertKeys(t, 'demo bot linked chatName error send all alerts prompts control link chats', 'telegram');
+  assertKeys(t, 'demo bot linked chatName error send all alerts prompts control link chats reachesEditors'
+    + ' editorProblem setsEditors', 'telegram');
   assert.deepEqual([t.demo, t.linked, t.link, t.error], [true, false, null, null]);
   assert.equal(t.chats.length, 3);
   for (const c of t.chats) assertKeys(c, 'id agent where project title active lastSeen label followed', 'chat');

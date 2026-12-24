@@ -1,0 +1,72 @@
+// The program for editors on Windows: a launcher (src/windows/claude-in-editor.cs) and a Node of its own. Both are
+// copied out of the app's folder, because the installer ends everything that runs from there: with the app's own
+// program, each update would end the agents in the editor. Made by scripts/build-windows-launcher.mjs.
+
+import { execFile } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { copyFile, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { ROOT } from './environment.mjs';
+
+const MADE = join(ROOT, 'build', 'windows'), LAUNCHER = join(MADE, 'claude-in-editor.exe');
+const NODE = /^node-[\d.]+\.exe$/, ASIDE = '.old-';
+const TRIAL_MS = 20_000;       // antivirus may look at a new program first
+const COMPLAINT = /^claude-in-editor: (.+)$/m;      // what the launcher says of itself, see src/windows/claude-in-editor.cs
+
+const nodeIn = dir => existsSync(dir) ? readdirSync(dir).find(name => NODE.test(name)) : null;
+export const hasWindowsProgram = () => existsSync(LAUNCHER) && !!nodeIn(MADE);
+
+const sizeOf = file => stat(file).then(s => s.size, () => null);
+async function same(a, b) {
+  if (await sizeOf(a) !== await sizeOf(b)) return false;
+  return (await readFile(a)).equals(await readFile(b));
+}
+
+/** Replaces a program, also while it runs: then it cannot be written to, but it can be renamed. */
+export async function replaceProgram(from, to) {
+  if (await same(from, to)) return;
+  await copyFile(from, `${to}.tmp`);
+  const aside = `${to}${ASIDE}${Date.now()}`, had = existsSync(to);
+  if (had) await rename(to, aside);
+  try {
+    await rename(`${to}.tmp`, to);
+  } catch (e) {
+    if (had) await rename(aside, to);
+    throw e;
+  }
+}
+
+/** Removes what is not used any more. What still runs cannot be deleted, and goes the next time. */
+async function tidy(dir, node) {
+  const old = (await readdir(dir)).filter(name => name.includes(`.exe${ASIDE}`) || (NODE.test(name) && name !== node));
+  for (const name of old) await rm(join(dir, name), { force: true }).catch(() => null);
+}
+
+/** Runs a harmless program the way the editor runs Claude Code. */
+function tryOut(program, node) {
+  return new Promise((ok, no) => {
+    const args = [node, '-p', '"it runs"', '--', '--input-format', 'stream-json'];
+    const child = execFile(program, args, { timeout: TRIAL_MS, windowsHide: true }, (error, out, err) => {
+      // The launcher says so itself when it could not tie the agent to its own life: then a killed tab would
+      // leave the agent running, which is worse than having no way into the editor at all.
+      const said = COMPLAINT.exec(err || '');
+      if (said) return no(new Error(`The program for editors does not end its agent with the editor's tab: ${said[1]}`));
+      if (!error && out.trim() === 'it runs') return ok();
+      no(new Error(`Windows does not run the program for editors (${error?.code ?? 'no answer'}): ${program}`));
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end();
+  });
+}
+
+/** @param made where the launcher and its Node were built; given only by the tests, which build neither. */
+export async function installWindowsProgram({ dir, js, sock, program, made = MADE }) {
+  const name = nodeIn(made), node = join(dir, name);
+  if (await sizeOf(node) !== await sizeOf(join(made, name))) await replaceProgram(join(made, name), node);
+  const list = join(dirname(program), `${basename(program, '.exe')}.txt`);
+  await writeFile(`${list}.tmp`, `${[node, js, sock].join('\n')}\n`);
+  await rename(`${list}.tmp`, list);
+  await replaceProgram(join(made, 'claude-in-editor.exe'), program);
+  await tidy(dir, name);
+  await tryOut(program, node);
+}

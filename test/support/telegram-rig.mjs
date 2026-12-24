@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SESSION = '11111111-1111-4111-8111-111111111111';
@@ -13,7 +13,14 @@ export const ROOT = process.env.AP_TEST_ROOT || resolve(HERE, '..', '..');
 export const TOKEN = `123456789:${'A'.repeat(35)}`;
 export const OWNER = 42;
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const fromApp = name => import(join(ROOT, 'src', 'server', name));
+// As a URL, because on Windows a path such as C:\... is not one that import() takes. A name may carry a query
+// (`telegram.mjs?<port>`) to get a copy of its own of the module; that belongs on the URL, not in the file's path.
+export function fromApp(name) {
+  const cut = name.indexOf('?'), file = cut < 0 ? name : name.slice(0, cut);
+  const url = pathToFileURL(join(ROOT, 'src', 'server', file));
+  if (cut >= 0) url.search = name.slice(cut + 1);
+  return import(url.href);
+}
 
 const undo = [];
 /** Ends all that was started and removes the folders. For after(), so that a test file ends; also done when it exits. */

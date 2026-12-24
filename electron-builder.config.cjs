@@ -17,6 +17,8 @@ module.exports = {
     'engine/**',
     'assets/logo.svg',
     'build/icon.png',
+    'build/windows/**',      // only there when building on Windows: scripts/build-windows-launcher.mjs
+    '!src/windows/**',
     '!**/*.md',
     'engine/LICENSE',
   ],

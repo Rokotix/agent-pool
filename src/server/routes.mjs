@@ -1,33 +1,9 @@
 // The chats that are open in an editor and can be written to there: the app's side of route-wrapper.mjs.
-//
-// A socket file rather than a port: only this user can open it, and it cannot be taken over while the app is
-// off. Whoever could write to it could make Claude Code act.
+// Where they find each other: editor-door.mjs.
 
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { chmod, copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-export const CAN_ROUTE = process.platform !== 'win32';   // the extension starts the wrapper without a shell, so Windows would need an .exe
-const q = s => `'${String(s).replace(/'/g, "'\\''")}'`;
-
-/** Writes the program for claudeCode.claudeProcessWrapper and returns its path. Whatever is missing later, Claude Code still starts. */
-export async function installWrapper({ dir, sock }) {
-  const js = join(dir, 'route-wrapper.mjs'), sh = join(dir, 'claude-in-editor.sh');
-  await copyFile(join(dirname(fileURLToPath(import.meta.url)), 'route-wrapper.mjs'), js + '.tmp');
-  await rename(js + '.tmp', js);
-  await writeFile(sh + '.tmp', `#!/bin/sh
-# Written by Agent Pool (Settings > Telegram > Send messages to agents): lets messages from Telegram into the
-# chat that is open in the editor. Set as claudeCode.claudeProcessWrapper; without Agent Pool it only starts Claude Code.
-case " $* " in *" --input-format stream-json "*) ;; *) exec "$@" ;; esac
-[ -x ${q(process.execPath)} ] && [ -f ${q(js)} ] || exec "$@"
-ELECTRON_RUN_AS_NODE=1 exec ${q(process.execPath)} ${q(js)} ${q(sock)} "$@"
-`);
-  await chmod(sh + '.tmp', 0o700);
-  await rename(sh + '.tmp', sh);
-  return sh;
-}
+import { createDoor } from './editor-door.mjs';
 
 /**
  * @param before (session) => Promise: resolves when the chat may be opened in the editor
@@ -37,6 +13,7 @@ ELECTRON_RUN_AS_NODE=1 exec ${q(process.execPath)} ${q(js)} ${q(sock)} "$@"
  */
 export function createRoutes({ sock, before, moved, ended, closed }) {
   const links = new Set();     // { session, write, acks }
+  const door = createDoor(sock);
   const sends = new Map();     // key of a message without an answer yet -> its link
   const launch = randomUUID();
   let server = null, n = 0, models = null;     // models: as Claude Code last listed them
@@ -55,7 +32,8 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
       buf += d; const ls = buf.split('\n'); buf = ls.pop();
       for (const x of ls) {
         let m; try { m = JSON.parse(x) || {}; } catch { continue; }
-        if (m.hello) {
+        if (m.prove) l.write({ proof: door.prove(String(m.prove).slice(0, 100)) });
+        else if (m.hello) {
           l.session = m.session || null; l.turns = !!m.turns; links.add(l); keep(l, m);
           if (m.starting) Promise.resolve(l.session && before(l.session)).catch(() => {}).then(() => l.write({ go: 1 }));
         } else if (m.models) keep(l, m);
@@ -76,12 +54,9 @@ export function createRoutes({ sock, before, moved, ended, closed }) {
 
   return {
     async listen() {
-      if (server || !CAN_ROUTE) return;
-      if (Buffer.byteLength(sock) > 100) throw new Error('The data folder has too long a path for messages into open chats.');
-      await mkdir(dirname(sock), { recursive: true });
-      await rm(sock, { force: true });
-      const s = createServer(take), was = process.umask(0o177);
-      try { await new Promise((ok, no) => { s.once('error', no); s.listen(sock, ok); }); } finally { process.umask(was); }
+      if (server) return;
+      const s = createServer(take);
+      await door.open(s);
       s.on('error', () => {});
       server = s;
     },

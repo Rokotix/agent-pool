@@ -4,6 +4,7 @@
 
 import { join } from 'node:path';
 import { createBackgroundRuns } from './background-runs.mjs';
+import { DOOR } from './editor-door.mjs';
 import { createOpenChats } from './open-chats.mjs';
 import { createOpenElsewhere } from './open-elsewhere.mjs';
 import { createRoutes } from './routes.mjs';
@@ -23,9 +24,10 @@ const OFF = 'writing to agents is off. Turn it on in Agent Pool: Settings → Te
  * @param telegram   createTelegram(), used only once a message or an event comes
  * @param proxyPort  async () => the proxy's port, null while it is off
  * @param wrapTaken  () => names of the editors with a process wrapper of the user's own
+ * @param reaches    () => whether chats in the other connected editors can be written to
  */
-export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }) {
-  const sock = join(dataDir, 'route.sock');
+export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, reaches = () => true }) {
+  const sock = join(dataDir, DOOR);
   const lines = new Map();     // chat id -> the last thing to do in it
   const waiting = createWaiting(), unsent = createUnsent({ dataDir, notice: (...told) => telegram.notice(...told) });
   const entering = createEntering({ withdraw: id => routes.withdraw(STOPPED, id) });
@@ -62,7 +64,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken }
     },
   });
   const openChats = createOpenChats({ dataDir });
-  const elsewhere = createOpenElsewhere({ chats, telegram, openChats, wrapTaken });
+  const elsewhere = createOpenElsewhere({ chats, telegram, openChats, reachable: () => reaches() && !wrapTaken().length });
   const chatOf = id => chats.get(id) || { id };
 
   /** Does things in a chat one after the other. `run` gets the way of its `n` messages. Rejects as `run` does. */

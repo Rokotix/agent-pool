@@ -91,6 +91,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential python3 rpm libarchive-tools
       - run: npm ci
       - run: npm run dist:${{ matrix.target }}
+      - name: The launcher has to be in the package
+        if: matrix.target == 'win'
+        run: node -e "require('fs').statSync('dist/win-unpacked/resources/app/build/windows/claude-in-editor.exe')"
       # Starts what was just packaged. Nothing is released if it does not run on one of the systems.
       - run: node scripts/smoke.mjs --packaged
       - uses: actions/upload-artifact@v7
