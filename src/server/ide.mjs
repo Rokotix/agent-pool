@@ -157,10 +157,10 @@ export function createIde({ dataDir, port: getPort }) {
    * changed stops neither the others nor the caller: `onFailure` gets why, and it is in the server's log.
    */
   async function wrap(program, ours, onFailure = () => {}) {
-    const port = await getPort(), taken = [];
+    const port = await getPort(), state = await loadState(), taken = [];
     for (const ide of IDES) {
       try {
-        if (await wrapOne({ ide, dataDir, port, program, ours })) taken.push(ide.name);
+        if (await wrapOne({ ide, dataDir, port, program, ours, connected: !!state[ide.id] })) taken.push(ide.name);
       } catch (e) {
         const why = wrapFailure(ide, e);
         console.error(why);

@@ -64,11 +64,19 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     const on = telegram.options.control;
     if (on) reaches = await putInPlace();
     else problem = null;           // nothing is in anybody's way while the option is off
+    await setEditors();
+  }
+
+  /** Points the editors at the program. One that cannot be changed is tried again, which leaves the program as it is. */
+  async function setEditors() {
     clearTimeout(setAgain);
-    const failures = [];
+    const on = telegram.options.control, failures = [];
     wrapTaken = await ide.wrap(on && reaches ? WRAPPER : null, WRAPPER, why => failures.push(why));
     notSet = on && failures.length ? `${failures.join(' ')} Agent Pool tries again every minute.` : null;
-    if (notSet) setAgain = setTimeout(() => inTurn(wrapEditors).catch(() => {}), RETRY_MS).unref();
+    if (notSet) tryAgain();
+  }
+  function tryAgain() {
+    setAgain = setTimeout(() => inTurn(setEditors).catch(tryAgain), RETRY_MS).unref();
   }
 
   async function match() {

@@ -152,6 +152,31 @@ test('a read-only or unwritable editor is logged without its path, and the next 
   }
 });
 
+test('trying again and again to change an editor that refuses leaves no copies behind', { skip: rootOrWindows }, async t => {
+  logOf(t);
+  const world = editor('{}'), folder = dirname(world.file);
+  await world.ide.connect('vscode');
+  const before = world.backups();
+  chmodSync(folder, 0o555);
+  t.after(() => chmodSync(folder, 0o755));
+  for (let i = 0; i < 3; i++) await world.ide.wrap('/p', '/p');
+  assert.deepEqual(world.backups(), before);
+  chmodSync(folder, 0o755);
+  await world.ide.wrap('/p', '/p');
+  assert.deepEqual([wrapperOf(world.file), world.backups().length], ['/p', before.length + 1]);
+});
+
+test('a broken file matters for an editor that was connected, and for no other', async t => {
+  logOf(t);
+  const world = editor('{}'), broken = second(world, '{ "a": 1 "b": 2 }'), why = [];
+  await world.ide.connect('vscode');
+  await world.ide.wrap('/p', '/p', said => why.push(said));
+  assert.deepEqual([why, wrapperOf(world.file)], [[], '/p']);
+  writeFileSync(world.file, readFileSync(broken));
+  await world.ide.wrap('/p', '/p', said => why.push(said));
+  assert.deepEqual(why, ['VS Code: settings.json is not valid, so it was not changed.']);
+});
+
 test('a variables setting that is not a list is refused without the folder of the file', async () => {
   const world = editor(JSON.stringify({ [ENV_KEY]: 5 }));
   const message = `VS Code: "${ENV_KEY}" in settings.json is not a list. `
