@@ -2,10 +2,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from './support/telegram-app.mjs';
-import { fakeTelegram, fromApp, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
+import { fakeTelegram, folder, fromApp, ROOT, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
 
 const WIN = { skip: process.platform === 'win32' && 'a link to Node stands in for Claude Code' };
 let tg, a;
@@ -14,6 +14,41 @@ before(async () => {
   a = await app(tg, { from: 'claude-vscode' });
 });
 after(stopAll);
+// Loaded into the app under test: an editor's own program is noted and replaced by one that does nothing. findCli() looks in
+// /Applications whatever the home is, so without this a test that connects an editor would run the real one.
+const GUARD = `import childProcess from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const spawn = childProcess.spawn, EDITOR = /(^|[/])(code|code-insiders|cursor|windsurf|codium|antigravity|kiro|trae)$/;
+childProcess.spawn = (file, args, options) => {
+  if (!EDITOR.test(file)) return spawn(file, args, options);
+  appendFileSync(process.env.EDITOR_LOG, args.join(' ') + String.fromCharCode(10));
+  return spawn('/usr/bin/false', [], options);
+};
+syncBuiltinESMExports();`;
+
+/** The whole app, which cannot run an editor's program. @returns { b, ran }: ran() is what it tried to run */
+async function guardedApp(bot) {
+  const log = join(folder(), 'editor-programs.log'), known = process.env.NODE_OPTIONS;
+  process.env.EDITOR_LOG = log;
+  process.env.NODE_OPTIONS = `${known || ''} --import data:text/javascript,${encodeURIComponent(GUARD)}`;
+  try {
+    return { b: await app(bot), ran: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') };
+  } finally {
+    delete process.env.EDITOR_LOG;
+    if (known === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = known;
+  }
+}
+
+/** Both extensions as if VS Code had them already, so that nothing needs installing. */
+function extensionsThere(at) {
+  const dir = at('home/.vscode/extensions');
+  const { version } = JSON.parse(readFileSync(join(ROOT, 'src', 'editor-helper', 'package.json'), 'utf8'));
+  mkdirSync(join(dir, 'anthropic.claude-code-1.0.0'), { recursive: true });
+  writeFileSync(join(dir, 'extensions.json'), JSON.stringify([{ identifier: { id: 'agent-pool.reopen-chats' }, version }]));
+}
+
 /** A chat open in a process that messages cannot get into, listed as Claude Code lists it. */
 function oldTab(entrypoint = 'claude-vscode') {
   const named = a.at('claude-code'), fake = fileURLToPath(new URL('support/fake-claude.mjs', import.meta.url));
@@ -44,8 +79,11 @@ test('a linked bot answers prompts and writes to agents without being asked, and
 
 test('a chat that was open before: the message is kept, nothing is asked, and it goes in once the chat is opened again', WIN, async () => {
   const tab = oldTab();
+  const from = tg.sent.length, at = pattern => tg.sent.slice(from).findIndex(m => pattern.test(m.text));
   tg.say('first');
-  await tg.wait(/Kept for now\. .*Reload Window/s);
+  await tg.wait(/Kept for a moment\./);
+  await tg.wait(/could not be opened again by itself\. .*message is kept\. .*Reload Window/s);
+  assert(at(/Kept for a moment/) < at(/Reload Window/), 'first that it is kept, then what to do by hand');
   await sleep(2500);
   assert.equal(a.runs().length, 0, 'nothing ran beside the open chat');
   assert.equal(tab.child.exitCode ?? tab.child.signalCode, null, 'and it was not ended');
@@ -61,7 +99,7 @@ test('a message sent after one that is kept does not overtake it, opened again o
   const got = () => a.runs().map(r => r.got || r.start).filter(Boolean).join('|');
   const tab = oldTab(), from = tg.sent.length;
   tg.say('one');
-  await until('it is kept', () => tg.sent.slice(from).some(m => /Kept for now/.test(m.text)));
+  await until('it is kept', () => tg.sent.slice(from).some(m => /Kept for a moment/.test(m.text)));
   tab.close();
   tg.say('two');
   await until('it is kept too', () => tg.sent.slice(from).some(m => /Kept too/.test(m.text)));
@@ -78,7 +116,7 @@ test('a chat of the editor that is open in a terminal now is not taken for one i
   const tab = oldTab('cli');
   tg.say('in a terminal');
   await until('the question', () => tg.sent.slice(from).some(m => /open on the computer/.test(m.text)));
-  assert(!tg.sent.slice(from).some(m => /Reload Window/.test(m.text)));
+  assert(!tg.sent.slice(from).some(m => /Kept for a moment|Reload Window/.test(m.text)));
   tab.close();
 });
 
@@ -96,10 +134,11 @@ test('settings that cannot be changed: it is said, and tried again by itself', a
   assert.equal(readFileSync(b.at(`data/claude-backups/${copy}`), 'utf8'), '{}', 'the try that failed did not cost the copy');
 });
 
-test('an editor whose settings cannot be read: it is said, and tried again by itself', WIN, async () => {
+test('an editor whose settings cannot be read: it is said, and tried again by itself', WIN, async t => {
   const bot = await fakeTelegram();
   process.env.AP_HOOK_RETRY_MS = '500';
-  const b = await app(bot);
+  const { b, ran } = await guardedApp(bot);
+  extensionsThere(b.at);
   delete process.env.AP_HOOK_RETRY_MS;
   const base = process.platform === 'darwin' ? 'home/Library/Application Support' : 'home/.config';
   const file = b.at(`${base}/Code/User/settings.json`), read = () => readFileSync(file, 'utf8');
@@ -116,6 +155,7 @@ test('an editor whose settings cannot be read: it is said, and tried again by it
   writeFileSync(file, JSON.stringify(without));
   await until('nothing wrong', async () => (await view()).editorProblem === null);
   assert.deepEqual([read().includes('claudeProcessWrapper'), (await view()).reachesEditors], [true, true]);
+  t.diagnostic(`programs of the editor that the app tried to run: ${JSON.stringify(ran())}`);
 });
 
 test('without a report, the list of Claude Code tells that a chat is open nowhere', WIN, async () => {

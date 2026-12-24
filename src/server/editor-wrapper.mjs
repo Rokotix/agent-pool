@@ -13,6 +13,15 @@ export function wrapFailure(ide, e) {
   return `${ide.name}: settings.json ${why}`;
 }
 
+function wrapperIn(text) {
+  const m = scan(text).members.findLast(x => x.key === WRAPPER);
+  return m ? parseValue(text.slice(m.valueStart, m.valueEnd)) : null;
+}
+/** The program an editor starts Claude Code through. Null without one, undefined when its settings cannot be read. */
+export async function wrapperOf(ide) {
+  try { return wrapperIn((await readSettings(ide)).text); } catch { return undefined; }
+}
+
 /**
  * Sets or removes ours in one editor. True when a wrapper of the user's own is where ours should be.
  * @param connected whether Agent Pool connected it: only then does a file that cannot be read matter here
@@ -26,8 +35,7 @@ export async function wrapOne({ ide, dataDir, port, program, ours, connected }) 
     return false;
   }
   if (!cur.text.trim()) return false;
-  const m = scan(cur.text).members.findLast(x => x.key === WRAPPER);
-  const now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
+  const now = wrapperIn(cur.text);
   const want = program && describe(cur.entries, port).state === 'connected' ? program : null;
   if (now && now !== ours) return !!want;
   if ((now || null) === want) return false;

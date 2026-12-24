@@ -117,6 +117,9 @@ export function createOpenChats({ dataDir }) {
     },
     /** Whether an open chat is open in an editor. Null when the list does not tell. */
     inEditor: async id => (await inList(id, await listed() || []))?.editor ?? null,
+    listed,
+    /** Its entry in the list of Claude Code, while it is open: { pid, idle, file, name }. Else null. */
+    listing: async id => inList(id, await listed() || []),
     /** Ends every process an open chat is open in. False when one does not end. */
     async close(id) {
       for (let pid = await openIn(id); pid; pid = await openIn(id)) if (!await end(pid)) return false;

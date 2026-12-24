@@ -32,7 +32,7 @@ async function writeHooks(hook, state, { on, control }) {
   await saveState(next);
 }
 
-export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
+export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
   let hook = null;               // { port, secret, close }
   let wrapTaken = [];            // editors with a process wrapper of the user's own
   // Whether the program for editors runs here. On Windows only a trial run of it tells, so until one has
@@ -74,6 +74,7 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     wrapTaken = await ide.wrap(on && reaches ? WRAPPER : null, WRAPPER, why => failures.push(why));
     notSet = on && failures.length ? `${failures.join(' ')} Agent Pool tries again every minute.` : null;
     if (notSet) tryAgain();
+    helper.settle(on && reaches);          // not waited for: it runs the editor's own program, which takes seconds
   }
   function tryAgain() {
     setAgain = setTimeout(() => inTurn(setEditors).catch(tryAgain), RETRY_MS).unref();

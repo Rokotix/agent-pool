@@ -64,7 +64,9 @@ async function openedBeforeTheSetting(w, session) {
   await sleep(800);
   n = w.next();
   w.say('không tới được');
-  await w.until('says that it is kept', () => w.find(/Kept for now[\s\S]*Reload Window/, n));
+  const kept = await w.until('says that it is kept', () => w.find(/Kept for a moment/, n));
+  const byHand = await w.until('and what to do by hand', () => w.find(/message is kept[\s\S]*Reload Window/, n));
+  assert(kept.id < byHand.id, 'in that order');
   await sleep(3000);
   assert(!editor.gone());
   assert(!w.saw(/không tới được/, session), 'nothing ran beside it');
@@ -90,7 +92,8 @@ test('a chat of the editor whose tab is closed', { skip: needsClaude(), timeout:
   await t.test('it is picked, then closed', async () => { session = await closedChat(w); });
   await t.test('mode and effort hold from the next message on', () => modeOfAClosedChat(w));
   await t.test('opened in the editor during a run, it waits for the run', () => openedDuringARun(w, session));
-  await t.test('opened before the setting was there, its message is kept and goes in once it is opened again', () => openedBeforeTheSetting(w, session));
+  const kept = 'opened before the setting was there, its message is kept and goes in once it is opened again';
+  await t.test(kept, () => openedBeforeTheSetting(w, session));
   await t.test('the wrapper works for anything but a chat, and its socket is private', () => programWithoutTheApp(w));
   checkEveryMessage(w);
 });

@@ -54,6 +54,7 @@ file is created.
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
 | `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `telegram-tabs.mjs`, `open-elsewhere.mjs`, `open-chats.mjs`, `open-sessions.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write, or only once they are opened again |
+| `reopen-chat.mjs`, `chat-process.mjs`, `chat-titles.mjs`, `editor-helper.mjs`, `vsix.mjs`, `../editor-helper/` | Opening an old chat again in its editor: asking for it, whether the chat is at rest, what its tab is called, installing the extension that does it, its package, the extension |
 | `remote.mjs`, `remote-*.mjs`, `cloudflared.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs` | Remote access, chats of other devices |
 | `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `jsonc.mjs`, `claude-app.mjs`, `claude-app-features.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
@@ -314,8 +315,20 @@ again whenever the app starts; the page has no switch for them. Turned off throu
   message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands
   it over at the next step. The app and the program talk over `data/route.sock`, which only the user can open.
   With the app closed or gone, Claude Code starts as usual. A wrapper the user set is left alone. A chat that was open
-  before the setting was there has no way in: its messages are kept, the user is told to reload the editor's window,
-  and they go in when the chat is opened again or is open nowhere for 10 seconds (`src/server/telegram-tabs.mjs`).
+  before the setting was there has no way in: its messages are kept, and go in when the chat is opened again or is open
+  nowhere for 10 seconds (`src/server/telegram-tabs.mjs`).
+  The app has such a chat opened again by itself, through a small extension of its own (`src/editor-helper`). It closes the
+  chat's tab and opens it anew, so **text typed there and not sent is lost**. Only a chat with a waiting message is
+  touched, and only while its agent is idle with no shell command or background agent running, and either
+  its window has been behind others or nobody has touched the computer (macOS tells) for 30 seconds. A tab can hold
+  several chats: one that no other tab shows has to be at rest as well. The app writes `data/reopen/<chat>.ask`, valid for 10 seconds;
+  the extension in the window that started the chat answers in `<chat>.answer`, and both are removed afterwards. Where that cannot work (a chat in the side bar,
+  Windows, anything unsure, no answer in time) the user is told to reload the editor's window instead.
+  The extension is packed into a `.vsix` and installed with the editor's own command line into the editors that start
+  Claude Code through our program (`src/server/editor-helper.mjs`), and removed once an editor no longer does:
+  disconnected, or writing to agents turned off. Only an editor noted in `data/reopen-chats.json` is changed that way, so
+  a second copy of the app leaves the extension of the first alone. An editor only gets a changed extension when `version` in
+  `src/editor-helper/package.json` differs, so **raise it with every change to the extension**.
   On Windows the extension needs an .exe: a launcher (`src/windows/claude-in-editor.cs`, built by
   `npm run build:windows`, put in place by `editor-program-windows.mjs`) that starts the program on a Node of its
   own, or Claude Code directly when something is missing. Instead of the socket there is a named pipe with a new
