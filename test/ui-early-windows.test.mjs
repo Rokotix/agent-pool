@@ -47,15 +47,18 @@ test('each Claude account says whether its window runs, and why it could not be 
 });
 
 test('it says why an account waits, and which of two with one name is meant', async () => {
-  const reset = Date.now() + 26 * HOUR, live = status => ({ live: { status } });
-  overview.accounts = [account('spent', { quota: { d7: 0.99, d7Reset: reset } }), account('new week', { quota: { d7: 0.99, d7Reset: 1 } }),
-    account('signed out', live('error')), account('limited', live('throttled')), account('closed', { cordoned: true }),
-    account('same', { id: 'a' }), account('same', { id: 'b' }), account('silent', { id: 'c' })];
-  overview.warm = { nextRunAt: null, accounts: [...overview.accounts.slice(0, 5).map(a => ({ name: a.name, status: 'never' })),
-    { id: 'a', name: 'same', status: 'never' }, { id: 'b', name: 'same', status: 'running' }, { id: 'c', name: 'silent', status: 'ok' }] };
+  const reset = Date.now() + 26 * HOUR;
+  overview.accounts = [
+    account('spent', { quota: { d7Reset: reset } }), account('over'),
+    account('signed out', { live: { status: 'error', error: 'Sign in <again>' } }), account('limited', { live: { status: 'throttled' } }),
+    account('closed', { cordoned: true }), account('same', { id: 'a' }), account('same', { id: 'b' }), account('silent', { id: 'c' }),
+  ];
+  const plain = overview.accounts.slice(0, 5).map(a => ({ name: a.name, status: 'ok', weekSpent: a.name === 'spent' }));
+  overview.warm = { nextRunAt: null, accounts: [...plain, { id: 'a', name: 'same', status: 'never' },
+    { id: 'b', name: 'same', status: 'running' }, { id: 'c', name: 'silent', status: 'ok', restsUntil: new Date(reset).toISOString() }] };
   await open();
-  assert.equal(list(), 'spent Weekly quota used up, resets in 1d 2h new week Not started yet signed out Needs to sign in again '
-    + 'limited Waits: the account is rate-limited closed Takes no new chats same Not started yet same Starting now silent Started');
+  assert.equal(list(), 'spent Weekly quota at the switch threshold, resets in 1d 2h over Not started yet '
+    + 'signed out Sign in &lt;again&gt; limited Waits: the account is rate-limited closed Takes no new chats same Not started yet same Starting now silent Started');
 });
 
 test('nothing is listed while it is off, and without the proxy it says so', async () => {

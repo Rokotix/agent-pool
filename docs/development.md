@@ -253,8 +253,8 @@ the other. Settings → Rotation → **Start 5-hour windows early** has the engi
 10 minutes for accounts whose window is not running, and send each one short message to Haiku through Claude Code. The program is
 found by `src/server/claude-program.mjs`, also when only an editor's extension brings it. It runs without the user's settings,
 since an `ANTHROPIC_BASE_URL` there would send the message to the account in use, and it saves no chat.
-Codex accounts, accounts without a 5-hour limit and those whose weekly quota is used up are left out, and none gets a second
-message within 5 hours unless its window has ended (`engine/src/warm-limits.js`). The user's shared rules are added to these
+Codex accounts, accounts without a 5-hour limit and those whose weekly quota is at the switch threshold are left out. One
+that does not say when its window ends gets no second message for almost 5 hours (`engine/src/warm-limits.js`). The user's shared rules are added to these
 messages too, as to every request.
 
 ## Stop when out of quota

@@ -22,21 +22,20 @@ function read() {
 }
 
 /** Why no window is started for an account for now. */
-function heldBack(a) {
-  const { d7, d7Reset } = a.quota || {}, out = d7 != null && d7 * 100 >= (state.settings.threshold ?? 98);
+function heldBack(a, warm) {
   if (a.disabled) return 'Account is off';
-  if (a.live?.status === 'error') return 'Needs to sign in again';
+  if (a.live?.status === 'error') return a.live.error || 'Not usable now';
   if (a.cordoned) return 'Takes no new chats';
-  if (out && !(d7Reset <= Date.now())) return `Weekly quota used up${d7Reset ? `, ${fmtIn(d7Reset)}` : ''}`;
+  if (warm?.weekSpent) return ['Weekly quota at the switch threshold', fmtIn(a.quota?.d7Reset)].filter(Boolean).join(', ');
   return a.live?.status === 'throttled' ? 'Waits: the account is rate-limited' : null;
 }
 /** What is to be said about one account. */
 function wordsFor(a, warm) {
-  const reset = a.quota?.h5Reset, held = heldBack(a);
+  const reset = a.quota?.h5Reset, held = heldBack(a, warm);
   if (!a.disabled && reset > Date.now()) return { text: `Running, ${fmtIn(reset)}` };
   if (held) return { text: held };
   if (warm?.status === 'running') return { text: 'Starting now' };
-  if (warm?.status === 'ok' && !reset) return { text: 'Started' };       // it does not say when it resets
+  if (warm?.restsUntil) return { text: 'Started' };       // it does not say when it resets
   if (warm?.status !== 'error') return { text: 'Not started yet' };
   if (/ENOENT/.test(warm.error || '')) return { bad: true, text: 'Claude Code was not found on this computer' };
   const code = warm.error?.match(/^claude exited (\d+)$/)?.[1];

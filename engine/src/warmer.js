@@ -24,7 +24,7 @@ import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
 import { encodePinComponent } from './claude-env.js';
 import { providerOf } from './provider.js';
-import { heldBack, keyOf, noteWarmed } from './warm-limits.js';
+import { heldBack, keyOf, noteWarmed, restsUntil, weekSpent } from './warm-limits.js';
 import {
   ROLLING_NEAR_RESET_TOLERANCE_MS,
   ROLLING_POST_RESET_BUFFER_MS,
@@ -337,7 +337,7 @@ export class Warmer {
     if (am.isEntitlementDenied(account.index)) return 'entitlement cooldown';
     const reset = account.quota?.unified5hReset;
     if (reset && now < reset) return '5h window already running'; // a future reset ⇒ session already running
-    return heldBack(account, now, am.thresholdFor?.('unified7d', account) ?? 1);
+    return heldBack(account, now, am);
   }
 
   /** Warm every eligible account once. Overlapping cycles are skipped. Sequential
@@ -580,6 +580,8 @@ export class Warmer {
         const applicable = warmApplicable(account);
         return {
           id: account.id ?? null,
+          restsUntil: iso(restsUntil(account, this.nowFn())),
+          weekSpent: weekSpent(account, this.nowFn(), this.am),
           name: account.name,
           status: applicable ? (status?.status || 'never') : 'not-applicable',
           lastWarmedAt: iso(status?.finishedAt),
