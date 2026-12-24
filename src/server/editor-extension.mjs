@@ -27,11 +27,18 @@ export async function findExtension(folder) {
   };
 }
 
+/** How to start `cli`. On Windows it is a .cmd file, which only a shell can run, and its path may hold spaces. */
+export function installCommand(cli, windows = platform() === 'win32') {
+  const shell = windows && /\.(cmd|bat)$/i.test(cli);
+  return { file: shell ? `"${cli}"` : cli, args: ['--install-extension', EXTENSION_ID], shell };
+}
+
 /** Installs it with `cli`, the editor's own program. @returns { ok, out } */
 export function installExtension(cli) {
+  const { file, args, shell } = installCommand(cli);
   return new Promise(res => {
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: undefined };
-    const c = spawn(cli, ['--install-extension', EXTENSION_ID], { stdio: ['ignore', 'pipe', 'pipe'], env });
+    const c = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], env, shell, windowsHide: true });
     let out = '';
     const add = d => { out += d; };
     const t = setTimeout(() => {
