@@ -1,5 +1,5 @@
 // The whole app with a fake proxy and a fake Claude Code, linked to a fake Bot API.
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,6 +90,8 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings } = {})
     }
   };
   const ask = command => askHook(at, command);
+  /** Until the app knows a tab that was opened, and has let its program start Claude Code. */
+  const tabKnown = () => until('the app knows the tab', () => existsSync(at('runs.log.tabs')), 20_000);
   /** Quits the app as the desktop app does, and starts it again. `closed` is called in between. */
   async function restart(closed) {
     const gone = new Promise(done => { server.once('exit', done); });
@@ -100,7 +102,7 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings } = {})
     token = null;
   }
   return {
-    at, api, talk, runs, ask, restart, open: () => open(at, env), editor: () => editor(at, env),
+    at, api, talk, runs, ask, restart, tabKnown, open: () => open(at, env), editor: () => editor(at, env),
     mute: () => api('/api/telegram/follow', { id: SESSION, on: false }),
   };
 }
