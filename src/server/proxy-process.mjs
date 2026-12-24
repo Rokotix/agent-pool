@@ -71,7 +71,8 @@ export function createProxyProcess({ onChange, windows = process.platform === 'w
     close() {
       stop();
       const c = proxy.child;
-      return windows && c ? new Promise(done => { c.once('exit', done); }) : undefined;
+      const alive = c && c.exitCode === null && c.signalCode === null;      // the end of its output can come after its own
+      return windows && alive ? new Promise(done => { c.once('exit', done); }) : undefined;
     },
   };
 }

@@ -94,5 +94,5 @@ export function awakeText({ awake }) {
   if (!awake.wanted) return 'off';
   return awake.active ? 'on' : 'on, once the proxy runs';
 }
-export const stoppedText = x => `${providerName(x.provider)} requests are stopped, as set. ${x.signIn ? 'Need a new sign-in' : 'Out of quota'}: ${some(x.accounts)}.`
+export const stoppedText = x => `${providerName(x.provider)} requests are stopped, as set. ${x.unusable ? 'Cannot be used (signed out or refused)' : 'Out of quota'}: ${some(x.accounts)}.`
   + (x.until ? ` The quota resets ${timeLeft(x.until)}.` : '');

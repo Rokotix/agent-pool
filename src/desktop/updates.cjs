@@ -83,7 +83,8 @@ async function check(interactive) {
   return state();
 }
 
-// quitAndInstall() does not throw when the installer cannot be started: it tells its listeners, and the app goes on.
+// quitAndInstall() does not throw when the installer cannot be started. On Linux it tells its listeners at once, and the
+// app goes on. On Windows it tells them later, when the app is quitting already: that cannot be shown here.
 async function restartInto() {
   let failure = null;
   const note = e => { failure = e; };
@@ -93,7 +94,7 @@ async function restartInto() {
   updater.off('error', note);
   if (!failure) return;
   await notInstalled();
-  throw failure;
+  throw new Error(`${String(failure.message || failure).split('\n')[0]} If the proxy was running, start it again.`);
 }
 
 async function install() {

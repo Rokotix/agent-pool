@@ -52,7 +52,7 @@ export function createQuotaAlerts() {
       const was = prev?.get(key);
       if (!was || was === next.get(key)) continue;
       lines.push(s
-        ? `${name} requests are stopped. ${s.signIn ? 'Need a new sign-in' : 'Out of quota'}: ${s.accounts.join(', ')}.${at(s.until)}`
+        ? `${name} requests are stopped. ${s.unusable ? 'Cannot be used (signed out or refused)' : 'Out of quota'}: ${s.accounts.join(', ')}.${at(s.until)}`
         : `${name} requests are served again.`);
     }
     prev = next;

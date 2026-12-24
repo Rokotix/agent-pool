@@ -25,7 +25,7 @@ function averageBlock(label, v) {
 function stoppedNotice(s) {
   const until = s.until ? ` Quota ${fmtIn(s.until)}.` : '';
   return `<div class="callout warn stopped"><b>${providerName(s)} requests are stopped.</b>
-    ${s.signIn ? 'Need a new sign-in' : 'Out of quota'}: ${s.accounts.map(esc).join(', ')}.${until}</div>`;
+    ${s.unusable ? 'Cannot be used (signed out or refused)' : 'Out of quota'}: ${s.accounts.map(esc).join(', ')}.${until}</div>`;
 }
 
 function servingBlock(a, showProvider) {

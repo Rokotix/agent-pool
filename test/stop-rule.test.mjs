@@ -1,4 +1,4 @@
-// "Stop when out of quota" in the engine: it also stops when the chosen accounts cannot serve for want of a sign-in.
+// "Stop when out of quota" in the engine: it also stops when the chosen accounts cannot serve as they are signed out or refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AccountManager } from '../engine/src/account-manager.js';
@@ -25,7 +25,7 @@ test('all: it stops once none of the chosen accounts can serve, whatever the rea
   assert.equal(verdict('all', signedOut), null);
   assert.deepEqual(verdict('all', spent, spent).accounts, ['one', 'two']);
   assert.deepEqual(verdict('all', spent, signedOut).accounts, ['one']);
-  assert.deepEqual(verdict('all', signedOut, signedOut), { accounts: ['one', 'two'], mode: 'all', until: null, signIn: true });
+  assert.deepEqual(verdict('all', signedOut, signedOut), { accounts: ['one', 'two'], mode: 'all', until: null, unusable: true });
 });
 
 test('any: only a spent quota stops it', () => {
@@ -35,6 +35,6 @@ test('any: only a spent quota stops it', () => {
 
 test('what the agent is told names the reason', () => {
   const said = v => stopResponse(v).body.error.message;
-  assert.match(said(verdict('all', signedOut, signedOut)), /"one", "two" need a new sign-in, and the pool is set to stop then\. Change/);
+  assert.match(said(verdict('all', signedOut, signedOut)), /"one", "two" cannot be used \(signed out or refused\), and the pool is set to stop then\. Change/);
   assert.match(said(verdict('any', spent)), /"one" is out of quota, and the pool is set to stop then\. Quota resets at/);
 });

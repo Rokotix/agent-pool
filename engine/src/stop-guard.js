@@ -39,8 +39,8 @@ function outOfQuota(manager, account, model) {
 /**
  * Why the pool is stopped for `provider`, or null while it serves.
  * @param {Record<string, any>} manager @param {string} [provider] @param {string|null} [model]
- * `signIn`: none of them is out of quota, they all need a new sign-in.
- * @returns {{ accounts: string[], until: number|null, mode: 'all'|'any', signIn?: true }|null}
+ * `unusable`: none of them is out of quota, they are all signed out or refused by the service.
+ * @returns {{ accounts: string[], until: number|null, mode: 'all'|'any', unusable?: true }|null}
  */
 export function stopVerdict(manager, provider = DEFAULT_PROVIDER, model = null) {
   const rule = resolveStopRule(manager.stopWhenOut);
@@ -50,10 +50,10 @@ export function stopVerdict(manager, provider = DEFAULT_PROVIDER, model = null) 
     !a.disabled && rule.accounts.includes(a.id) && canServeProvider(a, provider));
   const out = listed.map((/** @type {Record<string, any>} */ a) => ({ a, o: outOfQuota(manager, a, model) })).filter((/** @type {any} */ x) => x.o);
   if (!out.length) {
-    const signIn = rule.mode === 'all' && listed.length > 0 && listed.every((/** @type {Record<string, any>} */ a) => a.status === 'error');
-    return signIn ? { accounts: listed.map((/** @type {Record<string, any>} */ a) => a.name), mode: rule.mode, until: null, signIn } : null;
+    const unusable = rule.mode === 'all' && listed.length > 0 && listed.every((/** @type {Record<string, any>} */ a) => a.status === 'error');
+    return unusable ? { accounts: listed.map((/** @type {Record<string, any>} */ a) => a.name), mode: rule.mode, until: null, unusable } : null;
   }
-  // An account that needs a new sign-in has nothing left to give either.
+  // An account that is signed out or refused has nothing left to give either.
   if (rule.mode === 'all' && !listed.every((/** @type {Record<string, any>} */ a) => a.status === 'error' || out.some((/** @type {any} */ x) => x.a === a))) return null;
   const until = out.map((/** @type {any} */ x) => x.o.until);
   const known = until.filter((/** @type {number|null} */ t) => t != null);
@@ -72,7 +72,7 @@ export function stopResponse(v) {
   const names = v.accounts.map(n => `"${n}"`).join(', ');
   const back = v.until ? ` Quota resets at ${new Date(v.until).toISOString()}.` : '';
   const many = v.accounts.length > 1;
-  const why = v.signIn ? `${many ? 'need' : 'needs'} a new sign-in` : `${many ? 'are' : 'is'} out of quota`;
+  const why = v.unusable ? 'cannot be used (signed out or refused)' : `${many ? 'are' : 'is'} out of quota`;
   return {
     retryAfter,
     body: { type: 'error', error: { type: 'rate_limit_error',

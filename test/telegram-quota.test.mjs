@@ -146,11 +146,11 @@ describe('the text', () => {
     at(0.99, 0.1);
     assert.deepEqual(at(0.99, 0.1), []);
   });
-  test('accounts that need a new sign-in are not called out of quota', () => {
-    const stopped = [{ provider: 'anthropic', accounts: ['a'], until: null, signIn: true }], check = createQuotaAlerts();
-    assert.match(text(view([account('a')], { stopped })), /\*\*Claude\*\* is stopped: the chosen accounts need a new sign-in\./);
+  test('accounts that are signed out or refused are not called out of quota', () => {
+    const stopped = [{ provider: 'anthropic', accounts: ['a'], until: null, unusable: true }], check = createQuotaAlerts();
+    assert.match(text(view([account('a')], { stopped })), /\*\*Claude\*\* is stopped: the chosen accounts cannot be used \(signed out or refused\)\./);
     check([account('a')]);
-    assert.deepEqual(check([account('a')], { stopped }), ['Claude requests are stopped. Need a new sign-in: a.']);
+    assert.deepEqual(check([account('a')], { stopped }), ['Claude requests are stopped. Cannot be used (signed out or refused): a.']);
   });
   test('no accounts: what to do', () => {
     assert.equal(text(view([])), 'There are no accounts yet. Add one in Agent Pool: Add account.');

@@ -74,7 +74,7 @@ async function updates(quitAndInstall) {
 test('an installer that does not start: the server is started again, and the reason is shown', async () => {
   const { install, did } = await updates(updater => updater.emit('error', new Error('No installer\nmore')));
   const { status, error, version } = await install();
-  assert.deepEqual([status, error, version], ['error', 'No installer', '9.9.9']);
+  assert.deepEqual([status, error, version], ['error', 'No installer If the proxy was running, start it again.', '9.9.9']);
   assert.deepEqual(did, ['stopped', 'started']);
   assert.equal((await install()).status, 'error', 'it can be tried again');
   assert.equal(did.length, 4);

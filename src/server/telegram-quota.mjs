@@ -74,7 +74,7 @@ function accountBlock(a, { threshold, halted, now }) {
 }
 function providerLine(p, list, stopped, now) {
   const s = stopped.find(x => providerOf(x) === p), name = `**${PROVIDERS[p]}**`;
-  if (s?.signIn) return `${name} is stopped: the chosen accounts need a new sign-in.`;
+  if (s?.unusable) return `${name} is stopped: the chosen accounts cannot be used (signed out or refused).`;
   if (s) return `${name} is stopped: out of quota${s.until > now ? ` until ${clock(s.until, now)} (${span(s.until - now)} left)` : ''}.`;
   const using = list.filter(a => a.live?.active).map(a => plain(a.name));
   return `${name}: ${using.length ? `${using.join(', ')} in use` : 'no account in use'}.`;

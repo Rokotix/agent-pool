@@ -11,7 +11,9 @@ import { until } from './support/wait.mjs';
 // Takes its time to end, and writes down what it was asked.
 const SLOW = `
 import { appendFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 const note = x => appendFileSync(process.env.EVENTS_LOG, x + '\\n');
+if (process.env.KEEPS_OUTPUT) spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'], { stdio: 'inherit', detached: true }).unref();
 const end = how => { note(how); setTimeout(() => { note('done'); process.exit(0); }, 700); };
 note('started');
 process.on('SIGTERM', () => end('signal'));
@@ -56,6 +58,18 @@ test('Windows: the engine is asked over IPC, once, and the end of the app waits 
   assert.deepEqual(events(), ['started', 'shutdown', 'done']);
   await until('it is known', () => !proxy.running);
   assert.equal(proxy.close(), undefined, 'nothing to wait for');
+});
+
+test('Windows: an engine that has ended is not waited for, though its output is still held open', async () => {
+  const proxy = fresh(true);
+  process.env.KEEPS_OUTPUT = '1';
+  try { await proxy.start(); } finally { delete process.env.KEEPS_OUTPUT; }
+  await until('it runs', () => events().includes('started'));
+  proxy.stop();
+  await once(proxy.output.child, 'exit');
+  assert.equal(proxy.running, true, 'its output has not ended yet');
+  assert.equal(proxy.close(), undefined);
+  await until('it is known', () => !proxy.running);
 });
 
 test('elsewhere a signal is enough, and nobody waits', { skip: process.platform === 'win32' }, async () => {
