@@ -36,6 +36,28 @@ export function installCommand(cli, windows = platform() === 'win32', args = ['-
 /** Installs it with `cli`, the editor's own program. @returns { ok, out } */
 export const installExtension = cli => runEditor(cli);
 
+/** Has the extension in an editor. @returns what findExtension() gives, or null when it is not there and could not be installed */
+export async function ensureExtension(ide, log) {
+  const installed = await findExtension(ide.ext);
+  if (installed) {
+    log.push(`Claude Code extension already installed (${installed.version}).`);
+    return installed;
+  }
+  if (!ide.cli) {
+    log.push(`Claude Code extension is not installed and the ${ide.name} command line was not found: `
+      + `install "${EXTENSION_ID}" from the Extensions panel.`);
+    return null;
+  }
+  log.push(`$ ${ide.bin} --install-extension ${EXTENSION_ID}`);
+  const r = await installExtension(ide.cli);
+  if (r.out) log.push(r.out);
+  if (!r.ok) {
+    log.push('Could not install the extension automatically: '
+      + `install "${EXTENSION_ID}" from the ${ide.name} Extensions panel.`);
+  }
+  return findExtension(ide.ext);
+}
+
 /** Runs the editor's own program, with the arguments `what`, or to install Claude Code's extension. @returns { ok, out } */
 export function runEditor(cli, what) {
   const { file, args, shell } = installCommand(cli, undefined, what);

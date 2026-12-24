@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createIde } from '../../src/server/ide.mjs';
+import { placeEditor, PRODUCTS } from './made-up-editor.mjs';
 import { ownHome } from './own-home.mjs';
 import './no-internet.mjs';
 
@@ -9,7 +10,7 @@ export const ENV_KEY = 'claudeCode.environmentVariables';
 export const PORT = 45999;   // only written into made-up files; nothing listens or connects there
 const FOLDERS = {
   vscode: ['Code', '.vscode'], cursor: ['Cursor', '.cursor'], windsurf: ['Windsurf', '.windsurf'],
-  trae: ['Trae', '.trae'], kiro: ['Kiro', '.kiro'],
+  trae: ['Trae', '.trae'], kiro: ['Kiro', '.kiro'], 'nova-edit': ['Nova Edit', '.nova-edit'],
 };
 
 function userData(home) {
@@ -24,10 +25,11 @@ export function addExtension(home, id, version = '2.0.1') {
 
 /**
  * One editor of a new home. `text` is its settings.json (null: no file, but the folder), `extension` false leaves
- * the extension out.
+ * the extension out, `here` false the program itself.
  */
-export function editor(text, { id = 'vscode', extension = true, port = PORT } = {}) {
-  const { home, bin } = ownHome(), data = join(home, 'data');
+export function editor(text, { id = 'vscode', extension = true, port = PORT, here = true } = {}) {
+  const { home, bin, programs } = ownHome(), data = join(home, 'data');
+  if (here) placeEditor(programs, PRODUCTS[id === 'nova-edit' ? 'nova' : id]);
   const file = join(userData(home), FOLDERS[id][0], 'User', 'settings.json');
   mkdirSync(dirname(file), { recursive: true });
   mkdirSync(data);
@@ -35,7 +37,7 @@ export function editor(text, { id = 'vscode', extension = true, port = PORT } = 
   if (extension) addExtension(home, id);
   const backups = join(data, 'ide-backups'), stateFile = join(data, 'ide-state.json');
   return {
-    home, bin, data, file, id, stateFile,
+    home, bin, programs, data, file, id, stateFile,
     ide: createIde({ dataDir: data, port: async () => port }),
     fileOf: other => join(userData(home), FOLDERS[other][0], 'User', 'settings.json'),
     read: () => readFileSync(file, 'utf8'),

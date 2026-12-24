@@ -54,9 +54,9 @@ const proxy = createProxyProcess({ onChange: syncAwake });
 const jobs = createJobs();
 const rules = createRules({ dataDir: DATA_DIR, readOnly: DEMO });
 const proxyPort = async () => (await configuredPort()) ?? PROXY_PORT;
-const ide = createIde({ dataDir: DATA_DIR, port: proxyPort });
+const ide = createIde({ dataDir: DATA_DIR, port: proxyPort, switching: id => windows.state(id) });
 const claudeApp = createClaudeApp({ dataDir: DATA_DIR, port: proxyPort });
-const { telegram, chats, tap, hook, deliver, close: closeTelegram } = createTelegramService({
+const { telegram, chats, tap, hook, deliver, windows, close: closeTelegram } = createTelegramService({
   ide, overview: () => overview(), pool: () => actions,      // made below, asked for only when a message comes
 });
 // Remote access for the user's other devices, over a Cloudflare Tunnel (see remote.mjs).
@@ -90,7 +90,7 @@ const server = createHttpServer([
   ...accountRoutes({ actions }),
   ...remoteRoutes({ remote }),
   ...telegramRoutes({ telegram, chats, deliver, hook }),
-  ...connectRoutes({ rules, ide, hook, claudeApp }),
+  ...connectRoutes({ rules, ide, hook, claudeApp, windows }),
 ]);
 
 async function readFiles() {

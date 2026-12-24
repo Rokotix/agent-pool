@@ -1,76 +1,63 @@
-/* Tabs of a page, and the smaller ones inside it. */
+/* Tabs: of the window, of a page, and the smaller ones inside it. The one that is open lies on the track as a button. */
 
-.seg {
-  display: inline-flex;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-  border: 0;
-  border-radius: var(--corner);
-  padding: 0;
-  gap: 20px;
-  background: transparent;
-}
-.seg button {
-  border: 0;
-  height: 32px;
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-  font: 400 var(--text-field)/1 var(--sans);
-  text-transform: none;
-  letter-spacing: 0;
-  border-bottom: 2px solid transparent;
-}
-.seg button.on {
-  background: transparent;
-  color: var(--ink);
-  box-shadow: none;
-  font-weight: 400;
-  border-bottom-color: var(--accent);
-}
-.stabs {
+.maintabs, .stabs, .seg, .themes {
   display: flex;
-  gap: 24px;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  width: fit-content;
+  padding: 2px;
+  border-radius: var(--radius-menu);
+  background: var(--color-track);
 }
-.stabs button {
-  border: 0;
-  border-radius: var(--corner);
-  height: 40px;
-  padding: 0;
-  margin: 0;
+.maintabs button, .stabs button, .seg button, .themes button {
+  height: 28px;
+  min-width: 80px;
+  border-color: transparent;
   background: transparent;
-  color: var(--muted);
-  font: 400 var(--text-body)/1 var(--sans);
-  text-transform: none;
-  letter-spacing: 0;
-  border-bottom: 2px solid transparent;
+  color: var(--color-text-secondary);
 }
-.stabs button:hover { background: transparent; color: var(--ink); }
-.stabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
-.seg button:hover { background: transparent; color: var(--ink); }
-.stabs button.remote-on::after {
+:is(.maintabs, .stabs, .seg, .themes) button:hover:enabled { border-color: transparent; background: transparent; color: var(--color-text); }
+:is(.maintabs, .stabs, .seg, .themes) button:is(.on, .on:hover) {
+  border-color: var(--color-line);
+  background: var(--color-page);
+  color: var(--color-text);
+}
+
+/* In the column of the panel below, across all of it where the window is narrow */
+.maintabs { margin: 12px var(--edge) 0; }
+.maintabs button span { margin-left: 6px; color: var(--color-text-muted); }
+.maintabs button span:empty { display: none; }
+
+/* Remote access is on, or starting */
+.stabs button:is(.remote-on, .remote-wait)::after {
   content: "";
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   margin-left: 6px;
-  border-radius: var(--round);
-  background: var(--ok);
-  vertical-align: middle;
+  border: 1.5px solid var(--color-success-mark);
+  border-radius: var(--radius-full);
 }
-.stabs button.remote-wait::after {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 6px;
-  border-radius: var(--round);
-  vertical-align: middle;
-  background: var(--warn);
+.stabs button.remote-on::after { background: var(--color-success-mark); }
+.stabs button.remote-wait::after { border-color: var(--color-warning-mark); }
+
+/* The theme: icons only */
+.themes { border-radius: var(--radius-control); }
+.themes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  width: 32px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-mark);
+  color: var(--color-text-muted);
 }
+.themes svg { width: 16px; height: 16px; stroke-width: var(--icon-stroke); }
 
 @media (max-width: 600px) {
-  #settingsTabs { gap: 16px; }
+  .maintabs { width: auto; }
+  .maintabs button { flex: 1; }
+  #settingsTabs { width: auto; }
+  #settingsTabs button { flex: 1; min-width: 0; }
 }

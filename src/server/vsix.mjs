@@ -39,8 +39,8 @@ const manifest = p => `<?xml version="1.0" encoding="utf-8"?>
 <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/></Assets>
 </PackageManifest>`;
 
-/** @param packageJson its package.json, whose texts hold nothing XML would read @param code its only program, extension.js */
-export const vsix = (packageJson, code) => zip({
-  '[Content_Types].xml': TYPES, 'extension.vsixmanifest': manifest(JSON.parse(packageJson)),
-  'extension/package.json': packageJson, 'extension/extension.js': code,
+/** @param packageJson its package.json, whose texts hold nothing XML would read @param programs { name: text } of its .js files */
+export const vsix = (packageJson, programs) => zip({
+  '[Content_Types].xml': TYPES, 'extension.vsixmanifest': manifest(JSON.parse(packageJson)), 'extension/package.json': packageJson,
+  ...Object.fromEntries(Object.entries(programs).map(([name, text]) => [`extension/${name}`, text])),
 });

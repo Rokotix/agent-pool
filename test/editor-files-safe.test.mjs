@@ -98,8 +98,8 @@ test('copies and the record are for the user alone; the settings keep their mode
 test('disconnecting an editor that was never connected changes nothing', async () => {
   const text = withVariables([PROXY]);
   const world = editor(text);
-  const done = await world.ide.disconnect('vscode');
-  assert.deepEqual(done, { ok: true, log: ['VS Code was not connected by Agent Pool: nothing was changed.'] });
+  const { ok, log, stale } = await world.ide.disconnect('vscode');
+  assert.deepEqual([ok, log, stale], [true, ['VS Code was not connected by Agent Pool: nothing was changed.'], false]);
   assert.deepEqual([world.read(), world.backups(), world.state()], [text, [], null]);
 });
 

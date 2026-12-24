@@ -21,8 +21,8 @@ file is created.
 | Path | What it is |
 |---|---|
 | `src/server/` | Local HTTP server, started by `server.mjs`; see below |
-| `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors and sizes in `theme.css`), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
-| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs` and `download.cjs`), page bridge (`preload.cjs`) |
+| `src/ui/` | The single-page UI: `index.html`, its parts in `html/`, styles in `css/` (colors, text sizes and corners in `theme.css` only, dark and light, as in ops), scripts in `js/`. The server lists these files at start, so restart it after adding one or pulling |
+| `src/desktop/` | Desktop app shell (Electron): window and server child (`main.cjs`), its theme (`window-theme.cjs`), app menu (`menu.cjs`), port of the page (`ui-port.cjs`), updates (`updates.cjs`, on macOS `mac-update.cjs` and `download.cjs`), page bridge (`preload.cjs`) |
 | `build/` | App icon (`icon.png`, rendered from `assets/icon.svg`) |
 | `electron-builder.config.cjs` | Desktop build settings |
 | `engine/` | Vendored teamclaude runtime: `src/`, `claude-code/` plugin, `LICENSE`. See `engine/UPSTREAM.md` |
@@ -56,7 +56,7 @@ file is created.
 | `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `telegram-tabs.mjs`, `open-elsewhere.mjs`, `open-chats.mjs`, `open-sessions.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write, or only once they are opened again |
 | `reopen-chat.mjs`, `chat-process.mjs`, `chat-titles.mjs`, `editor-helper.mjs`, `vsix.mjs`, `../editor-helper/` | Opening an old chat again in its editor: asking for it, whether the chat is at rest, what its tab is called, installing the extension that does it, its package, the extension |
 | `remote.mjs`, `remote-*.mjs`, `cloudflared.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs` | Remote access, chats of other devices |
-| `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `jsonc.mjs`, `claude-app.mjs`, `claude-app-features.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
+| `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `window-switch.mjs`, `window-rest.mjs`, `jsonc.mjs`, `claude-app.mjs`, `claude-app-features.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
 
 ## Tests
@@ -211,11 +211,25 @@ Commands that would write outside this folder are refused in the UI: `run`, `att
 
 ## IDE setup
 
-Settings → Connect finds VS Code, Cursor, Windsurf, VSCodium and other VS Code based IDEs. **Connect**
+Settings → Connect lists the IDEs built on VS Code that are on this computer. `src/server/editor-scan.mjs` finds them by their
+`product.json` (its program, settings and extensions folders), in the usual install folders, on the PATH, and on a Mac wherever
+Spotlight knows an app, so one without a name in `editors.mjs` is found too. `AP_EDITOR_ROOTS` replaces those places: every test
+sets it, so that none finds a real editor. JetBrains IDEs run the `claude` of a terminal and have no such setting. **Connect**
 installs the Claude Code extension when it is missing and sets `claudeCode.environmentVariables` to
 `ANTHROPIC_BASE_URL=http://localhost:3466` in the IDE's `settings.json`, edited in place so comments
 survive. The previous proxy variables are saved in `data/ide-state.json` and a copy of the file in
-`data/ide-backups/`; **Disconnect** restores them. Reload the IDE window afterwards.
+`data/ide-backups/`; **Disconnect** restores them.
+
+It takes one press. The extension reads its variables for every chat it starts, so new chats are right at once. In VS Code and
+VSCodium a window with a chat from before, or that shows only the sign-in, loads itself again (`window-switch.mjs`): our small
+extension (`src/editor-helper/switch.js`) is put into the editor for as long as that takes, and a window goes once its chats
+rest and nobody touched it for a while, for an hour at most. Text typed and not sent is lost then, and so is the work of an
+agent of another extension (Copilot, Cline): nothing tells whether one is at work. The app asks in
+`data/switch/<IDE>/ask.json`, a window answers beside it under its process id. Just before it goes it looks at Claude's own list
+of chats once more, so that one that began meanwhile holds it back. Windows of another computer (SSH, containers) read the
+settings there and are left alone. The row says to reload the window once where it cannot be done: other editors, whose own
+agents would end with the window, Windows, and a window that still runs an older version of our extension. Only the IDE's
+default profile is connected, not one with settings of its own.
 
 The extension asks for a login on a computer that is signed out of Claude, though the proxy needs none. Connect asks the
 extension's own Claude Code (`auth status`, from 2.1.41), and when it is signed out adds `ANTHROPIC_AUTH_TOKEN=agent-pool`, a

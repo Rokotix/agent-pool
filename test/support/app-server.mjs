@@ -19,6 +19,7 @@ export function isolatedEnv(dir) {
   return {
     ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData'), XDG_CONFIG_HOME: join(home, '.config'),
     CLAUDE_CONFIG_DIR: join(dir, 'claude'), CODEX_HOME: join(dir, 'codex'),
+    AP_EDITOR_ROOTS: join(dir, 'programs'),               // never an editor of this computer
   };
 }
 

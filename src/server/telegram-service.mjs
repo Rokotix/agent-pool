@@ -9,11 +9,15 @@ import { demoChats } from './demo.mjs';
 import { createEditorHelper } from './editor-helper.mjs';
 import { PROGRAM } from './editor-program.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
-import { configuredPort, readConfig } from './pool-config.mjs';
-import { askIfUp, portOpen } from './proxy-status.mjs';
+import { listed } from './open-sessions.mjs';
+import { configuredPort } from './pool-config.mjs';
+import { poolSessions, poolSessionsForSure } from './pool-sessions.mjs';
+import { portOpen } from './proxy-status.mjs';
 import { createTap } from './tap.mjs';
 import { createTelegramHook } from './telegram-hook.mjs';
 import { createTelegram } from './telegram.mjs';
+import { createWindowRest } from './window-rest.mjs';
+import { createWindowSwitch } from './window-switch.mjs';
 
 const SCAN_MS = 3000;
 const CLAUDE_MODELS = ['Default', 'Opus', 'Sonnet', 'Haiku'].map(name => ({ value: name.toLowerCase(), name }));
@@ -26,7 +30,7 @@ export function createTelegramService({ ide, overview, pool }) {
   // The chats of the user's other devices (see tap.mjs).
   const tap = createTap({ wanted: () => telegram.linked, onAnswer: (chat, a) => telegram.answer(chat, a) });
   const chats = createChats({
-    getSessions: async () => (await askIfUp(await readConfig(), '/teamclaude/chats'))?.sessions || [],
+    getSessions: poolSessions,
     onUser: (chat, u) => telegram.said(chat, u),
     onAnswer: (chat, a) => telegram.answer(chat, a),
     onStep: (chat, s) => telegram.step(chat, s),
@@ -53,6 +57,9 @@ export function createTelegramService({ ide, overview, pool }) {
     dropWaiting: id => deliver.takeBack(id),
   });
   const helper = createEditorHelper({ dataDir: DATA_DIR, program: join(DATA_DIR, PROGRAM) });
+  // Also without Telegram, when nobody looks at the chats: it has its own, which tells nobody anything.
+  const quiet = createChats({ getSessions: poolSessionsForSure, onAnswer() {} });
+  const windows = createWindowSwitch({ helper, rest: createWindowRest({ openChats: { listed }, chats: quiet, looks: false }) });
   const deliver = createDeliver({
     dataDir: DATA_DIR, chats, telegram, helper, wrapTaken: () => hook.wrapTaken(), reaches: () => hook.reachesEditors(),
     async proxyPort() {
@@ -64,9 +71,10 @@ export function createTelegramService({ ide, overview, pool }) {
   setInterval(() => { if (telegram.linked) chats.scan().catch(() => {}); }, SCAN_MS).unref();
 
   return {
-    telegram, chats, tap, hook, deliver,
+    telegram, chats, tap, hook, deliver, windows,
     close() {
       telegram.close();
+      windows.stop();
       deliver.stop({ quit: true });
       hook.close();
     },

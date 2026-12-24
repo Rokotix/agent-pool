@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { placeEditor, PRODUCTS } from './support/made-up-editor.mjs';
 import { apiWorld, checkUnreadable } from './support/api-world.mjs';
 
 const ACTIONS = ['connect', 'disconnect'];
@@ -19,6 +20,8 @@ function userFolder(env) {
 
 // The extension must be there already: without it, connecting would run the editor's own program to install it.
 function editor({ env }) {
+  mkdirSync(env.AP_EDITOR_ROOTS);
+  placeEditor(env.AP_EDITOR_ROOTS, PRODUCTS.vscode);
   mkdirSync(join(env.HOME, '.vscode', 'extensions', 'anthropic.claude-code-1.0.0'), { recursive: true });
   mkdirSync(userFolder(env), { recursive: true });
   writeFileSync(join(userFolder(env), 'settings.json'), BEFORE);
@@ -51,9 +54,10 @@ async function checkBadBodies(w, action) {
 async function connectAndBack(w) {
   const file = join(userFolder(w.env), 'settings.json');
   const port = (await w.get('/api/ide')).body.port;
+  assert.deepEqual(await w.get('/api/ide/switching'), { status: 200, body: {} });
   const connected = await w.post('/api/ide/connect', { id: 'vscode' });
   assert.equal(connected.status, 200);
-  assert.deepEqual(Object.keys(connected.body), ['ok', 'log']);
+  assert.deepEqual(Object.keys(connected.body), ['ok', 'log', 'extension']);
   assert.equal(connected.body.log[0], 'Claude Code extension already installed (1.0.0).');
   const text = readFileSync(file, 'utf8');
   assert(text.includes('// mine'), 'the comment stays');

@@ -1,11 +1,13 @@
 // What runs in and beside the process of an open Claude Code chat: whether it can be ended without stopping any work.
 
 import { execFile } from 'node:child_process';
-import { readdir, stat } from 'node:fs/promises';
+import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const BETWEEN = 5;
+const SILENT_MS = 10 * 60_000;   // a turn that Codex wrote nothing of for longer is over, however it ended
+const TAIL = 256 * 1024;
 const FRESH_MS = 60_000;         // an agent of the chat wrote something this recently: it is at work
 
 /** Every process of this computer: Map of pid -> { parent, line }. Null when they cannot be listed. One that has ended
@@ -39,14 +41,32 @@ const isCommand = line => /^(\S*\/)?-?(sh|bash|zsh|fish)\s+(-\S+\s+)*-\w*c\s/.te
 /** Whether a Codex in an editor's window runs anything. At rest it has no process below it. @param host the window's process */
 export const codexRuns = (all, host) => [...all].some(([pid, { line }]) => /(^|[\\/])codex(\.exe)?["\s]/.test(line)
   && isUnder(all, pid, host) && [...all.keys()].some(id => isUnder(all, id, pid)));
-/** Whether any Codex of this computer wrote down something just now, also one that does not go through the pool. */
+/** Whether the last turn in a transcript of Codex is not over. One that nothing was heard of for long is. */
+async function turnGoesOn(file) {
+  try {
+    const { size, mtimeMs } = await stat(file);
+    if (Date.now() - mtimeMs > SILENT_MS) return false;
+    const h = await open(file, 'r');
+    try {
+      const from = Math.max(0, size - TAIL), { buffer, bytesRead } = await h.read(Buffer.alloc(size - from), 0, size - from, from);
+      const marks = buffer.toString('utf8', 0, bytesRead).match(/"type":"(task_started|task_complete|turn_aborted)"/g);
+      return !marks || marks.at(-1).includes('task_started');
+    } finally { await h.close(); }
+  } catch (e) { return e.code !== 'ENOENT'; }        // gone, or nobody knows
+}
+/** Whether any Codex of this computer is in a turn, or wrote down something just now, also one that does not go through the pool. */
 export async function codexWrites() {
   const root = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
   const days = [0, 1].map(ago => {                 // a chat stays in the folder of the day it began
     const d = new Date(Date.now() - ago * 86_400_000);
     return join(root, String(d.getFullYear()), ...[d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')));
   });
-  return (await Promise.all(days.map(fresh))).some(Boolean);
+  const working = async day => {
+    if (await fresh(day)) return true;
+    const names = await readdir(day).catch(() => []);
+    return (await Promise.all(names.map(name => turnGoesOn(join(day, name))))).some(Boolean);
+  };
+  return (await Promise.all(days.map(working))).some(Boolean);
 }
 
 /** Whether agents that the chat started in the background are at work. @param transcript the chat's own file */

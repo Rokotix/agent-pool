@@ -8,14 +8,18 @@ import { throwawayFolder } from './cleanup.mjs';
 
 const SYSTEM_PATH = ['/usr/bin', '/bin'];
 
-/** PATH becomes the home's own `bin` plus the system's tools: no editor or cloudflared of this computer is on it. */
+/**
+ * PATH becomes the home's own `bin` plus the system's tools, and editors are looked for in `programs` alone: no editor or
+ * cloudflared of this computer is found.
+ */
 export function ownHome() {
-  const home = throwawayFolder(), bin = join(home, 'bin');
+  const home = throwawayFolder(), bin = join(home, 'bin'), programs = join(home, 'Programs');
   mkdirSync(bin);
+  mkdirSync(programs);
   Object.assign(process.env, {
     HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData'), XDG_CONFIG_HOME: join(home, '.config'),
-    PATH: [bin, ...SYSTEM_PATH].join(delimiter),
+    AP_EDITOR_ROOTS: programs, PATH: [bin, ...SYSTEM_PATH].join(delimiter),
   });
   assert.equal(homedir(), home, 'the home of this process is the made-up one');
-  return { home, bin };
+  return { home, bin, programs };
 }

@@ -5,18 +5,13 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 
-const TYPES = { '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' };
+const SCRIPT = 'text/javascript; charset=utf-8';
+const TYPES = { '.css': 'text/css; charset=utf-8', '.js': SCRIPT, '.mjs': SCRIPT };
 const PART = /<!-- part: ([a-z-]+\.html) -->/g;
 
-// Fonts of the Rokotix design system, from node_modules so the app works offline.
-const FONTS = {
-  '/fonts/questrial-400.woff2': '@fontsource/questrial/files/questrial-latin-400-normal.woff2',
-  '/fonts/plex-sans-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2',
-  '/fonts/plex-sans-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2',
-  '/fonts/plex-sans-ext-400.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-400-normal.woff2',
-  '/fonts/plex-sans-ext-500.woff2': '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-500-normal.woff2',
-  '/fonts/plex-mono-400.woff2': '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2',
-};
+// The font of the page, from node_modules so the app works offline. css/theme.css says which letters are in which file.
+const FONTS = Object.fromEntries(['latin', 'latin-ext', 'vietnamese'].map(letters =>
+  [`/fonts/questrial-${letters}.woff2`, `@fontsource/questrial/files/questrial-${letters}-400-normal.woff2`]));
 
 const SVG_HEADERS = {
   'content-type': 'image/svg+xml',
@@ -72,8 +67,9 @@ export function createUiFiles({ root, token }) {
     if (!body) return missing(res, 'run npm install');
     reply(res, 200, { 'content-type': 'font/woff2', 'cache-control': 'max-age=86400' }, body);
   }
-  // The source logo is black; tint it so it shows on light and dark tab strips.
-  const favicon = svg => svg.replace(/fill:\s*#000000/g, 'fill: #c4643a').replace(/fill="#000000"/g, 'fill="#c4643a"');
+  // The source logo is black; on a dark tab strip it is white.
+  const DARK_TABS = '<style>@media (prefers-color-scheme: dark) { path { fill: white } }</style>';
+  const favicon = svg => svg.replace(/<svg[^>]*>/, tag => tag + DARK_TABS);
 
   return async function serveUiFile(req, res, path) {
     if (req.method !== 'GET') return false;

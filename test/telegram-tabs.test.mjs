@@ -14,8 +14,8 @@ before(async () => {
   a = await app(tg, { from: 'claude-vscode' });
 });
 after(stopAll);
-// Loaded into the app under test: an editor's own program is noted and replaced by one that does nothing. findCli() looks in
-// /Applications whatever the home is, so without this a test that connects an editor would run the real one.
+// Loaded into the app under test: an editor's own program is noted and replaced by one that does nothing. The PATH is
+// the real one here, so without this a test that connects an editor would run what it finds there.
 const GUARD = `import childProcess from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';

@@ -13,9 +13,10 @@
 import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXTENSION_ID, findExtension, installExtension } from './editor-extension.mjs';
+import { processes } from './chat-process.mjs';
+import { EXTENSION_ID, ensureExtension, findExtension } from './editor-extension.mjs';
 import { settleSignIn, signedIn, signInNote, signInState, withoutPlaceholder } from './editor-sign-in.mjs';
-import { IDES, SUPPORTED, findCli, runningApps, userDir } from './editors.mjs';
+import { SUPPORTED, allEditors, isRunning, userDir } from './editors.mjs';
 import { KEY, atomicWrite, backup, describe, readSettings, writeTarget } from './editor-settings.mjs';
 import { wrapFailure, wrapOne } from './editor-wrapper.mjs';
 import { parseValue, scan, setMember } from './jsonc.mjs';
@@ -25,7 +26,8 @@ export { EXTENSION_ID, SUPPORTED };
 const MANAGED = new Set(['ANTHROPIC_BASE_URL', 'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy',
   'NO_PROXY', 'no_proxy', 'NODE_EXTRA_CA_CERTS']);
 
-export function createIde({ dataDir, port: getPort }) {
+/** @param switching (id) => how far the open windows of an editor are with a change, from createWindowSwitch() */
+export function createIde({ dataDir, port: getPort, switching = () => null }) {
   const stateFile = join(dataDir, 'ide-state.json');
   const loadState = async () => {
     try { return JSON.parse(await readFile(stateFile, 'utf8')) || {}; } catch { return {}; }
@@ -35,28 +37,36 @@ export function createIde({ dataDir, port: getPort }) {
     await chmod(stateFile, 0o600).catch(e => { if (e.code !== 'ENOENT') throw e; });
     await writeFile(stateFile, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
   };
-  const byId = id => {
-    const ide = IDES.find(i => i.id === id);
+  /** Those a scan finds, and those that were connected and are found no longer: they can still be disconnected. */
+  const editors = async () => {
+    const [found, saved] = await Promise.all([allEditors(), loadState()]);
+    // Two unknown ones can have names so alike that they share an id: it belongs to the one that was connected.
+    const those = found.filter(({ id, dir }) => !saved[id]?.editor || saved[id].editor.dir === dir);
+    const gone = Object.entries(saved).filter(([id, { editor }]) => editor && !those.some(ide => ide.id === id));
+    return [...those, ...gone.map(([id, { editor }]) => ({ ...editor, id, cli: null, program: null, root: null }))];
+  };
+  const byId = async id => {
+    const ide = (await editors()).find(i => i.id === id);
     if (!ide) throw new Error(`Unknown IDE: ${id}`);
     return ide;
   };
 
   async function list() {
     const port = await getPort();
-    const [ps, saved] = await Promise.all([runningApps(), loadState()]);
+    const [here, all, saved] = await Promise.all([editors(), processes(), loadState()]);
     const out = [];
-    for (const ide of IDES) {
-      const { cli, app } = findCli(ide);
-      const hasDir = existsSync(userDir(ide));
-      if (!cli && !hasDir) continue;
+    for (const ide of here) {
+      const isHere = !!(ide.program || ide.cli);
+      if (!isHere && !existsSync(userDir(ide))) continue;
       let cur, error = null;
       try { cur = await readSettings(ide); } catch (e) { error = `settings.json could not be read: ${e.message}`; }
       if (cur?.problem) error = cur.problem;
-      const extension = await findExtension(ide.ext);
       const d = cur && !cur.problem ? describe(cur.entries, port) : { state: 'none', text: '—' };
+      // Only its settings are left. Elsewhere than on a Mac it can also be where nobody looked, such as a portable copy.
+      if (!isHere && process.platform === 'darwin' && !saved[ide.id] && d.state !== 'connected') continue;
+      const extension = await findExtension(ide.ext);
       out.push({
-        id: ide.id, name: ide.name, cli: !!cli,
-        running: !!app && ps.includes(app + '/'),
+        id: ide.id, name: ide.name, cli: !!ide.cli, running: isRunning(ide, all), switching: switching(ide.id),
         extension: extension?.version ?? null,
         signIn: d.state === 'connected' ? await signInState(extension, cur.entries) : null,
         settingsPath: join(userDir(ide), 'settings.json'),
@@ -66,37 +76,15 @@ export function createIde({ dataDir, port: getPort }) {
     return { port, ides: out, supported: SUPPORTED };
   }
 
-  /** @returns what findExtension() gives, or null when it is not installed and could not be */
-  async function ensureExtension(ide, log) {
-    const installed = await findExtension(ide.ext);
-    if (installed) {
-      log.push(`Claude Code extension already installed (${installed.version}).`);
-      return installed;
-    }
-    const { cli } = findCli(ide);
-    if (!cli) {
-      log.push(`Claude Code extension is not installed and the ${ide.name} command line was not found: `
-        + `install "${EXTENSION_ID}" from the Extensions panel.`);
-      return null;
-    }
-    log.push(`$ ${ide.bin} --install-extension ${EXTENSION_ID}`);
-    const r = await installExtension(cli);
-    if (r.out) log.push(r.out);
-    if (!r.ok) {
-      log.push('Could not install the extension automatically: '
-        + `install "${EXTENSION_ID}" from the ${ide.name} Extensions panel.`);
-    }
-    return findExtension(ide.ext);
-  }
-
+  /** @returns { ok, log, ide, extension: whether it is there, stale: whether something can be open that began before } */
   async function connect(id) {
-    const ide = byId(id), port = await getPort();
+    const ide = await byId(id), port = await getPort();
     if (!port) throw new Error('No proxy port in the config.');
     const log = [];
     await writeTarget(ide);                   // refused before anything is installed or written
     const early = await readSettings(ide);              // settings that are refused: nothing is done at all
     if (early.problem) throw new Error(early.problem);
-    const extension = await ensureExtension(ide, log);
+    const before = await findExtension(ide.ext), extension = await ensureExtension(ide, log);
     // Asked before the file is read to be changed: an answer can take a while.
     const known = await signedIn(extension, (await readSettings(ide)).entries || []);
 
@@ -106,7 +94,8 @@ export function createIde({ dataDir, port: getPort }) {
     // Keep the first snapshot: reconnecting must not overwrite the values from before Agent Pool.
     if (!state[ide.id]) {
       const previous = cur.entries ? cur.entries.filter(e => MANAGED.has(e?.name)) : null;
-      state[ide.id] = { previous, keyExisted: !!cur.entries, at: new Date().toISOString() };
+      const { name, bin, dir, ext } = ide;
+      state[ide.id] = { previous, keyExisted: !!cur.entries, at: new Date().toISOString(), editor: { name, bin, dir, ext } };
     }
     const keep = (cur.entries || []).filter(e => !MANAGED.has(e?.name));
     const next = settleSignIn(known, [...keep, { name: 'ANTHROPIC_BASE_URL', value: `http://localhost:${port}` }]);
@@ -120,18 +109,18 @@ export function createIde({ dataDir, port: getPort }) {
     const note = signInNote(cur.entries || [], next);
     if (note) log.push(note);
     if (bak) log.push(`Backup of the previous file: ${bak}`);
-    return { ok: true, log };
+    return { ok: true, log, ide, extension: !!extension, stale: !!before && text !== cur.text };
   }
 
   async function disconnect(id) {
-    const ide = byId(id);
+    const ide = await byId(id);
     const cur = await readSettings(ide);
     if (cur.problem) throw new Error(cur.problem);
     const state = await loadState();
     const snap = state[ide.id];
     // Without a record, an editor that points at this pool is still taken off it; any other is left as it is.
     if (!snap && describe(cur.entries, await getPort()).state !== 'connected') {
-      return { ok: true, log: [`${ide.name} was not connected by Agent Pool: nothing was changed.`] };
+      return { ok: true, log: [`${ide.name} was not connected by Agent Pool: nothing was changed.`], ide, stale: false };
     }
     await writeTarget(ide);
     const ours = e => (snap ? MANAGED.has(e?.name) : e?.name === 'ANTHROPIC_BASE_URL');
@@ -148,7 +137,7 @@ export function createIde({ dataDir, port: getPort }) {
       ? `Restored the previous settings in ${cur.path}: ${snap.previous.map(e => e.name).join(', ')}`
       : `Removed Agent Pool from ${cur.path}.`];
     if (bak) log.push(`Backup of the file before this change: ${bak}`);
-    return { ok: true, log };
+    return { ok: true, log, ide, stale: text !== cur.text };
   }
 
   /**
@@ -158,7 +147,7 @@ export function createIde({ dataDir, port: getPort }) {
    */
   async function wrap(program, ours, onFailure = () => {}) {
     const port = await getPort(), state = await loadState(), taken = [];
-    for (const ide of IDES) {
+    for (const ide of await editors()) {
       try {
         if (await wrapOne({ ide, dataDir, port, program, ours, connected: !!state[ide.id] })) taken.push(ide.name);
       } catch (e) {
@@ -170,7 +159,14 @@ export function createIde({ dataDir, port: getPort }) {
     return taken;
   }
 
-  return { list, connect, disconnect, wrap };
+  // One change at a time: each reads what is saved, and writes it anew.
+  let last = Promise.resolve();
+  const inTurn = change => id => {
+    const done = last.then(() => change(id));
+    last = done.catch(() => {});
+    return done;
+  };
+  return { list, connect: inTurn(connect), disconnect: inTurn(disconnect), wrap };
 }
 
 // exported for tests

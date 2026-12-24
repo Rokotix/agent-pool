@@ -18,28 +18,30 @@ const beforeLinking = t => `Once linked, you can also answer the prompts of agen
   hooks to ~/.claude/settings.json${t.setsEditors ? EDITOR_SETTING : ''}. Copies are kept, and all of it is removed when you
   disconnect. <b>Whoever controls your Telegram account can do the same</b>, so turn on two-step verification there.`;
 
-const tokenView = t => `<ol class="tgsteps">
+const frame = (rows, title = '') => `<section class="csect">${title && `<h4 class="shead">${title}</h4>`}${rows}</section>`;
+
+const tokenView = t => `${frame(`<ol class="tgsteps">
     <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>
       and send <b>/newbot</b>.</li>
     <li>Copy the token it gives you and paste it here.</li></ol>
   <div class="tgrow"><input id="tgToken" type="password" placeholder="123456789:AAE…" autocomplete="off" aria-label="Bot token">
-    <button class="primary" data-tg="connect">Connect</button></div>
+    <button class="primary" data-tg="connect">Connect</button></div>`)}
   ${hint(`Once linked, the answers of all chats in the pool are sent to your own bot; you can choose which, or turn it off.
     They leave this computer and pass through Telegram's servers, code included.`)}
   ${hint(beforeLinking(t))}`;
 
-const waitingView = t => `<div class="rm-status"><span class="spin"></span>
+const waitingView = t => `${frame(`<div class="rm-status"><span class="spin"></span>
     <span>Waiting for you to open <b>@${esc(t.bot)}</b> with this link and press Start</span></div>
-  <div class="tgrow" style="margin-top:12px"><button class="primary" data-tg="open">Open Telegram</button>
+  <div class="tgrow"><button class="primary" data-tg="open">Open Telegram</button>
     <button data-tg="copy">Copy link</button><span class="spacer"></span>
-    <button class="ghost" data-tg="disconnect">Cancel</button></div>
+    <button class="ghost" data-tg="disconnect">Cancel</button></div>`)}
   ${hint(`The link is needed: opening the bot by hand and pressing Start is not enough.
     Telegram on your phone? Send yourself the link and open it there.
     Only the first person to use it is linked.`)}`;
 
 // A row with a switch. `attribute` says which one it is.
-const switchRow = (t, { title, note, attribute, on, label = title, more = '', tip = '' }) =>
-  `<div class="tgchat" ${more}><div><b ${tip}>${title}</b><small>${note}</small></div>
+const switchRow = (t, { title, note, attribute, on, label = title, tip = '' }) =>
+  `<div class="tgchat"><div><b ${tip}>${title}</b><small>${note}</small></div>
     <label class="switch"><input type="checkbox" ${attribute} aria-label="${label}" ${on ? 'checked' : ''} ${t.demo ? 'disabled' : ''}>
       <span></span></label></div>`;
 
@@ -69,8 +71,7 @@ function statusRow(t) {
 function sendRow(t) {
   let note = 'Off. Nothing is sent';
   if (t.send) note = t.all ? 'Every finished answer is sent to your bot' : 'Answers of the chats chosen below are sent';
-  const more = 'style="margin-top:12px"';
-  return switchRow(t, { title: 'Send answers to Telegram', note, attribute: 'data-tgsend', on: t.send, more });
+  return switchRow(t, { title: 'Send answers to Telegram', note, attribute: 'data-tgsend', on: t.send });
 }
 const allRow = t => switchRow(t, {
   title: 'All chats', note: 'New ones too', attribute: 'data-tgall', label: 'Follow all chats', on: t.send && t.all,
@@ -84,11 +85,9 @@ const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="
 const setupProblem = t => (t.setupProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working yet:</b> ${esc(t.setupProblem)} Agent Pool tries again every minute.</div>` : '');
 
-const linkedView = t => `${statusRow(t)}${setupProblem(t)}${editorProblem(t)}${sendRow(t)}
-  <h4 class="shead">Chats in the pool</h4>
-  ${allRow(t)}${chatRows(t)}
-  <h4 class="shead">Also send</h4>
-  ${optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name')}`;
+const linkedView = t => frame(statusRow(t) + setupProblem(t) + editorProblem(t) + sendRow(t))
+  + frame(allRow(t) + chatRows(t), 'Chats in the pool')
+  + frame(optionRow(t, 'alerts', 'Quota alerts', 'Nearly out, out and reset, with the account name'), 'Also send');
 
 export function telegramHtml(t) {
   if (t.linked || t.demo) return errorBox(t) + linkedView(t);

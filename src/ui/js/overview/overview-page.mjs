@@ -31,7 +31,7 @@ function stoppedNotice(s) {
 function servingBlock(a, showProvider) {
   const q = a.quota || {}, name = esc(a.name);
   const at = a.live?.lastUsed;
-  return `<div class="sect servingnow"><h4>Serving now${showProvider ? ` · ${providerName(a)}` : ''}</h4>
+  return `<div class="sect"><h4>Serving now${showProvider ? ` · ${providerName(a)}` : ''}</h4>
     <div class="cur-top"><button class="cur-name" data-pick="${esc(keyOf(a))}" title="${name}">${name}</button>${modelChips(a)}
       <small>${at ? fmtAgo(at) : ''}</small></div>
     ${quotaBlock('5-hour session', q.h5, q.h5Reset)}${quotaBlock('Week', q.d7, q.d7Reset)}</div>`;
@@ -42,7 +42,7 @@ function servingHtml(stopped) {
   if (state.up && using.length) return using.map(a => servingBlock(a, using.length > 1)).join('');
   let why = 'The proxy is off.';
   if (state.up) why = stopped.size ? 'Stopped.' : 'No account in use yet.';
-  return `<div class="sect servingnow"><h4>Serving now</h4><div class="sempty">${why}</div></div>`;
+  return `<div class="sect"><h4>Serving now</h4><div class="sempty">${why}</div></div>`;
 }
 
 const tile = (value, label, more = '') => `<div class="tile"><b${more}>${value}</b><span>${label}</span></div>`;

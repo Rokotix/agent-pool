@@ -11,6 +11,7 @@ const { join } = require('node:path');
 const { setMenu } = require('./menu.cjs');
 const { pickPort } = require('./ui-port.cjs');
 const updates = require('./updates.cjs');
+const { background, followTheme } = require('./window-theme.cjs');
 
 const ROOT = join(__dirname, '..', '..');
 const SERVER = join(ROOT, 'src', 'server', 'server.mjs');
@@ -106,7 +107,7 @@ function createWindow() {
     // One fixed size; shorter only where the screen is, since it cannot be resized to fit.
     width: 480, height: Math.min(860, screen.getPrimaryDisplay().workAreaSize.height),
     resizable: false, maximizable: false, fullscreenable: false,
-    backgroundColor: '#14161a', title: 'Agent Pool', show: false,
+    backgroundColor: background(), title: 'Agent Pool', show: false,
     icon: existsSync(join(ROOT, 'build', 'icon.png')) ? join(ROOT, 'build', 'icon.png') : undefined,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -131,6 +132,7 @@ const fromUi = e => !!serverUrl && e.senderFrame?.url?.startsWith(serverUrl);
 ipcMain.handle('ap:info', e => fromUi(e) ? { version: app.getVersion(), platform: process.platform, ...updates.state() } : null);
 ipcMain.handle('ap:check', e => fromUi(e) ? updates.check(false) : null);
 ipcMain.handle('ap:install', e => fromUi(e) ? updates.install() : null);
+followTheme({ fromUi, getWindow: () => win });
 
 app.on('second-instance', () => {
   if (!win) return;

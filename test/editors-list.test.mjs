@@ -46,7 +46,7 @@ test('an editor is listed with its extension, file and whether it can be restore
   assert.equal((await one(ide, id)).restorable, true);
   const all = await ide.list();
   assert.deepEqual([all.port, all.supported], [PORT, SUPPORTED]);
-  assert.equal(await one(ide, 'kiro'), undefined, 'no settings folder and no program: not listed');
+  assert.deepEqual(all.ides.map(i => i.id), [id], 'what is not on this computer is not listed');
 });
 
 test('a broken file is named in the list', async () => {
@@ -54,8 +54,8 @@ test('a broken file is named in the list', async () => {
   assert.match((await one(ide, id)).error, /^settings\.json could not be read: /);
 });
 
-// Trae is used because it is unlikely to be installed here; its program is a made-up one on PATH.
-const trae = existsSync('/Applications/Trae.app') || process.platform === 'win32' ? 'a real Trae would be run' : false;
+// Its program is a made-up one on PATH.
+const trae = process.platform === 'win32' && 'a script stands in for the program';
 const program = (bin, script) => writeFileSync(join(bin, 'trae'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
 
 test('a missing extension is installed with the editor\'s own program', { skip: trae }, async () => {

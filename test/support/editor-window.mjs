@@ -19,6 +19,7 @@ export const later = ms => { skew += ms; };
 globalThis.setTimeout = (fn, ms, ...rest) => realTimeout(fn, ms >= 400 ? ms / 40 : ms, ...rest);
 Module._load = function load(request, parent, ...rest) {
   if (request === 'vscode') return current;
+  if (request === './package.json' && parent?.filename === SOURCE) return { agentPool: { folder: current.switches } };
   if (request === 'node:child_process' && parent?.filename === SOURCE) return { execFile: ioreg };
   return realLoad.call(this, request, parent, ...rest);
 };
@@ -47,7 +48,8 @@ async function until(check, what) {
 
 /** Editor groups with tabs. A chat is { tab }, or null while it is only in the side bar. */
 function editor() {
-  const world = { looks: 0, opened: [], closed: [], shown: [], chats: {}, onOpen: null, closes: true, asked: 0, reloads: 0, idleMs: 3_600_000 };
+  const world = { looks: 0, opened: [], closed: [], shown: [], chats: {}, onOpen: null,
+    closes: true, asked: 0, reloads: 0, idleMs: 3_600_000 };
   const groups = [1, 2].map(viewColumn => ({ viewColumn, tabs: [], activeTab: undefined }));
   const tabGroups = { all: groups, activeTabGroup: groups[0], close };
   const show = tab => {
@@ -94,11 +96,12 @@ function editor() {
 }
 
 /** An editor with the extension in it, quiet for long enough, and the folder Agent Pool asks in. */
-export function start(t, { setting } = {}) {
+export function start(t, { setting, remoteName } = {}) {
   const dir = throwawayFolder(), asks = join(dir, 'reopen'), list = join(dir, 'chat.json'), world = editor();
   mkdirSync(asks);
   writeFileSync(list, JSON.stringify({ status: 'idle' }));
   const program = setting === undefined ? join(dir, 'claude-in-editor.sh') : setting && join(dir, setting);
+  Object.assign(world, { switches: join(dir, 'switch'), env: { appRoot: dir, remoteName } });
   world.debug = { activeDebugSession: undefined };
   world.tasks = { taskExecutions: [] };
   world.hotExit = 'onExit';
@@ -149,7 +152,7 @@ export function start(t, { setting } = {}) {
     assert.equal(said.n, over.n ?? n);
     return said.result;
   };
-  return { world, list, asks, answerFile, ask, write, answer, looked, other };
+  return { world, dir, list, asks, answerFile, ask, write, answer, looked, other };
 }
 
 /** A chat with a tab in the second column, behind another tab, while a file is in front in the first one. */

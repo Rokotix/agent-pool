@@ -1,48 +1,20 @@
 /* Settings, Routes. */
 
-.route {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 10px;
-  align-items: center;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
-}
-.route b { font-weight: 600; }
-.route code { margin-right: 4px; }
+#routeList { max-height: 210px; margin-bottom: 12px; overflow-y: auto; }
+.route { grid-template-columns: 140px minmax(0, 1fr) auto; }
+.route b { overflow: hidden; text-overflow: ellipsis; }
+.route code { margin-right: 4px; overflow-wrap: anywhere; }
 .route .accs {
-  color: var(--muted);
-  font-size: var(--text-small);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--color-text-muted);
+  font-size: var(--text-micro);
 }
-.radd {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-radius: var(--corner);
-  border: 0;
-  background: var(--bg);
-  padding: 14px;
-}
-.radd-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
+.route .more { cursor: help; color: var(--color-text-secondary); }
+.radd-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 .radd-row input { flex: 1; }
-.radd-row small { color: var(--muted); font-size: var(--text-small); }
-.radd-title {
-  font: 400 var(--text-small)/1.4 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: var(--muted);
-}
-#routeList { max-height: 210px; overflow-y: auto; }
-.route > div { min-width: 0; }
-.route .more { cursor: help; color: var(--accent); }
+.radd-row small { color: var(--color-text-muted); font-size: var(--text-micro); }
 
-/* Fields inside an Ink box sit on Surface again */
-.radd input, .radd select { background: var(--panel); }
+/* The list takes the height the rest of the page leaves free */
+.radd .picker-list { height: max(196px, calc(100vh - 560px)); }

@@ -1,4 +1,4 @@
-// The short message at the bottom right, and copying, which reports through it.
+// The short message at the top right, and copying, which reports through it.
 
 import { $ } from './dom.mjs';
 

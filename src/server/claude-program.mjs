@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 const WIN = process.platform === 'win32';
+const EDITORS = ['.vscode', '.cursor', '.windsurf', '.vscode-insiders', '.vscode-oss', '.antigravity'];
 
 /** The path of the program, or null. Looked for each time: an update of the extension moves it. */
 export function findClaude() {
@@ -13,8 +14,10 @@ export function findClaude() {
   const dirs = [...(process.env.PATH || '').split(delimiter), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
     ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])];
   for (const d of dirs) if (d && existsSync(join(d, bin))) return join(d, bin);
-  // The IDE extension brings its own.
-  for (const e of ['.vscode', '.cursor', '.windsurf', '.vscode-insiders', '.vscode-oss', '.antigravity']) {
+  // The extension of an editor brings its own. Those known by name first, then any other editor that has it.
+  let hidden = [];
+  try { hidden = readdirSync(home).filter(n => n.startsWith('.') && !EDITORS.includes(n)).sort(); } catch { /* only those known by name */ }
+  for (const e of [...EDITORS, ...hidden]) {
     const root = join(home, e, 'extensions');
     let names = [];
     try { names = readdirSync(root).filter(n => n.startsWith('anthropic.claude-code-')); } catch { continue; }

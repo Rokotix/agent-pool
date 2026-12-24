@@ -1,51 +1,39 @@
-/* Buttons: caps. Primary is Lime, secondary Paper at 8 %. */
+/* Buttons. Primary is black on white or white on black, at most one per part. Danger only asks for the last yes. */
 
 button {
   cursor: pointer;
   white-space: nowrap;
-  font: 500 var(--text-small)/1 var(--sans);
-  text-transform: uppercase;
-  letter-spacing: .06em;
-  border: 0;
-  border-radius: var(--corner);
-  padding: 0 14px;
   height: 32px;
-  background: var(--hover);
-  color: var(--ink);
-  transition: background .2s ease, color .2s ease, transform .2s ease;
+  padding: 0 12px;
+  font: var(--text-mini)/1 var(--font-sans);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  color: var(--color-text);
+  transition: background var(--motion), border-color var(--motion), color var(--motion);
 }
-button:hover { background: var(--hover2); }
-button:active { background: var(--press); }
-button.primary { background: var(--accent); color: var(--on-accent); }
-button.primary:hover:not(:disabled) { background: var(--accent); transform: translateY(-1px); }
-button.primary:active { transform: none; opacity: .85; }
-button.ghost { background: transparent; color: var(--muted); }
-button.ghost:hover { background: var(--hover); color: var(--ink); }
-button.danger { background: var(--panel); color: var(--bad); }
-button.danger:hover { background: var(--hover); }
-button:disabled { cursor: default; opacity: .4; }
+button:hover:enabled { border-color: var(--color-line-hover); background: var(--color-control-hover); }
+button:disabled { cursor: default; opacity: .5; }
+button.primary { border-color: transparent; background: var(--color-brand); color: var(--color-on-brand); }
+button.primary:hover:enabled { border-color: transparent; background: var(--color-brand-hover); }
+button.ghost { border-color: transparent; background: transparent; color: var(--color-text-secondary); }
+button.ghost:hover:enabled { border-color: transparent; background: var(--color-control-hover); color: var(--color-text); }
+button.danger, button.danger:hover:enabled { color: var(--color-danger); }
 
 /* A button with only an icon */
 .iconbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   padding: 0;
   width: 32px;
-  height: 32px;
-  border-radius: var(--corner);
+  border-color: transparent;
   background: transparent;
-  color: var(--muted);
-  text-transform: none;
+  color: var(--color-text-muted);
 }
-.iconbtn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
-.iconbtn svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.5;
-}
-.iconbtn.power-on {
-  color: var(--accent);
-  background: var(--hover);
-  border: 0;
-}
+.iconbtn:hover:enabled { border-color: transparent; color: var(--color-text); }
+.iconbtn svg { width: 16px; height: 16px; stroke-width: var(--icon-stroke); }
+
+/* Turned on */
+.iconbtn.power-on { background: var(--color-selected); color: var(--color-text); }

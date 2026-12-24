@@ -113,7 +113,7 @@ function finish(ok, error) {
   wizard.failed = !ok;
   const added = (wizard.out.match(/(?:Added|Updated|Imported|Saved)[^\n]*/i) || [])[0] || '';
   $('#wzIco').textContent = ok ? '✓' : '✕';
-  $('#wzIco').style.color = ok ? 'var(--ok)' : 'var(--bad)';
+  $('#wzIco').className = ok ? 'big-ico' : 'big-ico bad';
   $('#wzTitle').textContent = ok ? 'Account added' : 'Could not add the account';
   $('#wzMsg').textContent = ok ? added : (error || 'See the details below.');
   $('#wzLog2').hidden = ok;
