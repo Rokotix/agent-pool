@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 
 const listeners = {}, listen = (type, fn) => { listeners[type] = fn; };
 const classes = () => ({ add() {}, remove() {}, toggle() {}, contains: () => false });
-const TOP = 100, areaOf = i => ({ top: TOP + i * 88, bottom: TOP + i * 88 + 80 });
+const TOP = 100;
+let scrolled = 0;
+const areaOf = i => ({ top: TOP + i * 88 - scrolled, bottom: TOP + i * 88 + 80 - scrolled });
 const cards = [0, 1, 2, 3].map(i => {
   const card = { dataset: { i: String(i) }, marks: new Set(), getBoundingClientRect: () => areaOf(i) };
   card.classList = { add: name => card.marks.add(name), remove: (...names) => names.forEach(name => card.marks.delete(name)) };
@@ -12,14 +14,17 @@ const cards = [0, 1, 2, 3].map(i => {
   return card;
 });
 const marked = () => cards.filter(card => card.marks.has('drop-before') || card.marks.has('drop-after'));
-const plain = { addEventListener: listen, classList: classes(), dataset: {}, style: {} };
+const panel = {}, plain = {
+  getBoundingClientRect: () => ({ bottom: TOP - 4 }), parentElement: panel,
+  addEventListener: listen, classList: classes(), dataset: {}, style: {}, textContent: '',
+};
 globalThis.document = {
   addEventListener: listen, querySelector: () => plain,
   querySelectorAll: selector => (selector.includes('drop-') ? marked() : cards),
 };
 globalThis.TOKEN = 'made-up';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
-const names = ['a', 'b', 'c', 'd'];
+let names = ['a', 'b', 'c', 'd'];
 const saved = [];
 globalThis.fetch = async (path, options) => {
   if (path === '/api/accounts/order') saved.push(JSON.parse(options.body).accounts.map(a => a.name).join(''));
@@ -65,11 +70,45 @@ test('between two cards it goes between them, and near its own place it stays', 
 
 test('every place can be reached from every other', () => {
   const areas = names.map((_, i) => areaOf(i));
-  for (const from of names.keys()) for (const to of names.keys()) assert.equal(placeAt(areas, from, areas[to].top + 40), to);
+  for (const from of names.keys()) for (const to of names.keys()) assert.equal(placeAt(areas, from, areas[to].top + 40, TOP - 4), to);
 });
 
 test('what is dragged over the page otherwise is left alone', () => {
   let stopped = false;
   for (const type of ['dragover', 'drop']) listeners[type]({ clientY: 0, preventDefault() { stopped = true; } });
   assert.equal(stopped, false);
+});
+
+test('in a list that is scrolled, over it is the top as well, and that comes into sight', async () => {
+  scrolled = 200;                       // the first two cards are behind what is over the list
+  for (const y of [0, 20, TOP - 5]) {
+    panel.scrollTop = 200;
+    assert.deepEqual(await drag(3, y), { saved: 'dabc', line: 'drop-before|||' }, `let go at ${y}`);
+    assert.equal(panel.scrollTop, 0);
+  }
+  panel.scrollTop = 200;
+  assert.equal((await drag(3, areaOf(2).top + 40)).saved, 'abdc');
+  assert.equal(panel.scrollTop, 200, 'inside the list it stays where it is');
+  scrolled = 0;
+});
+
+test('Escape, or letting go outside the window, changes nothing', async () => {
+  await loadOverview();
+  saved.length = 0;
+  listeners.dragstart(event({ target: cards[2] }));
+  listeners.dragover(event({ clientY: 0 }));
+  listeners.dragend(event());
+  assert.deepEqual([saved, isDragging(), marked()], [[], false, []]);
+});
+
+test('accounts that changed during the drag: nothing is moved, and it is said', async () => {
+  await loadOverview();
+  saved.length = 0;
+  listeners.dragstart(event({ target: cards[3] }));
+  names = ['a', 'c', 'd'];
+  await loadOverview();
+  listeners.drop(event({ clientY: 0 }));
+  assert.deepEqual([saved, isDragging()], [[], false]);
+  assert.match(plain.textContent, /changed meanwhile/);
+  names = ['a', 'b', 'c', 'd'];
 });
