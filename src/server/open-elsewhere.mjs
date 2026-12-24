@@ -10,12 +10,10 @@ export function createOpenElsewhere({ chats, telegram, openChats, reachable }) {
       + 'Nothing was stopped. Send this again when it has answered.');
   }
   return {
+    /** Open in an editor since before messages could get in there: once it is opened again, they do. */
+    fromBefore: (chat, state) => state === 'open' && chat.where === 'IDE' && reachable(),
     /** @param over () => whether the message was dropped meanwhile */
     async ask(chat, msg, state, over) {
-      if (state === 'open' && chat.where === 'IDE' && reachable()) {
-        throw new Error('this chat was opened in the editor before Telegram could reach it. Close its tab and open it again, '
-          + 'or reload the window, then send this again. That is needed only once.');
-      }
       if (state === 'open') await refuseAtWork(chat.id);
       if (!over()) telegram.offer(chat, msg, { open: state === 'open' });
     },

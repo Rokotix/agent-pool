@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { CHAT, agent, fake, find, openChat, refuse, say, sleep, tap, until } from './support/telegram-window.mjs';
+import { CHAT, agent, fake, find, openChat, refuse, say, sleep, tap, tg, until } from './support/telegram-window.mjs';
 
 const { split } = await import('../src/server/telegram.mjs');      // after the made-up Telegram: its address is read when this loads
 const STOP = `x:${createHash('sha256').update(CHAT.id).digest('hex').slice(0, 12)}`;
@@ -31,6 +31,7 @@ test('pressed while the app was off, it stops nothing, and says so', async () =>
 });
 
 test('with writing to agents off, it stops nothing', async () => {
+  await tg.setOptions({ control: false });
   tap(1, STOP);
   await until('the answer', () => answers().length);
   await sleep(100);

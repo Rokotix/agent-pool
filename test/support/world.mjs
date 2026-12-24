@@ -91,7 +91,7 @@ export async function agentWorld(t, { control = true, tunnel = false } = {}) {
   world.editor = options => openEditor(world, options);
   world.terminal = (...args) => openTerminal(world, ...args);
   await link(world);
-  if (control) await world.app.api('/api/telegram/options', { control: true });
+  if (!control) await world.app.api('/api/telegram/options', { control: false });
   return world;
 }
 

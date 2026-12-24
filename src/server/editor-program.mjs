@@ -15,7 +15,7 @@ export const PROGRAM = WIN ? 'claude-in-editor.exe' : 'claude-in-editor.sh';
 
 const q = s => `'${String(s).replace(/'/g, "'\\''")}'`;
 const shell = (js, sock) => `#!/bin/sh
-# Written by Agent Pool (Settings > Telegram > Send messages to agents): lets messages from Telegram into the
+# Written by Agent Pool (Settings > Telegram): lets messages from Telegram into the
 # chat that is open in the editor. Set as claudeCode.claudeProcessWrapper; without Agent Pool it only starts Claude Code.
 case " $* " in *" --input-format stream-json "*) ;; *) exec "$@" ;; esac
 [ -x ${q(process.execPath)} ] && [ -f ${q(js)} ] || exec "$@"

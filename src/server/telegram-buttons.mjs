@@ -27,12 +27,12 @@ export function createButtons(t) {
     p: (key, arg, data) => ({ notice: t.prompts.press(data) }),
     q: (key, arg, data) => ({ notice: t.prompts.press(data) }),
     r(key) {
-      if (!link.cfg.control) return { notice: 'Writing to agents is off. Turn it on in Agent Pool.' };
+      if (!link.cfg.control) return { notice: 'Writing to agents is off. Open Agent Pool again to turn it on.' };
       const m = t.held.take(key);
       return send(m, m?.chat);
     },
     async s(key, arg) {
-      if (!link.cfg.control) return { notice: 'Writing to agents is off. Turn it on in Agent Pool.' };
+      if (!link.cfg.control) return { notice: 'Writing to agents is off. Open Agent Pool again to turn it on.' };
       const m = t.held.take(key), c = chats.byKey(arg);
       if (m && c && !m.reply) await chats.pick(c.id);
       return send(m, c);

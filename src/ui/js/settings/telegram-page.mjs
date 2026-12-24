@@ -63,7 +63,8 @@ async function connect(button) {
 }
 const DISCONNECT = {
   title: 'Disconnect Telegram?',
-  message: 'Answers stop arriving and the bot token is deleted from this computer. '
+  message: 'Answers stop arriving, and the bot token and what Agent Pool added for it to the settings of Claude Code and '
+    + 'your editors are removed from this computer. '
     + 'The bot itself stays; delete it with @BotFather.',
   ok: 'Disconnect',
   danger: true,
@@ -80,45 +81,13 @@ const BUTTONS = {
   test: () => act('test'),
 };
 
-const IN_EDITOR = ' and sets claudeCode.claudeProcessWrapper in the editors connected to it, so that messages reach the '
-  + 'chat that is open there. Copies are kept, and both are removed when you turn this off. While that setting is in '
-  + 'place, the extension does not let you delete sessions from its list, let Claude read your terminal output, '
-  + 'or dictate to it. ';
-const NOT_IN_EDITOR = '. A copy is kept, and they are removed when you turn this off. On this computer a chat that is '
-  + 'open in an editor has to be closed before a message can go into it. ';
-// Asked before these are turned on.
-const ASK = {
-  prompts: {
-    title: 'Answer prompts from Telegram?',
-    message: () => 'When a followed Claude Code chat asks for permission or asks you a question, it is sent to Telegram and '
-      + 'your answer there counts. Agent Pool adds a hook to ~/.claude/settings.json (a copy is kept) and removes it when '
-      + 'you turn this off. Whoever controls your Telegram account can then allow commands on this computer.',
-    ok: 'Turn on',
-  },
-  control: {
-    title: 'Send messages to agents?',
-    message: () => 'What you write in Telegram is run by Claude Code on this computer, in the chat you picked. What your own '
-      + 'rules do not already allow is asked for in Telegram first. Agent Pool adds hooks to ~/.claude/settings.json'
-      // What is disclosed is what Agent Pool will do: on Windows whether it works is only known from the trial
-      // run afterwards, and saying nothing of the editors until then would hide the change to their settings.
-      + (telegram.setsEditors ? IN_EDITOR : NOT_IN_EDITOR)
-      + 'Whoever controls your Telegram account can do the same.',
-    ok: 'Turn on',
-  },
-};
-async function setOption(name, on) {
-  const ask = ASK[name];
-  if (on && ask && !(await uiConfirm({ ...ask, message: ask.message() }))) return redraw();
-  act('options', { [name]: on });
-}
-
 box.addEventListener('click', e => {
   const b = e.target.closest('[data-tg]');
   if (b) BUTTONS[b.dataset.tg](b);
 });
 box.addEventListener('change', e => {
   const on = e.target.checked, { tgo: option, tgf: chat } = e.target.dataset;
-  if (option) setOption(option, on);
+  if (option) act('options', { [option]: on });
   else if (e.target.matches('[data-tgsend]')) act('follow', { send: on });
   else if (e.target.matches('[data-tgall]')) act('follow', { all: on });
   else if (chat) act('follow', { id: chat, on });

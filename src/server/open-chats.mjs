@@ -8,16 +8,17 @@
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
+import { isListed, listed, unlisted } from './open-sessions.mjs';
 
 export const OPEN_PATH = '/hooks/agent-pool-open';
 const WIN = process.platform === 'win32', MAX = 300;
 
 const SH = conf => `#!/bin/sh
-# Written by Agent Pool (Settings > Telegram > Send messages to agents): says which chat is open where.
+# Written by Agent Pool (Settings > Telegram): says which chat is open where.
 command -v curl >/dev/null 2>&1 && curl -s -m 5 -o /dev/null -K '${conf.replace(/'/g, "'\\''")}' -H "x-pid: $PPID" --data-binary @-
 exit 0
 `;
-const PS = (url, secret) => `# Written by Agent Pool (Settings > Telegram > Send messages to agents): says which chat is open where.
+const PS = (url, secret) => `# Written by Agent Pool (Settings > Telegram): says which chat is open where.
 try {
   $parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
   $ms = New-Object IO.MemoryStream; [Console]::OpenStandardInput().CopyTo($ms); $body = $ms.ToArray()
@@ -73,6 +74,14 @@ export function createOpenChats({ dataDir }) {
     await rename(FILE + '.tmp', FILE);
   };
 
+  /** The process a chat is open in, or null: as Claude Code lists it itself, else as our hooks reported it. */
+  async function openIn(id) {
+    const all = await listed() || [];
+    for (const s of all) if (s.id === id && await isClaude(s.pid)) return s.pid;
+    const pid = (await load()).get(id);
+    return pid && !isListed(all, pid) && await isClaude(pid) ? pid : null;
+  }
+
   return {
     async report(id, pid) {
       pid = Number(pid);
@@ -85,15 +94,17 @@ export function createOpenChats({ dataDir }) {
       if (at.size > MAX) at.delete(at.keys().next().value);
       saving = saving.then(write).catch(() => {});
     },
-    /** 'open', 'closed', or 'unknown' when nothing was ever reported. */
+    /** 'open', 'closed', or 'unknown' when nothing tells. */
     async state(id) {
-      const pid = (await load()).get(id);
-      return pid == null ? 'unknown' : pid && await isClaude(pid) ? 'open' : 'closed';
+      if (await openIn(id)) return 'open';
+      if ((await load()).has(id)) return 'closed';
+      const all = await listed();
+      return all && !(await unlisted(all)).length ? 'closed' : 'unknown';
     },
     /** Asks the process of an open chat to end, and waits for it. False when it does not. */
     async close(id) {
-      const pid = (await load()).get(id);
-      if (!pid || !await isClaude(pid)) return true;
+      const pid = await openIn(id);
+      if (!pid) return true;
       try { process.kill(pid, 'SIGTERM'); } catch { return false; }
       for (let i = 0; i < 30; i++) {
         await new Promise(r => setTimeout(r, 250));

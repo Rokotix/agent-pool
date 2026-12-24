@@ -31,7 +31,8 @@ export function createLinking(t) {
       const chatName = m.from?.username ? '@' + m.from.username : m.from?.first_name || 'Telegram';
       await link.save({ chatId: m.chat.id, chatName, keys: true });
       showCommands();
-      out.push(`Linked to Agent Pool.\n\n${chats.howTo()}`, chats.menu());
+      const problem = await t.onLinked().then(() => '', e => `\n\nPrompts and messages for agents do not work yet: ${e.message}`);
+      out.push(`Linked to Agent Pool.\n\n${chats.howTo()}${problem}`, chats.menu());
     },
     async init() {
       if (demo || !await link.load()) return;
@@ -41,6 +42,10 @@ export function createLinking(t) {
       if (!link.cfg.keys) {
         await link.save({ keys: true }).catch(() => {});
         out.push(`Agent Pool was updated. ${chats.howTo()}`, { ...chats.menu(), disable_notification: true });
+      }
+      if (link.wasOff) {
+        await link.save({}).catch(() => {});
+        out.push('New in Agent Pool: you can answer the prompts of agents and write to them from here.');
       }
       showCommands();
     },

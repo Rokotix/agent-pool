@@ -103,6 +103,7 @@ async function switchOptions(w) {
   assert.equal(broken.status, 409);
   assert.match(broken.body.error, /settings\.json is not valid JSON, so it was left alone/);
   assert.equal((await w.get('/api/telegram')).body.prompts, false, 'taken back');
+  await w.post('/api/telegram/options', { control: false });
   writeFileSync(file, '{}');
   assert.equal((await options({ prompts: true })).prompts, true);
   assert.match(readFileSync(file, 'utf8'), /PermissionRequest/);

@@ -14,7 +14,7 @@ test('with control off the state can be read, and nothing changed', async () => 
   for (const c of ['pool', 'accounts', 'proxy', 'settings']) assert(names.includes(c), c);
   const pool = await w.ask('/pool', /^Agent Pool/);
   assert.match(pool.text, /The proxy is off\.[\s\S]*Switch threshold: 98%[\s\S]*Only in the app:/);
-  assert.match(pool.text, /Turn it on in Agent Pool: Settings → Telegram → Send messages to agents/);
+  assert.match(pool.text, /Open Agent Pool again to turn it on/);
   await w.tap(pool, /^Settings/);
   assert.match(pool.text, /^Settings\nAuto order: off/);
   assert.deepEqual(pool.reply_markup.inline_keyboard.flat().map(b => b.text), ['Pool', 'Refresh']);
@@ -27,7 +27,7 @@ test('with control off the state can be read, and nothing changed', async () => 
   const changes = [`off:${keyOf(1)}`, `place:${keyOf(1)}:3`, 'threshold:90', 'auto:on', 'awake:on', 'start', 'rule:all', 'rule:off'];
   for (const d of changes) {
     await w.pressed(pool, `pool:${d}`);
-    assert.match(pool.text, /^Nothing was changed\.[\s\S]*Turn it on in Agent Pool: Settings/, d);
+    assert.match(pool.text, /^Nothing was changed\.[\s\S]*Open Agent Pool again to turn it on/, d);
   }
   assert.equal(JSON.stringify(w.config()), was);
   assert.equal((await w.api('/api/overview')).managed, false);

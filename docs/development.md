@@ -53,7 +53,7 @@ file is created.
 | `telegram-pool*.mjs` | Its commands for the pool |
 | `telegram-service.mjs` | Makes the parts of [Telegram](#telegram) and joins them |
 | `deliver.mjs`, `agent-prompts.mjs`, `telegram-hook.mjs`, `telegram-quota.mjs` | Messages to chats, which prompts go to Telegram, the hook and Claude Code's settings, quota on request |
-| `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `open-elsewhere.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write |
+| `telegram-waiting.mjs`, `telegram-entering.mjs`, `telegram-unsent.mjs`, `telegram-sent.mjs`, `telegram-tabs.mjs`, `open-elsewhere.mjs`, `open-chats.mjs`, `open-sessions.mjs` | Messages on their way: waiting, going into an editor, not sent, waiting for the answer, and chats open where Telegram cannot write, or only once they are opened again |
 | `remote.mjs`, `remote-*.mjs`, `cloudflared.mjs`, `cloudflared-command.mjs`, `gateway-headers.mjs`, `tap.mjs` | Remote access, chats of other devices |
 | `ide.mjs`, `editors.mjs`, `editor-*.mjs`, `jsonc.mjs`, `claude-app.mjs`, `rules.mjs` | Setup of the IDEs and of the Claude app, global rules |
 | `demo.mjs`, `shutdown.mjs` | Fake data of the demo; starting step by step and ending, after which nothing is started |
@@ -286,7 +286,8 @@ tool calls are put into words (`src/server/words.mjs`).
   own page shows (`overview()`), so nothing is asked of Anthropic or OpenAI. A long list is one message in pages,
   and Refresh changes it in place.
 
-Two options let Telegram act on this computer. They are off by default and can only be turned on in the app.
+Two things let Telegram act on this computer. They are on as soon as a bot is linked, which the page says before that, and
+again whenever the app starts; the page has no switch for them. Turned off through the API they stay off until then.
 
 - **Prompts** (`src/server/approvals.mjs`): a `PermissionRequest` HTTP hook in `~/.claude/settings.json`
   (copied to `data/claude-backups` first, removed when turned off). It asks only for followed chats in the
@@ -303,7 +304,9 @@ Two options let Telegram act on this computer. They are off by default and can o
   folder. That passes everything through and adds lines of its own: a message from Telegram goes in as a user
   message, just like one typed in the editor, and shows there too. While the agent is at work Claude Code hands
   it over at the next step. The app and the program talk over `data/route.sock`, which only the user can open.
-  With the app closed or gone, Claude Code starts as usual. A wrapper the user set is left alone.
+  With the app closed or gone, Claude Code starts as usual. A wrapper the user set is left alone. A chat that was open
+  before the setting was there has no way in: its messages are kept, the user is told once to reload the editor's window,
+  and they go in when the chat is opened again or is open nowhere for 10 seconds (`src/server/telegram-tabs.mjs`).
   On Windows the extension needs an .exe: a launcher (`src/windows/claude-in-editor.cs`, built by
   `npm run build:windows`, put in place by `editor-program-windows.mjs`) that starts the program on a Node of its
   own, or Claude Code directly when something is missing. Instead of the socket there is a named pipe with a new
@@ -323,12 +326,14 @@ Two options let Telegram act on this computer. They are off by default and can o
   permission mode is `default`, whatever the chat's was, unless one was chosen in Telegram; prompts go there. If the chat is opened in
   the editor meanwhile, that waits until the run is over (40 seconds at most, then the run is stopped).
 - **Open in a terminal** (`src/server/open-chats.mjs`): there is no way in, and two processes on one session
-  lose messages. Background `SessionStart` and `Stop` hooks report the process each chat is open in; the bot
+  lose messages. Where a chat is open is read from Claude Code's own list, `~/.claude/sessions`
+  (`src/server/open-sessions.mjs`); only when a running Claude Code is not in it is the user asked. For versions without
+  that list, background `SessionStart` and `Stop` hooks report the process each chat is open in. For a terminal the bot
   asks, and ends it (SIGTERM) before going on, but never while the agent is at work: looked at before asking and again
   before ending it (`src/server/open-elsewhere.mjs`). Waking the open session
   from a hook (`asyncRewake`) was tried and dropped: Claude is told that such text is not from its user.
 - **The pool itself** (`src/server/telegram-pool*.mjs`): `/pool`, `/accounts`, `/proxy` and `/settings` show what the
-  window shows, each in one message that is edited. Reading always works; a change needs the second option and goes
+  window shows, each in one message that is edited. Reading always works; a change needs writing to agents to be on and goes
   through `src/server/pool-actions.mjs`, as the window's endpoints do. Buttons (`pool:…`) carry the value to set and
   a hash of the account's id. A tap has no time in it, so it is answered first: when Telegram refuses that as too
   old, or cannot be reached, nothing is done. What is stored but not taken over by the running proxy is reported as
