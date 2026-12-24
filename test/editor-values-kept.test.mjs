@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { findCli, IDES } from '../src/server/editors.mjs';
+import { allEditors } from '../src/server/editors.mjs';
 import { parseValue } from '../src/server/jsonc.mjs';
 import { editor, entry, ENV_KEY, POOL, variables } from './support/editor-home.mjs';
 
@@ -111,13 +111,12 @@ for (const [shape, text] of Object.entries(BARE)) {
   });
 }
 
-// Kiro, as it is not installed where this was written: the program on the PATH is then the made-up one.
 for (const [shape, value] of [['not a list', '5'], ['not readable', '[ "open']]) {
   test(`a connect refused because the setting is ${shape} has not installed the extension`, async () => {
     const { ide, id, bin, home } = editor(around(value), { id: 'kiro', extension: false });
     const ran = join(home, 'installed');
     writeFileSync(join(bin, 'kiro'), `#!/bin/sh\necho "$@" > "${ran}"\n`, { mode: 0o755 });
-    assert.equal(findCli(IDES.find(i => i.id === id)).cli, join(bin, 'kiro'), 'never run a real editor');
+    assert.equal((await allEditors()).find(i => i.id === id).cli, join(bin, 'kiro'), 'never run a real editor');
     await assert.rejects(ide.connect(id));
     assert.equal(existsSync(ran), false);
   });

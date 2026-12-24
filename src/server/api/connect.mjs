@@ -8,7 +8,7 @@ const NOT_IN_DEMO = 'Demo mode: connecting an IDE is disabled (it would point th
 
 const APP_NOT_IN_DEMO = 'Demo mode: connecting the Claude app is disabled (its proxy does not run).';
 
-export function connectRoutes({ rules, ide, hook, claudeApp }) {
+export function connectRoutes({ rules, ide, hook, claudeApp, windows }) {
   return [
     // Global rules: the proxy adds them to every request (engine/src/pool-rules.js).
     ['GET', '/api/rules', async ({ res }) => send(res, 200, await rules.get())],
@@ -24,7 +24,8 @@ export function connectRoutes({ rules, ide, hook, claudeApp }) {
       if (typeof id !== 'string') return send(res, 400, { error: 'id required' });
       const done = await (match[1] === 'connect' ? ide.connect(id) : ide.disconnect(id));
       await hook.wrapEditors().catch(e => done.log.push(`Telegram: ${e.message}`));
-      send(res, 200, done);
+      if (done.stale) windows.start(done.ide);        // not waited for: chats in them can be at work for long
+      send(res, 200, { ok: done.ok, log: done.log, extension: done.extension });
     }],
     // The Claude desktop app: its settings for a gateway (claude-app.mjs).
     ['GET', '/api/claude-app', async ({ res }) => send(res, 200, { demo: DEMO, ...(await claudeApp.status()) })],

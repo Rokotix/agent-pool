@@ -2,15 +2,15 @@
 // Only while the agent is at rest, since whatever runs in the chat ends with its process.
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { codexRuns, codexWrites, isUnder, processes, rests } from './chat-process.mjs';
+import { join } from 'node:path';
+import { processes, rests } from './chat-process.mjs';
 import { titlesOf } from './chat-titles.mjs';
+import { createWindowRest } from './window-rest.mjs';
 
 const VALID_MS = 10_000;         // the extension looks every second. Later it no longer acts on what was asked
 const ANSWER_MS = 20_000;
 const OPENS_MS = 30_000;         // from the answer until Claude Code has the chat
 const AGAIN_MS = 4000;           // after somebody was using the editor
-const CODEX_MS = 10 * 60_000;    // a turn without an answer that nothing was heard of for longer is over
 const LATER = ['at-work', 'in-use', 'too-late'];
 
 function isAlive(pid) {
@@ -24,6 +24,7 @@ function isAlive(pid) {
  * @param chats createChats(): the `file` of a chat's source() is its transcript
  */
 export function createReopen({ dataDir, helper, openChats, chats }) {
+  const rest = createWindowRest({ openChats, chats });
   const dir = join(dataDir, 'reopen'), asked = new Map();       // chat id -> { n, host, at, doneAt }
   const notBefore = new Map();                                  // chat id -> when it is asked for again
   const stuck = new Set();       // opened again without getting a way in: once more would not help
@@ -32,25 +33,10 @@ export function createReopen({ dataDir, helper, openChats, chats }) {
   const cleared = clear();                                      // nothing of an earlier run is acted on
   let count = Date.now();
 
-  /** The other chats in the same window, old and new: a tab can hold several, and two can have one name. */
-  async function beside(tab, host, all) {
-    const own = transcript(tab.id), open = await openChats.listed() || [];
-    const others = open.filter(o => o.pid !== tab.pid && isUnder(all, o.pid, host));
-    return Promise.all(others.map(async other => {
-      const file = transcript(other.id) || join(dirname(own), `${other.id}.jsonl`);
-      return { list: other.file, rests: await rests(other, all, file), titles: await titlesOf(file) };
-    }));
-  }
-  /** Whether Codex is at work in an editor. It would end with the window, and in which window it is, is not known. */
-  async function codexWorks() {
-    const known = chats.list().filter(c => c.agent === 'Codex' && c.where === 'IDE' && Date.now() - c.lastSeen < CODEX_MS);
-    const last = await Promise.all(known.map(async c => c.active || (await chats.conversation(c.id))?.turns.at(-1)));
-    return last.some(turn => turn === true || turn && !turn.answer && !turn.stopped);
-  }
   async function ask(tab, host, all) {
     const n = ++count, { id, file: list } = tab, file = join(dir, `${id}.ask`);
-    const about = { n, id, host, list, titles: await titlesOf(transcript(id)), others: await beside(tab, host, all) };
-    about.othersWork = codexRuns(all, host) || await codexWrites() || await codexWorks();
+    const own = { pid: tab.pid, file: transcript(id) };
+    const about = { n, id, host, list, titles: await titlesOf(own.file), ...await rest.of(host, all, own) };
     await cleared;
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await rm(join(dir, `${id}.answer`), { force: true });
