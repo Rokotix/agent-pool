@@ -5,7 +5,7 @@
 // files when it starts, so the user has to quit and reopen it.
 
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
@@ -61,7 +61,12 @@ async function readObject(file) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${file} could not be read. Fix or delete it first.`);
   return value;
 }
-async function write(file, value) {
+async function write(path, value) {
+  // A link stays: the file it points to is the one that changes.
+  const file = await realpath(path).catch(e => {
+    if (e.code === 'ENOENT') return path;
+    throw e;
+  });
   const tmp = `${file}.agent-pool-${process.pid}.tmp`;
   await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   await rename(tmp, file);
@@ -78,6 +83,16 @@ const entriesOf = meta => (Array.isArray(meta.entries) ? meta.entries.filter(Boo
 async function readAll(p) {
   const meta = await readObject(p.meta);
   return { meta, app: await readObject(p.app), developer: await readObject(p.developer) };
+}
+
+/** What disconnecting puts back. Connecting again must not take ours for the user's, nor miss what they chose since. */
+function whatWasThere(before, known, { meta, app, developer }) {
+  const ours = meta.appliedId === ENTRY.id;
+  return {
+    appliedId: ours ? before.appliedId : meta.appliedId,
+    mode: ours && app[MODE] === '3p' ? before.mode : app[MODE],
+    developer: known ? before.developer : developer[DEV],
+  };
 }
 
 const APP_FOLDERS = ['/Applications', join(homedir(), 'Applications')];
@@ -118,11 +133,7 @@ export function createClaudeApp({ dataDir, port: getPort, managedFiles = MANAGED
     if (!installed(p)) throw new Error('The Claude app was not found on this computer.');
     const { meta, app, developer } = await readAll(p);
     if (meta.hybridPointer || managedFiles.some(existsSync)) throw new Error(IS_MANAGED);
-    // What was there first: connecting again must not take ours for the user's.
-    if (!existsSync(stateFile)) {
-      const appliedId = meta.appliedId === ENTRY.id ? undefined : meta.appliedId;
-      await write(stateFile, { appliedId, mode: app[MODE], developer: developer[DEV] });
-    }
+    await write(stateFile, whatWasThere(await readObject(stateFile), existsSync(stateFile), { meta, app, developer }));
     await mkdir(p.library, { recursive: true, mode: 0o700 });
     await chmod(p.library, 0o700);
     await write(p.entry(ENTRY.id), configuration(port));

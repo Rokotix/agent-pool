@@ -1,7 +1,7 @@
 // The Claude app's settings for a gateway, in a made-up home: what connecting writes, and what comes back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createClaudeApp } from '../src/server/claude-app.mjs';
 import { ownHome } from './support/own-home.mjs';
@@ -140,4 +140,34 @@ test('disconnecting without having connected changes nothing', async () => {
   const w = world({ files: OWN });
   await w.app.disconnect();
   assert.deepEqual(parsed(w), OWN);
+});
+
+test('what the user chose in the app since connecting is what comes back', async () => {
+  const w = world();
+  await w.app.connect();
+  const ours = w.read(META), theirs = { ...ours, appliedId: THEIRS, entries: [...ours.entries, { id: THEIRS, name: 'Mine' }] };
+  writeFileSync(join(w.dir, META), JSON.stringify(theirs));
+  writeFileSync(join(w.dir, 'configLibrary', `${THEIRS}.json`), JSON.stringify(OWN[join('configLibrary', `${THEIRS}.json`)]));
+  assert.equal(await stateOf(w), 'other');
+  await w.app.connect();
+  await w.app.disconnect();
+  assert.deepEqual([w.read(META).appliedId, w.read(APP).deploymentMode, await stateOf(w)], [THEIRS, '3p', 'other']);
+  assert.equal(existsSync(join(w.dir, DEV)), false, 'Developer Mode was ours all along');
+  writeFileSync(join(w.dir, APP), '{"deploymentMode":"1p"}');
+  await w.app.connect();
+  await w.app.disconnect();
+  assert.deepEqual(w.read(APP), { deploymentMode: '1p' });
+});
+
+const noLinks = process.platform === 'win32' ? 'needs symbolic links' : false;
+
+test('a settings file behind a link: the file it points to is changed and the link stays', { skip: noLinks }, async () => {
+  const w = world({ files: OWN }), real = join(w.data, '..', 'mine.json');
+  renameSync(join(w.dir, APP), real);
+  symlinkSync(real, join(w.dir, APP));
+  await w.app.connect();
+  assert.equal(JSON.parse(readFileSync(real, 'utf8')).deploymentMode, '3p');
+  await w.app.disconnect();
+  assert.equal(lstatSync(join(w.dir, APP)).isSymbolicLink(), true);
+  assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')), OWN[APP]);
 });
