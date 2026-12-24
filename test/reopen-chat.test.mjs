@@ -79,6 +79,15 @@ test('the other chats of the same window are told, with their title and whether 
   ]);
 });
 
+test('another chat that was started through our program is one of the same window too', WIN, async () => {
+  const s = setup(), code = `const c = require('node:child_process').spawn(process.execPath, ['-e', 'process.stdin.resume()'],
+    { stdio: ['pipe', 'ignore', 'ignore'] }); c.on('spawn', () => process.stdout.write(String(c.pid))); ${IDLE}`;
+  const between = chatProcess(code), pid = Number((await once(between.stdout, 'data'))[0]);
+  s.made.others = [{ pid, id: BESIDE, idle: false, file: 'beside.json' }];
+  assert.equal(await s.step(), true);
+  assert.deepEqual((await s.asked()).others, [{ list: 'beside.json', rests: false, titles: [] }]);
+});
+
 test('a chat that is not idle is not asked for, and it is tried again', WIN, async () => {
   const s = setup();
   s.made.tab.idle = false;

@@ -81,6 +81,7 @@ const ABOUT_CHATS = `You get the final answer of each turn. In Telegram, /chats 
 const IN_EDITOR = `A chat open in VS Code or a similar editor gets it right there,
   even while the agent is working. One that was open before you linked Telegram is opened again there by itself first, once its agent
   has finished and you are not using the editor. Text you had typed there without sending it is lost.
+  On Windows, reload the editor's window for such a chat instead.
   A chat open in a terminal cannot be reached there, so you are asked to close it first.`;
 const NOT_IN_EDITOR = `On this computer a message cannot get into a chat that is open, in VS Code or in a terminal:
   that chat has to be closed first, and you are asked before it is. Messages to closed chats work.`;

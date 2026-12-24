@@ -3,7 +3,7 @@
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { processes, rests } from './chat-process.mjs';
+import { isUnder, processes, rests } from './chat-process.mjs';
 import { titlesOf } from './chat-titles.mjs';
 
 const VALID_MS = 10_000;         // the extension looks every second. Later it no longer acts on what was asked
@@ -24,10 +24,10 @@ export function createReopen({ dataDir, helper, openChats, source }) {
   const cleared = clear();                                      // nothing of an earlier run is acted on
   let count = Date.now();
 
-  /** The other chats in the same window: a tab can hold several, and two can have one name. */
+  /** The other chats in the same window, old and new: a tab can hold several, and two can have one name. */
   async function beside(tab, host, all) {
     const own = transcript(tab.id), open = await openChats.listed() || [];
-    const others = open.filter(o => o.pid !== tab.pid && all.get(o.pid)?.parent === host);
+    const others = open.filter(o => o.pid !== tab.pid && isUnder(all, o.pid, host));
     return Promise.all(others.map(async other => {
       const file = transcript(other.id) || join(dirname(own), `${other.id}.jsonl`);
       return { list: other.file, rests: await rests(other, all, file), titles: await titlesOf(file) };

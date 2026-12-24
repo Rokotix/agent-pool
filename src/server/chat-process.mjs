@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+const BETWEEN = 5;
 const FRESH_MS = 60_000;         // an agent of the chat wrote something this recently: it is at work
 
 /** Every process of this computer: Map of pid -> { parent, line }. Null when they cannot be listed. */
@@ -15,6 +16,14 @@ export async function processes() {
   if (out === null) return null;
   const found = out.split('\n').map(line => line.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/)).filter(Boolean);
   return new Map(found.map(([, pid, parent, line]) => [Number(pid), { parent: Number(parent), line }]));
+}
+/** Whether a process was started by another one, also through some in between, as chats are that go through our program. */
+export function isUnder(all, pid, above) {
+  for (let i = 0, at = pid; i < BETWEEN; i++) {
+    at = all.get(at)?.parent;
+    if (at === above) return true;
+  }
+  return false;
 }
 /** A command of the agent: a shell given what to run. The one that watches the files for git is Claude Code's own, and stays. */
 const isCommand = line => /^(\S*\/)?-?(sh|bash|zsh|fish)\s+(-\S+\s+)*-\w*c\s/.test(line) && !/\sfsmonitor--daemon\s+run\s*$/.test(line);

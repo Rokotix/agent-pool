@@ -123,10 +123,16 @@ for (const [what, about] of [['says it does not rest', { rests: false }], ['has 
     assert.deepEqual([world.opened, world.closed], [[], []]);
   });
 
-  test(`as many chat tabs as chats and another one that ${what}: it is opened anew`, async t => {
+  test(`another one that ${what}, in a tab of its own: it is opened anew`, async t => {
     const it = start(t), { world } = it;
     chatInTab(world);                     // two chat tabs, and a file
-    assert.equal(await it.answer({ others: [it.other(about)] }), 'done');
+    assert.equal(await it.answer({ others: [it.other({ ...about, title: 'Another chat' })] }), 'done');
+  });
+
+  test(`another one that ${what}, which no tab shows though there are enough: at work`, async t => {
+    const it = start(t), { world } = it, { tab } = chatInTab(world);
+    assert.equal(await it.answer({ others: [it.other(about)] }), 'at-work');
+    assert.ok(!world.closed.includes(tab));
   });
 }
 
@@ -142,6 +148,21 @@ test('another chat that starts to work while the tab is shown: at work, nothing 
   world.onOpen = () => writeFileSync(beside.list, JSON.stringify({ status: 'busy' }));
   assert.equal(await it.answer({ others: [beside] }), 'at-work');
   assert.deepEqual(world.closed, []);
+});
+
+test('a tab that closes beside the front one does not make that one another tab', async t => {
+  const it = start(t), { world } = it, left = world.add('Another one', 1), tab = world.add('Not this one', 1);
+  world.chats[ID] = { sideBar: true };
+  world.onOpen = () => left.group.tabs.splice(0, 1);
+  assert.equal(await it.answer(), 'not-sure');
+  assert.ok(!world.closed.includes(tab));
+});
+
+test('a file that opens meanwhile does not make the tab of the chat a new one', async t => {
+  const it = start(t), { world } = it, { tab } = chatInTab(world);
+  world.onOpen = (chat, nth) => { if (nth === 1) world.add('b.js', 1, null); };
+  assert.equal(await it.answer(), 'done');
+  assert.deepEqual([world.closed, world.opened.length], [[tab], 2]);
 });
 
 test('the front tab was there already and another chat bears the same title: not sure', async t => {

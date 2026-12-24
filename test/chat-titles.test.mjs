@@ -28,8 +28,9 @@ test('without one, the last title that was given', async () => {
   assert.equal(await title(asked('first question'), given('Model name'), given('Newer name')), 'Newer name');
 });
 
-test('without any, the first thing that was asked, then the last, and nothing when there is nothing', async () => {
-  assert.equal(await title(asked('first question'), asked('second question'), asked('third question')), 'first question | third question');
+test('without any, all that was asked, and nothing when there is nothing', async () => {
+  const all = [asked('first question'), asked('second question'), asked('third question')];
+  assert.equal(await title(...all), 'first question | second question | third question');
   assert.equal(await title(asked(''), asked('second question')), 'second question', 'an empty one is not the first');
   assert.equal(await title(line('user', { message: { content: 'hello' } })), '');
 });
@@ -55,4 +56,12 @@ test('a result of a tool that quotes a title is not one', async () => {
 
 test('a transcript that is not there gives none', async () => {
   assert.equal((await titlesOf(join(throwawayFolder(), 'missing.jsonl'))).length, 0);
+});
+
+test('a transcript that went on is read again', async () => {
+  const file = join(throwawayFolder(), 'chat.jsonl');
+  await writeFile(file, `${given('Earlier')}\n`);
+  assert.deepEqual(await titlesOf(file), ['Earlier']);
+  await writeFile(file, `${given('Earlier')}\n${given('Later')}\n`);
+  assert.deepEqual(await titlesOf(file), ['Later']);
 });

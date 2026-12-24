@@ -59,12 +59,12 @@ function named(tab, titles) {
   const label = plain(tab.label), start = label.endsWith('…') ? label.slice(0, -1) : null;
   return titles.map(plain).some(title => start ? title.startsWith(start) : label !== '' && title === label);
 }
-/** What speaks against closing a tab now. Null when nothing does. */
-async function obstacle({ list, others, until }, chatTabs) {
+/** What speaks against closing a tab now. Null when nothing does. @param tab the one to close, when it is known */
+async function obstacle({ list, others, until }, tab) {
   if (Date.now() > until) return 'too-late';
   if (await inUse()) return 'in-use';
-  // More chats than tabs: one may be behind another in the same tab, and would end with it.
-  const atStake = others.length + 1 > chatTabs ? others : [];
+  // A chat that no other tab shows may be behind this one in the same tab, and would end with it.
+  const shown = allTabs().filter(t => isChat(t) && t !== tab), atStake = others.filter(o => !shown.some(t => named(t, o.titles)));
   if (atStake.some(o => !o.rests)) return 'at-work';
   for (const file of [list, ...atStake.map(o => o.list)]) if (!await idle(file)) return 'at-work';
   return Date.now() > until ? 'too-late' : null;
@@ -80,21 +80,22 @@ async function openAnew(id, column) {
 }
 
 async function reopen(ask) {
-  const { id, titles, others } = ask, before = allTabs(), chatTabs = before.filter(isChat).length;
-  const against = await obstacle(ask, chatTabs);
+  const { id, titles, others } = ask, before = allTabs(), against = await obstacle(ask);
   if (against) return against;
-  const editor = vscode.window.activeTextEditor, was = place(front());
+  const editor = vscode.window.activeTextEditor, was = front(), wasAt = place(was);
   await show(id);
   await sleep(SHOWN_MS);
   const tab = front();
   if (!isChat(tab)) return 'no-tab';
-  if (allTabs().length > before.length) {                  // it was in none, so in the side bar: the new tab goes again
-    await groups().close(tab);
+  if (!before.includes(tab)) {
+    if (allTabs().length <= before.length) return 'not-sure';
+    await groups().close(tab);                             // it was in none, so in the side bar: the new tab goes again
     return 'no-tab';
   }
   // The tab in front was there already: the chat may be in the side bar, and this another one, even of the same name.
-  if (place(tab) === was && (!named(tab, titles) || others.some(o => named(tab, o.titles)))) return 'not-sure';
-  const now = await obstacle(ask, chatTabs);
+  const stayed = tab === was || place(tab) === wasAt;
+  if (stayed && (!named(tab, titles) || others.some(o => named(tab, o.titles)))) return 'not-sure';
+  const now = await obstacle(ask, tab);
   if (now) return now;
   if (front() !== tab) return 'in-use';
   const column = tab.group.viewColumn;
