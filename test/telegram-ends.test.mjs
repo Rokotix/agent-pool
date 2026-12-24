@@ -1,7 +1,7 @@
 // What becomes of messages from Telegram when something ends before they were read or answered: the app, a run in the
 // background, the chat in the editor, or the right to write. In the whole app with a fake Claude Code.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
@@ -32,7 +32,7 @@ test('quitting starts nothing that waits, and the next start says what was not s
     assert.doesNotMatch(readFileSync(file, 'utf8'), /secret/);
   });
   await tg.wait(/Agent Pool was closed, so 2 messages that were waiting were not sent/, 15_000);
-  assert.throws(() => statSync(file));
+  await until('its file is gone', () => !existsSync(file));       // removed once the message is out
   assert.deepEqual(got(runs), ['HANG one']);
 });
 
