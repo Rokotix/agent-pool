@@ -23,11 +23,12 @@ const saveState = state => writeFile(HOOK_STATE, JSON.stringify(state), { mode: 
 async function writeHooks(hook, state, { on, control }) {
   const next = { port: hook.port, secret: hook.secret, installed: on };
   // Noted before the settings are changed, so a crash in between still gets cleaned up.
-  await saveState({ ...next, installed: on || !!state?.installed });
+  // `copied` stays false until they are really in: a try that failed must not cost the next one its copy.
+  await saveState({ ...next, installed: on || !!state?.installed, copied: false });
   const report = control ? await openEntry({ dir: DATA_DIR, port: hook.port, secret: hook.secret }) : null;
   await setHooks({
     PermissionRequest: on ? hookEntry(hook.port, hook.secret) : null, SessionStart: report, Stop: report,
-  }, state?.installed ? null : join(DATA_DIR, 'claude-backups'));
+  }, state?.installed && state.copied !== false ? null : join(DATA_DIR, 'claude-backups'));
   await saveState(next);
 }
 
@@ -40,6 +41,7 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
   let problem = null;            // why the last trial run failed, in words for the user
   let queue = Promise.resolve();
   let failed = null, retry = null;      // failed: why the settings could not be changed
+  let notSet = null, setAgain = null;   // notSet: which editors could not be set up, and why
 
   /** Without the program Claude Code would not start from an editor: then the editors are left as they were. */
   async function putInPlace() {
@@ -51,7 +53,8 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
       if (!WIN) throw e;
       // Antivirus takes the launcher away now and then. Saying so beats a chat that silently cannot be written to.
       console.error(`Telegram: ${e.message}`);
-      problem = `Messages cannot go into a chat that is open in an editor: ${e.message}`;
+      problem = `Messages cannot go into a chat that is open in an editor: ${e.message} `
+        + 'Open Agent Pool again to put the program back and try it once more.';
       return false;
     }
   }
@@ -61,7 +64,11 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     const on = telegram.options.control;
     if (on) reaches = await putInPlace();
     else problem = null;           // nothing is in anybody's way while the option is off
-    wrapTaken = await ide.wrap(on && reaches ? WRAPPER : null, WRAPPER);
+    clearTimeout(setAgain);
+    const failures = [];
+    wrapTaken = await ide.wrap(on && reaches ? WRAPPER : null, WRAPPER, why => failures.push(why));
+    notSet = on && failures.length ? `${failures.join(' ')} Agent Pool tries again every minute.` : null;
+    if (notSet) setAgain = setTimeout(() => inTurn(wrapEditors).catch(() => {}), RETRY_MS).unref();
   }
 
   async function match() {
@@ -110,11 +117,11 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
   return {
     sync, wrapEditors: () => inTurn(wrapEditors),
     /** Whether a message gets into a chat that is open in a connected editor. */
-    reachesEditors: () => reaches && !failed,
+    reachesEditors: () => reaches && !failed && !notSet,
     /** Why prompts and messages do not work at all. It is tried again by itself. */
     setupProblem: () => failed,
-    /** Why it does not, when the program for editors was there but would not run. Null while nothing is wrong. */
-    editorProblem: () => problem,
+    /** Why it does not: the program for editors would not run, or an editor could not be set up. Null while nothing is wrong. */
+    editorProblem: () => problem || notSet,
     /**
      * Whether turning the option on will write claudeCode.claudeProcessWrapper into the editors' settings. That is
      * what has to be disclosed before the user agrees, so it asks whether the program is here, not whether a trial
@@ -124,6 +131,7 @@ export function createTelegramHook({ telegram, ide, deliver, onAsk }) {
     wrapTaken: () => wrapTaken,
     close() {
       clearTimeout(retry);
+      clearTimeout(setAgain);
       hook?.close();
     },
   };

@@ -1,7 +1,8 @@
 // Chats that are open in the editor when Telegram is linked, and what a linked bot may do from the start.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, fromApp, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
@@ -91,6 +92,30 @@ test('settings that cannot be changed: it is said, and tried again by itself', a
   writeFileSync(b.at('claude/settings.json'), '{}');
   await until('the hooks', () => /PermissionRequest/.test(readFileSync(b.at('claude/settings.json'), 'utf8')));
   await until('nothing wrong', async () => (await b.api('/api/telegram')).setupProblem === null);
+  const [copy] = readdirSync(b.at('data/claude-backups'));
+  assert.equal(readFileSync(b.at(`data/claude-backups/${copy}`), 'utf8'), '{}', 'the try that failed did not cost the copy');
+});
+
+test('an editor whose settings cannot be read: it is said, and tried again by itself', WIN, async () => {
+  const bot = await fakeTelegram();
+  process.env.AP_HOOK_RETRY_MS = '500';
+  const b = await app(bot);
+  delete process.env.AP_HOOK_RETRY_MS;
+  const base = process.platform === 'darwin' ? 'home/Library/Application Support' : 'home/.config';
+  const file = b.at(`${base}/Code/User/settings.json`), read = () => readFileSync(file, 'utf8');
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '{}');
+  await b.api('/api/ide/connect', { id: 'vscode' });
+  await until('the program for editors', () => read().includes('claudeProcessWrapper'));
+  const { 'claudeCode.claudeProcessWrapper': _, ...without } = JSON.parse(read());
+  writeFileSync(file, `${JSON.stringify(without).slice(0, -1)}, "a": { b } }`);
+  await b.restart();
+  const view = () => b.api('/api/telegram');
+  await until('the problem', async () => /VS Code: settings\.json is not valid.*tries again/.test((await view()).editorProblem));
+  assert.equal((await view()).reachesEditors, false);
+  writeFileSync(file, JSON.stringify(without));
+  await until('nothing wrong', async () => (await view()).editorProblem === null);
+  assert.deepEqual([read().includes('claudeProcessWrapper'), (await view()).reachesEditors], [true, true]);
 });
 
 test('without a report, the list of Claude Code tells that a chat is open nowhere', WIN, async () => {

@@ -87,7 +87,7 @@ const aboutControl = t => `Whoever controls your Telegram account can do this to
 // The program for editors was there but would not run, most often because antivirus took it away.
 const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
-  can go into it. Open Agent Pool again to put the program back and try it once more.</div>` : '');
+  can go into it.</div>` : '');
 
 const setupProblem = t => (t.setupProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working yet:</b> ${esc(t.setupProblem)} Agent Pool tries again every minute.</div>` : '');

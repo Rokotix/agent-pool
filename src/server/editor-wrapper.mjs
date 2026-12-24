@@ -15,7 +15,12 @@ export function wrapFailure(ide, e) {
 /** Sets or removes ours in one editor. True when a wrapper of the user's own is where ours should be. */
 export async function wrapOne({ ide, dataDir, port, program, ours }) {
   let cur;
-  try { cur = await readSettings(ide); } catch { return false; }
+  try {
+    cur = await readSettings(ide);
+  } catch (e) {
+    if (program) throw e;                     // its messages would not get in, and the user has to know
+    return false;
+  }
   if (!cur.text.trim()) return false;
   const m = scan(cur.text).members.findLast(x => x.key === WRAPPER);
   const now = m ? parseValue(cur.text.slice(m.valueStart, m.valueEnd)) : null;
