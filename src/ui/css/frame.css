@@ -24,12 +24,6 @@ header h1 {
   -webkit-mask: url(/logo.svg) center / contain no-repeat;
   mask: url(/logo.svg) center / contain no-repeat;
 }
-header h1 .name { display: grid; gap: 4px; }
-header h1 small {
-  color: var(--color-text-muted);
-  font-size: var(--text-micro);
-  font-weight: normal;
-}
 header .info {
   margin-right: 8px;
   cursor: help;
@@ -84,5 +78,5 @@ body:has(#drawer.on) #btnAdd, body:has(#settingsModal.on):not(:has(#drawer.on)) 
   header { padding: 0 8px 0 16px; gap: 4px; }
 
   /* Logo only: makes room for the Update button */
-  header:has(.update-pill:not([hidden])) h1, header:has(.update-pill:not([hidden])) h1 * { font-size: 0; gap: 0; }
+  header:has(.update-pill:not([hidden])) h1 { font-size: 0; gap: 0; }
 }
