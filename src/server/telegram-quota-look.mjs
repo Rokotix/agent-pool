@@ -2,7 +2,7 @@
 
 import { hasReset, percent } from './quota-alerts.mjs';
 import { inline } from './telegram-blocks.mjs';
-import { PROVIDERS, WINDOWS, clock, plain, providerOf, stateOf } from './telegram-quota.mjs';
+import { PROVIDERS, WINDOWS, age, clock, plain, providerOf, stateOf } from './telegram-quota.mjs';
 
 const LINE = 10;
 const NAMES = { h5: '5h', d7: 'Week', sonnet: 'Sonnet', fable: 'Fable' };
@@ -32,7 +32,8 @@ function card(a, about) {
   if (a.type === 'apikey') return framed(wide('API key: has no quota'));
   if (!q) return framed(wide('Not measured yet'));
   const keys = [...WINDOWS.map(([k]) => k), ...['sonnet', 'fable'].filter(k => q[k] != null && !hasReset(q[`${k}Reset`], about.now))];
-  return framed(keys.map(k => windowRow(q, k, about.now)).join(''));
+  const old = age(a, about.now, at => clock(at, about.now));       // by the clock, as the message stands there for long
+  return framed(keys.map(k => windowRow(q, k, about.now)).join('') + (old && wide(`<i>${old}</i>`)));
 }
 
 /** @param o what overview() returns @param only 'claude', 'codex' or anything else for both */
@@ -41,5 +42,7 @@ export function quotaHtml(o, only, now = Date.now()) {
   const groups = Object.keys(PROVIDERS).filter(p => !Object.hasOwn(PROVIDERS, only) || p === only)
     .map(p => [p, o.accounts.filter(a => providerOf(a) === p)]).filter(([, list]) => list.length);
   const cards = groups.map(([p, list]) => `<h3>${PROVIDERS[p]}</h3>${list.map(a => card(a, about)).join('')}`).join('<hr/>');
-  return `${cards}<footer>Quota left, at ${clock(now, now)}</footer>`;
+  // With the day, and what to expect: when the app is closed or the computer sleeps, nobody is there to say that this is old.
+  const day = new Date(now).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${cards}<footer>Quota left on ${day}, ${clock(now, now)}. Renewed every minute while Agent Pool runs.</footer>`;
 }

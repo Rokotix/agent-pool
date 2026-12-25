@@ -180,6 +180,13 @@ test('the pinned quota: changed only with the figures, pinned again, sent again'
   await p.look();
   assert.deepEqual(await p.look(), [], 'it waits');
 });
+test('the time of unchanged figures is renewed within a minute', async t => {
+  const p = pinning(), real = Date.now;
+  await p.look();
+  t.after(() => { Date.now = real; });
+  Date.now = () => real() + 46_000;
+  assert.deepEqual(await p.look(), ['editMessageText', 'getChat']);
+});
 test('without topics or accounts nothing is pinned', async () => {
   const p = pinning();
   p.overview.accounts = [];
