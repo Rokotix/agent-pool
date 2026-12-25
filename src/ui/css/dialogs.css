@@ -110,6 +110,12 @@
   border-bottom: 0;
 }
 .page .drawer-head h3 { font-size: var(--text-title); }
+.drawer-head h3 small {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  font-size: var(--text-micro);
+  font-weight: normal;
+}
 .page .stabs { flex: none; margin: 0 var(--side); }
 .page .drawer-body { padding: 16px calc(var(--side) - var(--scrollbar)) 16px var(--side); scrollbar-gutter: stable; }
 .page .drawer-foot { padding: 11px var(--side); }
