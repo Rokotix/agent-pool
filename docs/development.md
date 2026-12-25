@@ -311,7 +311,8 @@ tool calls are put into words (`src/server/words.mjs`).
 - **While it writes** (`telegram-live.mjs`): `route-wrapper.mjs` (editor) and `runner.mjs` (background) pass on the pieces of
   an answer, and they are shown as a draft, at most one a second for each chat. The final answer waits for a draft that
   is on its way. A tab that was open before an update shows steps only, until it is opened again.
-- **Pinned quota** (`telegram-pinned.mjs`): one message in the main window, looked at every 30 s. A bot cannot hold the user
+- **Pinned quota** (`telegram-pinned.mjs`): one message in the main window, looked at every 20 s, with a new time at least
+  every minute, so that an old one shows that the app is closed or the computer sleeps. A bot cannot hold the user
   from unpinning it, so it is pinned again. Telegram names only the newest pinned message, so for one the user pinned
   later it is pinned again once.
 - **Which chats** (`src/server/chats.mjs`): the proxy lists the session ids it saw in the last hour

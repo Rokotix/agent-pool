@@ -42,15 +42,14 @@ function windowLine(q, key, label, now) {
   if (used == null) return `${label}: no figure yet`;
   return `${label}: ${percent(used)}% used${due ? `, resets in ${span(due - now)} (${clock(due, now)})` : ''}`;
 }
-/** How old the oldest of the figures shown is. */
-function age(a, now) {
+/** How old the oldest of the figures shown is. @param said (at) => when that was, in words */
+export function age(a, now, said = at => (now - at < 60_000 ? 'just now' : `${span(now - at)} ago`)) {
   const q = a.quota, shown = [...WINDOWS, ...OF_MODELS].filter(([k]) => q[k] != null && !hasReset(q[`${k}Reset`], now));
   const stamps = shown.map(([k]) => q[`${k}At`]);
   if (!stamps.length) return '';
   const known = stamps.filter(Boolean), at = Math.min(...known);
-  const ago = now - at < 60_000 ? 'just now' : `${span(now - at)} ago`;
-  if (a.quotaSource === 'saved') return `Last known figures, ${known.length === stamps.length ? `measured ${ago}` : 'of unknown age'}`;
-  return known.length && now - at > OLD ? `Measured ${ago}` : '';
+  if (a.quotaSource === 'saved') return `Last known figures, ${known.length === stamps.length ? `measured ${said(at)}` : 'of unknown age'}`;
+  return known.length && now - at > OLD ? `Measured ${said(at)}` : '';
 }
 /** What is to be said of an account besides its figures. */
 export function stateOf(a, threshold, now) {

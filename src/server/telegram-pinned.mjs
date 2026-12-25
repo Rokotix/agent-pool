@@ -3,7 +3,7 @@
 
 import { quotaHtml } from './telegram-quota-look.mjs';
 
-const EVERY_MS = 30_000, OLD_MS = 5 * 60_000;       // unchanged figures get a new time this often
+const EVERY_MS = 20_000, OLD_MS = 45_000;       // unchanged figures get a new time after this, so at least once a minute
 const NOT_THERE = /message to (edit|pin) not found|MESSAGE_ID_INVALID/i;
 const withoutTime = html => html.replace(/<footer>.*<\/footer>/, '');
 

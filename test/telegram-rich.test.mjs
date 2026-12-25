@@ -80,5 +80,16 @@ test('the quota: a frame for each account, a heading only for the one in use, an
     ['━─────────1%', '━━━━━━━━━━100%', '──────────0%', '━━━━━━━━━━100%', '━━━━━─────50%']);
   assert.match(html, /<h3>Claude<\/h3>.*<h3>Codex<\/h3>.*API key|API key: has no quota.*<h3>Codex/);
   assert.match(html, /no figure yet/);
+  assert.match(html, /<footer>Quota left on Wed,? 23 Dec, 14:05\. Renewed every minute while Agent Pool runs\.<\/footer>$/);
+  assert.doesNotMatch(html, /[Mm]easured (at )?\d/, 'fresh or of unknown age: nothing to say');
   assert.match(html, /Not measured yet/);
+});
+test('the quota says when its figures are old', () => {
+  const now = new Date(2026, 11, 23, 14, 5).getTime(), at = new Date(2026, 11, 22, 9, 30).getTime();
+  const quota = { h5: 0.5, d7: 0.2, h5Reset: now + 6e6, d7Reset: now + 6e7, h5At: at, d7At: now };
+  const html = quotaSource => quotaHtml({ accounts: [{ name: 'a', provider: 'anthropic', quota, quotaSource }] }, 'all', now);
+  assert.match(html('live'), /<i>Measured Tue 09:30<\/i>/);
+  assert.match(html('saved'), /<i>Last known figures, measured Tue 09:30<\/i>/, 'the proxy is off');
+  quota.h5At = now;
+  assert.doesNotMatch(html('live'), /Measured/);
 });
