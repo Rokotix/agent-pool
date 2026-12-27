@@ -1,5 +1,5 @@
-// What becomes of the way into the editors on Windows when the program for editors cannot be put in place. The whole app,
-// from a copy whose files can be broken and put right.
+// What becomes of the way into the editors when a part of it fails, on Windows: the program for editors cannot be put in
+// place, or Claude Code's settings cannot be changed. The whole app, from a copy whose files can be broken and put right.
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -110,4 +110,18 @@ test('a program that only starts Claude Code stays where it is set, and no messa
   const { editorProblem, reachesEditors } = await a.view();
   assert.match(editorProblem, /^Messages cannot go into/);
   assert.deepEqual([a.set(), reachesEditors], [program, false]);
+});
+
+test('settings of Claude Code that cannot be changed keep no message out of an open chat', { skip }, async () => {
+  const a = await connected({ settings: 'not json' });
+  const { setupProblem, reachesEditors, editorProblem } = await a.view();
+  assert.match(setupProblem, /not valid JSON/, 'it is still said');
+  assert.deepEqual([a.set(), reachesEditors, editorProblem], [a.at(EXE), true, null]);
+  await a.getsIn('without the hooks');
+  await a.again(() => {}, t => t.setupProblem);      // and the same from a start, where nothing else had set it up before
+  assert.equal((await a.view()).reachesEditors, true);
+  await a.getsIn('without the hooks, after a start');
+  writeFileSync(a.at('claude/settings.json'), '{}');
+  await rig.until('the hooks', async () => (await a.view()).setupProblem === null, 20_000);
+  assert.match(readFileSync(a.at('claude/settings.json'), 'utf8'), /PermissionRequest/);
 });

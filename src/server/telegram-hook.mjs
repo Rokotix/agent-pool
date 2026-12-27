@@ -31,15 +31,17 @@ async function writeHooks(hook, state, { on, control }) {
   await saveState(next);
 }
 
+/** Resolves with the error of `work`, or null. */
+const failureOf = work => Promise.resolve().then(work).then(() => null, e => e);
+
 export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
   let hook = null;               // { port, secret, close }
   let queue = Promise.resolve();
-  let failed = null, retry = null;      // failed: why the settings could not be changed
+  let failed = null, retry = null;      // failed: why something could not be set up
+  let shut = false;                     // whether that keeps messages out of the editors: the hooks do not
   const editors = createTelegramEditors({ telegram, ide, deliver, helper, inTurn, retryMs: RETRY_MS });
 
-  async function match() {
-    if (DEMO) return;
-    const { prompts, control } = telegram.options, on = prompts || control;
+  async function matchHooks({ on, control }) {
     const state = await readState();
     if (on && !hook) {
       const secret = state?.secret || randomBytes(24).toString('base64url');
@@ -50,14 +52,30 @@ export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
       await setHooks({ PermissionRequest: null, SessionStart: null, Stop: null });
       await saveState({ ...state, installed: false });
     }
-    if (control) await deliver.routes.listen();
-    await editors.wrap();
-    if (!control) deliver.routes.close();
-    if (hook && !on) {
-      telegram.prompts.closeAll();
-      hook.close();
-      hook = null;
+    if (!hook || on) return;
+    telegram.prompts.closeAll();
+    hook.close();
+    hook = null;
+  }
+
+  /**
+   * Each part by itself: messages get into an open chat without the hooks, which only bring prompts and say where chats are.
+   * @param again only what failed is tried once more: a trial run of the program every minute would help nobody
+   */
+  async function match(again) {
+    if (DEMO) return;
+    const { prompts, control } = telegram.options;
+    const hooks = await failureOf(() => matchHooks({ on: prompts || control, control }));
+    const failures = [hooks];
+    if (!again || shut) {
+      const door = control ? await failureOf(() => deliver.routes.listen()) : null;
+      const wrapped = await failureOf(editors.wrap);
+      if (!control) deliver.routes.close();
+      shut = !!(door || wrapped);
+      failures.push(door, wrapped);
     }
+    const why = failures.filter(Boolean).map(e => e.message);
+    if (why.length) throw new Error(why.join(' '));
   }
 
   /** One at a time. */
@@ -67,24 +85,25 @@ export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
     return run;
   }
   /** Makes the hook's listener, Claude Code's settings and the editors match the options. */
-  async function sync() {
+  async function sync(again = false) {
     clearTimeout(retry);
     try {
-      await inTurn(match);
+      await inTurn(() => match(again));
       failed = null;
       telegram.ready?.();
     } catch (e) {
       failed = e.message;
-      retry = setTimeout(() => sync().catch(() => {}), RETRY_MS).unref();
+      clearTimeout(retry);
+      retry = setTimeout(() => sync(true).catch(() => {}), RETRY_MS).unref();
       throw e;
     }
   }
 
   return {
-    sync, wrapEditors: () => inTurn(editors.wrap),
+    sync: () => sync(), wrapEditors: () => inTurn(editors.wrap),
     /** Whether a message gets into a chat that is open in a connected editor. */
-    reachesEditors: () => editors.reaches() && !failed,
-    /** Why prompts and messages do not work at all. It is tried again by itself. */
+    reachesEditors: () => editors.reaches() && !shut,
+    /** Why prompts, or messages, do not work. It is tried again by itself. */
     setupProblem: () => failed,
     editorProblem: editors.problem,
     setsEditors: editors.sets,

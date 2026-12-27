@@ -66,6 +66,7 @@ jobs:
           test/windows-launcher.test.mjs
           test/windows-launcher-build.test.mjs
           test/telegram-editors-windows.test.mjs
+          test/telegram-hook.test.mjs
           test/editor-pipe.test.mjs
           test/editor-pipe-windows.test.mjs
           test/editor-program-windows.test.mjs

@@ -123,7 +123,8 @@ test('under Electron the Node is the first real one on the PATH, by its own path
   copyFileSync(join(WINDOWS, 'System32', 'where.exe'), join(fake, 'node.exe'));      // a program, but no Node
   const path = dirs => dirs.join(delimiter);
   assert.deepEqual(await build.plainNode({ versions, path: path(['', '.', rig.folder(), fake, `"${dirname(process.execPath)}"`]) }), self);
-  await assert.rejects(build.plainNode({ versions, path: path(['', '.', fake]) }), /^Error: No Node 22 or newer.*https:\/\/nodejs\.org, then open Agent Pool again\.$/);
+  await assert.rejects(build.plainNode({ versions, path: path(['', '.', fake]) }),
+    /^Error: No Node 22 or newer.*https:\/\/nodejs\.org, then open Agent Pool again\.$/);
   assert.deepEqual(await build.plainNode({ path: '' }), self, 'without Electron it is the one that runs');
 });
 

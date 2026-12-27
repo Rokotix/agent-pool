@@ -36,7 +36,7 @@ export function createLinking(t) {
       await link.save({ chatId: m.chat.id, chatName, keys: true });
       await t.topics.start();
       showCommands();
-      const problem = await t.onLinked().then(() => '', e => `\n\nPrompts and messages for agents do not work yet: ${e.message} It is tried again every minute.`);
+      const problem = await t.onLinked().then(() => '', e => `\n\nPrompts of agents, or messages to them, do not work yet: ${e.message} It is tried again every minute.`);
       out.push(`Linked to Agent Pool.\n\n${chats.howTo()}${problem}`, chats.menu());
       t.pinned.keep();
     },
