@@ -1,7 +1,8 @@
 // Which files an answer names are offered to be sent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { filesIn } from '../src/server/telegram.mjs';
@@ -34,6 +35,29 @@ test('Windows: the address as VS Code writes it, and other capitals, are the sam
   const address = pathToFileURL(file).href.replace(/^file:\/\/\/(\w):/, (_, drive) => `file:///${drive.toLowerCase()}%3A`);
   assert.deepEqual(filesIn(`[a](${address})`, null).map(f => f.toLowerCase()), [file.toLowerCase()]);
   assert.equal(filesIn(`\`${file}\` [a](${address}) \`${file.toUpperCase()}\``, dir).length, 1);
+});
+
+test('Windows: a file on another computer is not even looked at, but for the share of the chat', windowsOnly, t => {
+  const looked = [], real = fs.statSync;
+  fs.statSync = file => {
+    looked.push(file);
+    return { isFile: () => true, size: 1 };
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.statSync = real;
+    syncBuiltinESMExports();
+  });
+  const answer = '[a](file://made-up/share/a.png) `//made-up/share/b.png` `\\\\made-up\\share\\c.png` `\\\\?\\UNC\\made-up\\share\\d.png`';
+  assert.deepEqual([filesIn(answer, 'C:\\work'), filesIn(answer, null), looked], [[], [], []]);
+  assert.deepEqual(filesIn('`docs/x.png` `//other/share/b.png`', '\\\\made-up\\share\\work'), ['\\\\made-up\\share\\work\\docs\\x.png']);
+});
+
+test('an address with a bare percent sign is still found', () => {
+  const dir = project(), file = join(dir, '100% done.md');
+  writeFileSync(file, 'made up');
+  const slashes = file.replaceAll('\\', '/');
+  assert.deepEqual(filesIn(`[a](file://${slashes.startsWith('/') ? '' : '/'}${slashes})`, null), [file]);
 });
 
 test('a relative name means nothing without the folder of the chat', () => {

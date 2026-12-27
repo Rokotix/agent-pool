@@ -4,7 +4,7 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyOf } from './telegram-text.mjs';
 
@@ -22,11 +22,17 @@ function sendable(file) {
 function pathOf(name) {
   const n = name.trim().replace(/#.*$/, '').replace(/:\d+(-\d+)?$/, '');
   if (/^file:\/\//i.test(n)) {
-    try { return fileURLToPath(n); } catch { return n.slice(7); }
+    try { return fileURLToPath(n); } catch { return n.slice(7).replace(/^\/(?=[a-z]:)/i, ''); }
   }
   if (/^[a-z][a-z+.-]+:/i.test(n)) return null;
   try { return decodeURIComponent(n); } catch { return n; }
 }
+/**
+ * Whether only looking at a file would make Windows sign in to another computer, whose name anybody can have put into an
+ * answer. The share the chat itself works on is fine.
+ */
+const isElsewhere = (file, folder) => /^[\\/]{2}/.test(file) && process.platform === 'win32'
+  && parse(file).root.toLowerCase() !== parse(resolve(folder || '.')).root.toLowerCase();
 // Windows takes / and \, and names in capitals or not, for the same file.
 const keyOfPath = file => process.platform === 'win32' ? file.toLowerCase() : file;
 
@@ -38,7 +44,7 @@ export function filesIn(md, folder) {
     if (n?.startsWith('~/')) n = join(homedir(), n.slice(2));
     if (!n || !DOCUMENT.test(n) || (!isAbsolute(n) && !folder)) continue;
     const file = isAbsolute(n) ? resolve(n) : resolve(folder, n), key = keyOfPath(file);
-    if (!out.has(key) && sendable(file)) out.set(key, file);
+    if (!out.has(key) && !isElsewhere(file, folder) && sendable(file)) out.set(key, file);
   }
   return [...out.values()].slice(0, 3);
 }
