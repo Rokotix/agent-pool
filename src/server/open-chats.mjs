@@ -5,13 +5,13 @@
 // Claude Code runs our SessionStart and Stop hooks in the background; a small script reports the session
 // and the process it runs in, and ends.
 
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
+import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isListed, isSame, listed, unlisted } from './open-sessions.mjs';
+import { alive, isIt } from './claude-processes.mjs';
+import { listed, unlisted } from './open-sessions.mjs';
 
 export const OPEN_PATH = '/hooks/agent-pool-open';
-const WIN = process.platform === 'win32', MAX = 300;
+const WIN = process.platform === 'win32', MAX = 300, SOON_MS = 1000;
 
 const SH = conf => `#!/bin/sh
 # Written by Agent Pool (Settings > Telegram): says which chat is open where.
@@ -48,81 +48,105 @@ export async function openEntry({ dir, port, secret }) {
   return { hooks: [{ type: 'command', ...run, async: true, timeout: 20 }] };
 }
 
-const alive = pid => {
+/** What was reported before: session id -> { pid, began }, `began` a time at which that process ran in the chat. */
+async function reported(file) {
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === 'EPERM';
-  }
-};
-/** The program a process runs. Process ids are reused, so this is looked at before one is stopped. */
-const nameOf = pid => new Promise(res => {
-  const [cmd, args] = WIN ? ['tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']] : ['ps', ['-o', 'stat=,comm=', '-p', String(pid)]];
-  // Z: it has ended, and only its parent has not taken note yet.
-  execFile(cmd, args, { timeout: 5000, windowsHide: true }, (e, out) => res(e || (!WIN && /^\s*Z/.test(out)) ? '' : String(out)));
-});
-const isClaude = async pid => alive(pid) && /claude/i.test(await nameOf(pid));
+    const { mtimeMs } = await stat(file), entries = JSON.parse(await readFile(file, 'utf8'));
+    // Versions before this noted no time. None of theirs is later than the file.
+    return new Map(entries.map(([id, pid, began = mtimeMs]) => [id, { pid, began }]));
+  } catch { return new Map(); }
+}
+const wait = ms => new Promise(done => { setTimeout(done, ms); });
 
 export function createOpenChats({ dataDir }) {
   const FILE = join(dataDir, 'telegram-open.json');
-  let at = null;               // session id -> process id; kept over restarts of the app
+  let at = null;               // promise of reported(); kept over restarts of the app
   let saving = Promise.resolve();
-  const load = async () => at ??= new Map(await readFile(FILE, 'utf8').then(JSON.parse).catch(() => []));
+  const load = () => at ??= reported(FILE);
   const write = async () => {
-    await writeFile(FILE + '.tmp', JSON.stringify([...at]), { mode: 0o600 });
+    const entries = [...await load()].map(([id, { pid, began }]) => [id, pid, began]);
+    await writeFile(FILE + '.tmp', JSON.stringify(entries), { mode: 0o600 });
     await rename(FILE + '.tmp', FILE);
   };
 
-  async function inList(id, all) {
-    for (const s of all) if (s.id === id && await isClaude(s.pid) && await isSame(s)) return s;
-    return null;
+  /** A chat's entry in the list whose process runs: { entry, sure }, not `sure` when its process could not be looked at. */
+  async function inList(id, all, how) {
+    let doubtful = null;
+    for (const entry of all) {
+      const is = entry.id === id && await isIt(entry, how);
+      if (is) return { entry, sure: true };
+      if (is === null) doubtful = { entry, sure: false };
+    }
+    return doubtful;
   }
   /** Asks a process to end, and waits for it. */
   async function end(pid) {
     try { process.kill(pid, 'SIGTERM'); } catch { return false; }
     for (let i = 0; i < 30; i++) {
-      await new Promise(r => setTimeout(r, 250));
-      if (!await isClaude(pid)) return true;
+      await wait(250);
+      if (WIN ? !alive(pid) : await isIt({ pid }) === false) return true;
     }
     return false;
   }
-  /** The process a chat is open in, or null: as Claude Code lists it itself, else as our hooks reported it. */
-  async function openIn(id) {
-    const all = await listed() || [];
-    const found = await inList(id, all);
-    if (found) return found.pid;
-    const pid = (await load()).get(id);
-    return pid && !isListed(all, pid) && await isClaude(pid) ? pid : null;
+  /** Where a chat is open, { pid, sure }, or null: as Claude Code lists it itself, else as our hooks reported it. */
+  async function openIn(id, how = { since: Date.now() }) {
+    const said = (await load()).get(id), all = await listed() || [];       // before the processes are looked at
+    const found = await inList(id, all, how);
+    if (found) return { pid: found.entry.pid, sure: found.sure };
+    if (!said?.pid || !alive(said.pid)) return null;
+    // Listed with another chat now, unless that is of a process that ended.
+    for (const entry of all) if (entry.pid === said.pid && await isIt(entry, how)) return null;
+    const is = await isIt(said, how);
+    return is === false ? null : { pid: said.pid, sure: is === true };
   }
+  /** Whether a Claude Code runs that is not in the list. One that is starting, or only does something short, is not meant. */
+  async function othersRun(all, how) {
+    const others = await unlisted(all, how.since);
+    if (!others.length || others.includes(0)) return others.length > 0;
+    await wait(SOON_MS);
+    const now = await listed() || [];
+    for (const pid of others.filter(alive)) {
+      const entry = now.find(s => s.pid === pid);
+      if (!entry || await isIt(entry, how) === false) return true;
+    }
+    return false;
+  }
+  const listing = async id => {
+    const found = await inList(id, await listed() || [], { recent: true });
+    return found?.sure ? found.entry : null;
+  };
 
   return {
     async report(id, pid) {
       pid = Number(pid);
       if (!/^[0-9a-f-]{36}$/i.test(id) || !Number.isInteger(pid) || pid < 2) return;
-      await load();
+      const began = Date.now(), known = await load();
       // A process has one chat open: after /clear or /resume the one before is no longer in it.
-      for (const [other, p] of at) if (p === pid && other !== id) at.set(other, 0);
-      at.delete(id);
-      at.set(id, pid);
-      if (at.size > MAX) at.delete(at.keys().next().value);
+      for (const [other, was] of known) if (was.pid === pid && other !== id) known.set(other, { pid: 0, began });
+      known.delete(id);
+      known.set(id, { pid, began });
+      if (known.size > MAX) known.delete(known.keys().next().value);
       saving = saving.then(write).catch(() => {});
     },
-    /** 'open', 'closed', or 'unknown' when nothing tells. */
+    /**
+     * 'open', 'closed', 'unknown' when nothing tells, or 'unsure': the process it was open in may still run, and could not be
+     * looked at. Then nothing may be started in the chat.
+     */
     async state(id) {
-      if (await openIn(id)) return 'open';
+      const how = { since: Date.now(), recent: true }, where = await openIn(id, how);
+      if (where) return where.sure ? 'open' : 'unsure';
       if ((await load()).has(id)) return 'closed';
       const all = await listed();
-      return all && !(await unlisted(all)).length ? 'closed' : 'unknown';
+      return all && !await othersRun(all, how) ? 'closed' : 'unknown';
     },
     /** Whether an open chat is open in an editor. Null when the list does not tell. */
-    inEditor: async id => (await inList(id, await listed() || []))?.editor ?? null,
+    inEditor: async id => (await listing(id))?.editor ?? null,
     listed,
     /** Its entry in the list of Claude Code, while it is open: { pid, idle, file, name }. Else null. */
-    listing: async id => inList(id, await listed() || []),
-    /** Ends every process an open chat is open in. False when one does not end. */
+    listing,
+    /** Ends every process an open chat is open in. False when one does not end, or may be another one. */
     async close(id) {
-      for (let pid = await openIn(id); pid; pid = await openIn(id)) if (!await end(pid)) return false;
+      for (let where = await openIn(id); where; where = await openIn(id)) if (!where.sure || !await end(where.pid)) return false;
       return true;
     },
   };

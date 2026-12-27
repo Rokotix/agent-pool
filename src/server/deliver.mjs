@@ -148,8 +148,7 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
     if (!port) throw new Error('the proxy is off.');
     const state = await openChats.state(chat.id);
     if (sure !== true && await elsewhere.fromBefore(chat, state)) return way.over() ? undefined : onceReopened(chat, msg, way);
-    const asks = state === 'open' ? sure !== true : state === 'unknown' && !sure && !src.oneOff;
-    if (asks) return elsewhere.ask(chat, msg, state, way.over);
+    if (elsewhere.asks(state, sure, src.oneOff)) return elsewhere.ask(chat, msg, state, way.over);
     if (state === 'open') await elsewhere.close(chat.id, way.over);
     // Looked at again, with nothing in between: it may have been opened, or turned off or dropped, while this waited.
     if (way.over()) return;

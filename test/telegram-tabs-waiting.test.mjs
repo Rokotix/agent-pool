@@ -171,3 +171,18 @@ test('a step that fails after it has asked does not keep the messages for ever',
   await looks(30);
   assert.deepEqual(seen.ready, [ID]);
 });
+
+test('a chat that may still be open is not taken for closed, however long that cannot be told', async t => {
+  const { tabs, seen, looks, chat } = tabsOf(t, () => true);
+  tabs.keep(chat, { text: 'one' });
+  seen.state = 'closed';
+  await looks(3);
+  seen.state = 'unsure';
+  await looks(20);
+  assert.deepEqual([seen.ready, seen.steps, tabs.has(ID)], [[], 0, true]);
+  seen.state = 'closed';
+  await looks(5);
+  assert.deepEqual(seen.ready, [], 'the ten seconds begin anew');
+  await looks(2);
+  assert.deepEqual(seen.ready, [ID]);
+});
