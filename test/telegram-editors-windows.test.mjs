@@ -112,6 +112,19 @@ test('a program that only starts Claude Code stays where it is set, and no messa
   assert.deepEqual([a.set(), reachesEditors], [program, false]);
 });
 
+test('an editor that could not be set up is not pointed at a program that has gone since', { skip }, async () => {
+  const a = await connected(), program = a.at(EXE), file = a.at('appdata/Code/User/settings.json');
+  const { [SETTING]: _, ...others } = JSON.parse(readFileSync(file, 'utf8'));
+  await a.again(() => writeFileSync(file, 'not json'), t => t.editorProblem);
+  spoil();
+  rmSync(program);
+  writeFileSync(file, JSON.stringify(others));
+  await rig.until('it is looked at again', async () => /^Messages cannot go/.test((await a.view()).editorProblem), 20_000);
+  assert.equal(a.set(), undefined);
+  mend();
+  await rig.until('the setting', () => a.set() === program, 20_000);
+});
+
 test('settings of Claude Code that cannot be changed keep no message out of an open chat', { skip }, async () => {
   const a = await connected({ settings: 'not json' });
   const { setupProblem, reachesEditors, editorProblem } = await a.view();

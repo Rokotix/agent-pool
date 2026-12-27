@@ -27,8 +27,8 @@ export function createTelegramEditors({ telegram, ide, deliver, helper, inTurn, 
       await installProgram({ dir: DATA_DIR, sock: deliver.sock });
       does = 'reaches';
     } catch (e) {
-      does = null;
-      if (!WIN) throw e;
+      if (!WIN) throw e;             // what is there from before was not touched
+      does = null;                   // until it was tried
       // Antivirus takes the launcher away now and then. Saying so beats a chat that silently cannot be written to.
       does = await installedProgram(DATA_DIR);
       const what = does === 'reaches' ? 'The program for editors stays the one from before'
@@ -48,7 +48,7 @@ export function createTelegramEditors({ telegram, ide, deliver, helper, inTurn, 
     if (!on) await makeProgram().catch(() => {});       // ahead of its use; tried again then, and said if it fails
   }
 
-  /** Points the editors at the program. One that cannot be changed is tried again, which leaves the program as it is. */
+  /** Points the editors at the program. */
   async function setEditors() {
     clearTimeout(retry);
     const on = telegram.options.control, failures = [];
@@ -57,13 +57,13 @@ export function createTelegramEditors({ telegram, ide, deliver, helper, inTurn, 
       wrapTaken = await ide.wrap(on && does ? WRAPPER : null, WRAPPER, why => failures.push(why));
     }
     notSet = on && failures.length ? `${failures.join(' ')} ${AGAIN}` : null;
-    if (problem) tryAgain(wrap);
-    else if (notSet) tryAgain(setEditors);
+    if (problem || notSet) tryAgain();
     helper.settle(on && does === 'reaches');          // not waited for: it runs the editor's own program, which takes seconds
   }
-  function tryAgain(work) {
+  /** From the start, also when only an editor could not be set up: the program may have gone since it was seen to run. */
+  function tryAgain() {
     clearTimeout(retry);
-    retry = setTimeout(() => inTurn(work).catch(() => tryAgain(work)), retryMs).unref();
+    retry = setTimeout(() => inTurn(wrap).catch(tryAgain), retryMs).unref();
   }
 
   return {
