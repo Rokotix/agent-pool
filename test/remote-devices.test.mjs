@@ -124,7 +124,8 @@ function published(dir, script) {
   return readFileSync(join(dir, 'made.tgz'));
 }
 
-test('a download that fails or is too small installs nothing', { skip: process.platform === 'win32' }, async t => {
+const aScript = { skip: process.platform === 'win32' && 'the download is a script' };
+test('a download that fails or is too small installs nothing', aScript, async t => {
   const world = await remoteWorld(t);
   rmSync(join(world.dir, 'cloudflared'));
   const asked = download(t, { ok: false, status: 404 });
@@ -135,7 +136,7 @@ test('a download that fails or is too small installs nothing', { skip: process.p
   assert.match(asked[0], /^https:\/\/github\.com\/cloudflare\/cloudflared\/releases\/latest\/download\/cloudflared-/);
 });
 
-test('a download is installed if it runs, and removed if it does not', { skip: process.platform === 'win32' }, async t => {
+test('a download is installed if it runs, and removed if it does not', aScript, async t => {
   const world = await remoteWorld(t);
   rmSync(join(world.dir, 'cloudflared'));
   download(t, bytes(published(world.dir, '#!/bin/sh\nexit 1\n')));

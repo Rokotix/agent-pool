@@ -76,7 +76,7 @@ export function assertKeys(object, names, what) {
 
 // Nothing the app writes for "the user" may land outside the throwaway folder.
 function checkThrowaway(env, dir) {
-  for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
+  for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
     assert(env[name]?.startsWith(dir + sep), `${name} is not in the throwaway folder`);
   }
 }

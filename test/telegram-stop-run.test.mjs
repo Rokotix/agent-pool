@@ -103,7 +103,7 @@ const reply = async pattern => {
   await until(String(pattern), () => sent.slice(from).find(m => pattern.test(m.text)));
 };
 
-const skip = process.platform === 'win32';
+const skip = process.platform === 'win32' && 'a script stands in for Claude Code, and it is stopped with a signal';
 test('/stop ends the run, and nothing that has ended or did not start is called at work', { skip }, async () => {
   const api = await startApp();
   const { link } = await api('/api/telegram/connect', { token: `123456789:${'A'.repeat(35)}` });

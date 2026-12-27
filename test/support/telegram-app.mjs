@@ -61,7 +61,8 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 
   writeFileSync(at('data/agent-pool.json'), JSON.stringify({ proxy: { port, apiKey: 'tc-test' }, autoUpdate: false, accounts: [] }));
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !FOREIGN.test(k))),
-    HOME: at('home'), USERPROFILE: at('home'), APPDATA: at('appdata'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), AP_DATA_DIR: at('data'),
+    HOME: at('home'), USERPROFILE: at('home'), APPDATA: at('appdata'), LOCALAPPDATA: at('local'),
+    CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), AP_DATA_DIR: at('data'),
     AP_EDITOR_ROOTS: at('programs'),
     PATH: `${at('bin')}${delimiter}${process.env.PATH}`, UI_PORT: String(ui), TC_PORT: String(await freePort()),
     AP_HOOK_RETRY_MS: process.env.AP_HOOK_RETRY_MS || '', AP_TELEGRAM_API: tg.url, FAKE_LOG: at('runs.log'), FAKE_TRANSCRIPT: talk.file,
