@@ -16,6 +16,37 @@ npm run demo         # 20 fake accounts and simulated quota, no proxy needed (da
 Ports: `UI_PORT=4800 TC_PORT=3470 npm start`. `TC_PORT` is only read on the first run, when the config
 file is created.
 
+## Docker
+
+A copy to develop with, next to the installed app: its page is on port 4800 and its proxy on 3470, and it keeps its
+data in a volume of its own. Nothing is shared with the app on the computer.
+
+```bash
+docker compose up -d --build            # http://localhost:4800, proxy on 3470
+docker compose restart app              # after a change in src/ or engine/
+docker compose run --rm --build test    # the whole test suite on Linux
+docker compose down                     # keeps the data; down -v deletes it, with the accounts in it
+```
+
+`src/` and `engine/` are mounted read-only, so a change there only needs the restart. `package.json` or any other
+file is part of the image and needs `up -d --build`. The `test` service runs the suite on Linux, which is the way to
+run it on a Windows computer.
+
+The page and the proxy listen on 127.0.0.1 inside the container, which Docker cannot publish, so `socat` passes on
+what arrives at the container's address. The published ports stay on 127.0.0.1 because the proxy trusts whoever
+reaches it, and both numbers of a port have to be the same.
+
+The container does not see the programs of the computer, so setup of IDEs and of the Claude app, keep awake, and
+Telegram into chats do not work in it. The browser cannot reach a sign-in callback in the container either:
+
+- **Claude** (also the 1-year token): open the link the page shows, sign in, and paste the code into the page.
+- **Codex**: the page has no way to finish it. Run it in a terminal, and after signing in copy the address of the page
+  that does not load and paste it there, within 2 minutes:
+
+  ```bash
+  docker compose exec -e TEAMCLAUDE_CONFIG=/data/agent-pool.json app node engine/src/index.js login --codex
+  ```
+
 ## Layout
 
 | Path | What it is |
