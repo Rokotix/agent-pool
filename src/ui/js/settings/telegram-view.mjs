@@ -79,8 +79,8 @@ const allRow = t => switchRow(t, {
 
 // The program for editors is missing, could not be made or does not run, or an editor could not be set up.
 const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="margin:12px 0 0">
-  <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
-  can go into it.</div>` : '');
+  <b>${t.reachesEditors ? 'Not up to date' : 'Not working'}:</b> ${esc(t.editorProblem)} ${t.reachesEditors ? ''
+    : 'Until then a chat open in an editor has to be closed before a message can go into it.'}</div>` : '');
 
 const setupProblem = t => (t.setupProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working yet:</b> ${esc(t.setupProblem)} Agent Pool tries again every minute.</div>` : '');

@@ -46,7 +46,7 @@ export async function plainNode({ versions = process.versions, path = process.en
       if (parseInt(version, 10) >= OLDEST_NODE) return { file, version };
     } catch { /* it does not run, or is no Node: the next one */ }
   }
-  throw new Error(`No Node ${OLDEST_NODE} or newer was found on the PATH. Install it from https://nodejs.org.`);
+  throw new Error(`No Node ${OLDEST_NODE} or newer was found on the PATH. Install it from https://nodejs.org, then open Agent Pool again.`);
 }
 
 async function compile(root, to) {

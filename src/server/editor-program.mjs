@@ -5,7 +5,7 @@
 import { chmod, copyFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installWindowsProgram, LAUNCHER } from './editor-program-windows.mjs';
+import { installWindowsProgram, LAUNCHER, whatRuns } from './editor-program-windows.mjs';
 import { canHaveLauncher, ensureLauncher } from './windows-launcher-build.mjs';
 
 const WIN = process.platform === 'win32';
@@ -17,6 +17,9 @@ export const PROGRAM = WIN ? LAUNCHER : 'claude-in-editor.sh';
 
 /** Makes ahead what has to be compiled: the launcher, on Windows, when the app runs from source. */
 export const makeProgram = async () => { if (WIN) await ensureLauncher(); };
+
+/** What the program that is in `dir` from before still does, on Windows: see whatRuns(). */
+export const installedProgram = async dir => (WIN ? whatRuns(join(dir, PROGRAM)) : null);
 
 const q = s => `'${String(s).replace(/'/g, "'\\''")}'`;
 const shell = (js, sock) => `#!/bin/sh

@@ -61,11 +61,25 @@ function tryOut(program, node) {
   });
 }
 
+const listOf = program => join(dirname(program), `${basename(program, '.exe')}.txt`);
+
+/**
+ * What the program that is there already does, when a newer one could not be put in its place: 'reaches' when a chat that
+ * it starts can be written to, 'starts' when it only starts Claude Code, null when it is gone or no chat would start.
+ */
+export async function whatRuns(program) {
+  if (!existsSync(program)) return null;
+  const [node, js] = await readFile(listOf(program), 'utf8').then(text => text.split('\n'), () => []);
+  const through = !!js && existsSync(node) && existsSync(js);      // as the launcher itself decides it
+  // Without its Node the launcher starts Claude Code directly, for which the one this runs on stands in here.
+  return tryOut(program, through ? node : process.execPath).then(() => (through ? 'reaches' : 'starts'), () => null);
+}
+
 /** @param made where the launcher and its Node were built; given only by the tests, which build neither. */
 export async function installWindowsProgram({ dir, js, sock, program, made = madeIn(ROOT) }) {
   const name = nodeIn(made), node = join(dir, name);
   if (await sizeOf(node) !== await sizeOf(join(made, name))) await replaceProgram(join(made, name), node);
-  const list = join(dirname(program), `${basename(program, '.exe')}.txt`);
+  const list = listOf(program);
   await writeFile(`${list}.tmp`, `${[node, js, sock].join('\n')}\n`);
   await rename(`${list}.tmp`, list);
   await replaceProgram(join(made, LAUNCHER), program);
