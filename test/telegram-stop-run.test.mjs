@@ -59,6 +59,7 @@ const runs = () => existsSync(at('runs')) ? readFileSync(at('runs'), 'utf8').tri
 
 /** Writes down what it is asked, as Claude Code does. Then it fails, or works until it is stopped. */
 function fakeClaude() {
+  if (process.argv[2] === '--version') return;
   const { appendFileSync, readFileSync: read } = require('node:fs'), content = read(0, 'utf8');
   const line = { type: 'user', entrypoint: 'sdk-cli', timestamp: new Date().toISOString(), message: { role: 'user', content } };
   process.on('SIGINT', () => process.exit(130));

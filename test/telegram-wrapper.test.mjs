@@ -169,7 +169,8 @@ async function delivering(work, over = {}) {
   });
   return { deliver, sent, over: ended, chat: { id: SESSION } };
 }
-const RUNS = () => '#!/bin/sh\necho x >> runs\nsleep 0.3\n';
+// It is asked for its version before a run, which is not one.
+const RUNS = () => '#!/bin/sh\n[ "$1" = --version ] && exit\necho x >> runs\nsleep 0.3\n';
 const runsIn = work => existsSync(join(work, 'runs')) ? readFileSync(join(work, 'runs'), 'utf8').length / 2 : 0;
 /** Something that waits until it is let go. */
 function gate() {
