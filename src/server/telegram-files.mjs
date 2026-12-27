@@ -21,12 +21,12 @@ function sendable(file) {
 export function filesIn(md, folder) {
   const names = [...md.matchAll(/\]\(<?((?:[^()\n<>]|\([^()\n]*\))+)>?\)|`([^`\n]+)`/g)].map(m => m[1] ?? m[2]), out = [];
   for (let n of names) {
-    n = n.trim().replace(/^file:\/\//, '').replace(/#.*$/, '').replace(/:\d+(-\d+)?$/, '');
+    n = n.trim().replace(/^file:\/\/(\/(?=[a-z]:\/))?/i, '').replace(/#.*$/, '').replace(/:\d+(-\d+)?$/, '');
     if (/^[a-z][a-z+.-]+:/i.test(n)) continue;               // an address, not a file
     try { n = decodeURIComponent(n); } catch { /* as it is */ }
     if (n.startsWith('~/')) n = join(homedir(), n.slice(2));
     if (!DOCUMENT.test(n) || (!isAbsolute(n) && !folder)) continue;
-    const file = isAbsolute(n) ? n : resolve(folder, n);
+    const file = isAbsolute(n) ? resolve(n) : resolve(folder, n);        // one spelling: Windows takes / and \
     if (sendable(file) && !out.includes(file)) out.push(file);
   }
   return out.slice(0, 3);

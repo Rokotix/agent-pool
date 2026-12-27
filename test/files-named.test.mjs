@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { filesIn } from '../src/server/telegram.mjs';
 import { throwawayFolder } from './support/cleanup.mjs';
 
@@ -20,6 +21,11 @@ test('documents and pictures that exist are offered once, source code and links 
   const answer = 'see [r](README.md#L3) and `docs/screens.png`, [w](https://x.y/a.png), [s](src/server/ide.mjs:12), '
     + `[r2](${dir}/README.md:4)`;
   assert.deepEqual(filesIn(answer, dir), [join(dir, 'README.md'), join(dir, 'docs/screens.png')]);
+});
+
+test('a file named by its address is offered, and once when its path is there too', () => {
+  const dir = project(), file = join(dir, 'README.md');
+  assert.deepEqual(filesIn(`[a](${pathToFileURL(file)}) and \`${file}\``, dir), [file]);
 });
 
 test('a relative name means nothing without the folder of the chat', () => {
