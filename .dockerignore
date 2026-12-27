@@ -1,7 +1,8 @@
 # Account tokens never go into an image
 data
 data-demo
-.env*
+**/.env*
+.claude
 .git
 node_modules
 dist

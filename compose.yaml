@@ -1,5 +1,5 @@
 # Agent Pool from source, with ports and data of its own: it can run next to the installed app, which uses 3466.
-#   docker compose up -d --build          http://localhost:4800, proxy on 3470
+#   docker compose up -d --build          http://localhost:4800; the proxy, on 3470, is started there
 #   docker compose restart app            after a change in src/ or engine/
 #   docker compose run --rm --build test  the whole test suite on Linux
 name: agent-pool-dev
@@ -17,8 +17,7 @@ services:
       - data:/data
       - ./src:/app/src:ro
       - ./engine:/app/engine:ro
-    stop_grace_period: 20s      # the proxy may take 15 to stop
-    cpus: 4
+    stop_grace_period: 20s      # the proxy may take 15 to save and stop
     mem_limit: 2g
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4800/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
@@ -33,7 +32,6 @@ services:
     init: true
     command: npm test
     environment: { AP_DATA_DIR: "", UI_PORT: "", TC_PORT: "" }
-    cpus: 8
     mem_limit: 4g
 
 volumes:

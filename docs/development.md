@@ -22,7 +22,7 @@ A copy to develop with, next to the installed app: its page is on port 4800 and 
 data in a volume of its own. Nothing is shared with the app on the computer.
 
 ```bash
-docker compose up -d --build            # http://localhost:4800, proxy on 3470
+docker compose up -d --build            # http://localhost:4800
 docker compose restart app              # after a change in src/ or engine/
 docker compose run --rm --build test    # the whole test suite on Linux
 docker compose down                     # keeps the data; down -v deletes it, with the accounts in it
@@ -31,6 +31,9 @@ docker compose down                     # keeps the data; down -v deletes it, wi
 `src/` and `engine/` are mounted read-only, so a change there only needs the restart. `package.json` or any other
 file is part of the image and needs `up -d --build`. The `test` service runs the suite on Linux, which is the way to
 run it on a Windows computer.
+
+The proxy is off after `up` and after every restart: start it on the page, once there is an account. Each worktree uses
+the same container, image and data, so `up` in another one replaces what runs.
 
 The page and the proxy listen on 127.0.0.1 inside the container, which Docker cannot publish, so `socat` passes on
 what arrives at the container's address. The published ports stay on 127.0.0.1 because the proxy trusts whoever
