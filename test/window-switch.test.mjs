@@ -1,6 +1,6 @@
 // After an editor was connected: its open windows are loaded again one by one, and the extension that does it goes again.
 // The windows are made up: a process id in a list, and the file that our extension would write.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +12,10 @@ const IDE = { id: 'vscode', name: 'VS Code', cli: '/made/up/code', program: '/ma
 const TIMES = { look: 10, answers: 150, limit: 20_000 };
 // The windows: made-up ids. Their chats: ids that are alive for certain, this process and its parent, and one no computer gives.
 const A = 101, B = 102, CHAT = process.pid, OTHER = process.ppid, GONE = 2 ** 30;
+
+// The app's own server keeps it running. Here only this does: between two looks Node would find nothing left to wait for.
+const running = setInterval(() => {}, 1000);
+after(() => clearInterval(running));
 
 /** @param answers false: no window ever says anything */
 function world(t, { installs = true, answers = true, possible = true, chats = [], times = {}, ide = IDE } = {}) {
