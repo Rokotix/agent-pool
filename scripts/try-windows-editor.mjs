@@ -1,6 +1,6 @@
 // Tries on Windows what the tests do not: a message from Telegram into the chat that is open in the editor, through the
 // launcher that the app put in place and set in the editor's settings. The extension, Claude Code and Telegram are
-// stand-ins, all in a throwaway folder. Needs build/windows/ (npm run build:windows).
+// stand-ins, all in a throwaway folder. The app makes build/windows/ by itself.
 //   node scripts/try-windows-editor.mjs
 
 import assert from 'node:assert/strict';

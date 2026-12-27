@@ -77,7 +77,7 @@ const allRow = t => switchRow(t, {
   title: 'All chats', note: 'New ones too', attribute: 'data-tgall', label: 'Follow all chats', on: t.send && t.all,
 });
 
-// The program for editors was there but would not run, most often because antivirus took it away.
+// The program for editors is missing, could not be made or does not run, or an editor could not be set up.
 const editorProblem = t => (t.editorProblem ? `<div class="callout warn" style="margin:12px 0 0">
   <b>Not working:</b> ${esc(t.editorProblem)} Until then a chat open in an editor has to be closed before a message
   can go into it.</div>` : '');

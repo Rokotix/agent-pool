@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hookEntry, setHooks } from './claude-hooks.mjs';
-import { HAS_PROGRAM, installProgram, PROGRAM } from './editor-program.mjs';
+import { canHaveProgram, installProgram, makeProgram, PROGRAM } from './editor-program.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
 import { hookServer } from './hook-server.mjs';
 import { openEntry } from './open-chats.mjs';
@@ -38,8 +38,8 @@ export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
   let wrapTaken = [];            // editors with a process wrapper of the user's own
   // Whether the program for editors runs here. On Windows only a trial run of it tells, so until one has
   // succeeded the answer is no: the page and the bot then say that an open chat has to be closed first.
-  let reaches = HAS_PROGRAM && !WIN;
-  let problem = null;            // why the last trial run failed, in words for the user
+  let reaches = !WIN;
+  let problem = null;            // why the program is not there or does not run, in words for the user
   let queue = Promise.resolve();
   let failed = null, retry = null;      // failed: why the settings could not be changed
   let notSet = null, setAgain = null;   // notSet: which editors could not be set up, and why
@@ -61,11 +61,12 @@ export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
   }
 
   async function wrapEditors() {
-    if (DEMO || !HAS_PROGRAM) return;
+    if (DEMO) return;
     const on = telegram.options.control;
     if (on) reaches = await putInPlace();
     else problem = null;           // nothing is in anybody's way while the option is off
     await setEditors();
+    if (!on) await makeProgram().catch(() => {});       // ahead of its use; tried again then, and said if it fails
   }
 
   /** Points the editors at the program. One that cannot be changed is tried again, which leaves the program as it is. */
@@ -134,10 +135,10 @@ export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
     editorProblem: () => problem || notSet,
     /**
      * Whether turning the option on will write claudeCode.claudeProcessWrapper into the editors' settings. That is
-     * what has to be disclosed before the user agrees, so it asks whether the program is here, not whether a trial
-     * run has proved it: the trial only happens afterwards.
+     * what has to be disclosed before the user agrees, so it asks whether the program is here or can be made, not
+     * whether a trial run has proved it: both only happen afterwards.
      */
-    setsEditors: () => !DEMO && HAS_PROGRAM,
+    setsEditors: () => !DEMO && canHaveProgram(),
     wrapTaken: () => wrapTaken,
     close() {
       clearTimeout(retry);

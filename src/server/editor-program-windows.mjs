@@ -1,6 +1,6 @@
 // The program for editors on Windows: a launcher (src/windows/claude-in-editor.cs) and a Node of its own. Both are
 // copied out of the app's folder, because the installer ends everything that runs from there: with the app's own
-// program, each update would end the agents in the editor. Made by scripts/build-windows-launcher.mjs.
+// program, each update would end the agents in the editor. Made by windows-launcher-build.mjs.
 
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
@@ -8,13 +8,15 @@ import { copyFile, readdir, readFile, rename, rm, stat, writeFile } from 'node:f
 import { basename, dirname, join } from 'node:path';
 import { ROOT } from './environment.mjs';
 
-const MADE = join(ROOT, 'build', 'windows'), LAUNCHER = join(MADE, 'claude-in-editor.exe');
-const NODE = /^node-[\d.]+\.exe$/, ASIDE = '.old-';
+export const LAUNCHER = 'claude-in-editor.exe', NODE = /^node-[\d.]+\.exe$/;
+/** Where a copy of the app has the launcher and its Node. */
+export const madeIn = root => join(root, 'build', 'windows');
+const ASIDE = '.old-';
 const TRIAL_MS = 20_000;       // antivirus may look at a new program first
 const COMPLAINT = /^claude-in-editor: (.+)$/m;      // what the launcher says of itself, see src/windows/claude-in-editor.cs
 
 const nodeIn = dir => existsSync(dir) ? readdirSync(dir).find(name => NODE.test(name)) : null;
-export const hasWindowsProgram = () => existsSync(LAUNCHER) && !!nodeIn(MADE);
+export const hasBuilt = made => existsSync(join(made, LAUNCHER)) && !!nodeIn(made);
 
 const sizeOf = file => stat(file).then(s => s.size, () => null);
 async function same(a, b) {
@@ -60,13 +62,13 @@ function tryOut(program, node) {
 }
 
 /** @param made where the launcher and its Node were built; given only by the tests, which build neither. */
-export async function installWindowsProgram({ dir, js, sock, program, made = MADE }) {
+export async function installWindowsProgram({ dir, js, sock, program, made = madeIn(ROOT) }) {
   const name = nodeIn(made), node = join(dir, name);
   if (await sizeOf(node) !== await sizeOf(join(made, name))) await replaceProgram(join(made, name), node);
   const list = join(dirname(program), `${basename(program, '.exe')}.txt`);
   await writeFile(`${list}.tmp`, `${[node, js, sock].join('\n')}\n`);
   await rename(`${list}.tmp`, list);
-  await replaceProgram(join(made, 'claude-in-editor.exe'), program);
+  await replaceProgram(join(made, LAUNCHER), program);
   await tidy(dir, name);
   await tryOut(program, node);
 }
