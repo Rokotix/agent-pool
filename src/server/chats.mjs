@@ -5,11 +5,13 @@
 // the two: which chats are in the pool, what they are called, where they run, their steps and the final
 // answer of each turn. Transcripts are only read. A chat on another device has none here: see tap.mjs.
 
+import { findClaude, findCodex, readLine } from './transcripts.mjs';
 import { createTyped, readUser } from './user-lines.mjs';
 import { inWords } from './words.mjs';
-import { open, readdir, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { open, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
+
+export { readLine };
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;   // ids come from request headers and go into paths
 const TAIL = 512 * 1024;             // read at first sight, for the name and the folder
@@ -17,72 +19,6 @@ const CHUNK = 8 * 1024 * 1024;
 const MISS_MS = 20_000;              // how long "no transcript" is believed
 const PAIR_MS = 150;                 // a queued message and the line that takes it out again are written this close
 const NEW_MS = 60_000;               // but a chat this new may just not have written it yet
-
-const claudeDir = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
-const codexDir = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
-const dirs = async d => (await readdir(d, { withFileTypes: true }).catch(() => [])).filter(e => e.isDirectory()).map(e => e.name);
-const clean = s => typeof s === 'string' ? s.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 100) : '';
-
-async function findClaude(id) {
-  const root = claudeDir();
-  const hits = await Promise.all((await dirs(root)).map(async d => {
-    const file = join(root, d, `${id}.jsonl`);
-    return stat(file).then(s => ({ file, at: s.mtimeMs }), () => null);
-  }));
-  // The same session can be in two folders after a move; the live one is the newest.
-  return hits.filter(Boolean).sort((a, b) => b.at - a.at)[0]?.file ?? null;
-}
-async function findCodex(id) {
-  // sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl, under the day the chat began: newest first.
-  const root = codexDir(), down = async d => (await dirs(d)).sort().reverse();
-  for (const y of await down(root)) for (const m of await down(join(root, y))) for (const d of await down(join(root, y, m))) {
-    const hit = (await readdir(join(root, y, m, d)).catch(() => [])).find(n => n.endsWith(`-${id}.jsonl`));
-    if (hit) return join(root, y, m, d, hit);
-  }
-  return null;
-}
-
-/**
- * What one transcript line says: { name?, auto?, cwd?, where?, answer?, steps?, results? }. `answer` is
- * the end of a turn, `steps` what the agent does on the way: { text, full } or { tool, input, id }.
- */
-export function readLine(kind, line) {
-  // Most lines are large tool results: skip them before paying for JSON.parse.
-  if (kind === 'claude' && /"type":"user"/.test(line) && !/"isSidechain":true/.test(line)) {
-    const results = [...line.matchAll(/"tool_use_id":"([^"]+)"/g)].map(m => m[1]);
-    return results.length ? { results } : null;
-  }
-  if (kind === 'claude' ? !/"type":"(assistant|custom-title|ai-title)"/.test(line) : !/"type":"(session_meta|task_complete|turn_context|function_call|custom_tool_call)"|"phase":"commentary"/.test(line)) return null;
-  let o; try { o = JSON.parse(line); } catch { return null; }
-  const at = Date.parse(o.timestamp) || 0;
-  if (kind === 'claude') {
-    if (o.type === 'custom-title') return { name: clean(o.customTitle) };
-    if (o.type === 'ai-title') return { auto: clean(o.aiTitle) };
-    if (o.type !== 'assistant' || o.isSidechain) return null;
-    const out = { cwd: o.cwd, oneOff: o.entrypoint === 'sdk-cli', where: o.entrypoint === 'cli' ? 'CLI' : /vscode/i.test(o.entrypoint || '') ? 'IDE' : 'App' };
-    const m = o.message || {};
-    if (m.stop_reason && m.stop_reason !== 'tool_use' && m.stop_reason !== 'pause_turn' && Array.isArray(m.content)) {
-      const text = m.content.filter(b => b?.type === 'text').map(b => b.text).join('\n\n').trim();
-      if (text) out.answer = { text, at };
-    } else if (Array.isArray(m.content)) {
-      out.steps = m.content.flatMap(b => b?.type === 'tool_use' ? [{ tool: b.name, input: b.input, id: b.id, at }]
-        : b?.type === 'text' && m.stop_reason && clean(b.text) ? [{ text: clean(b.text), full: b.text.trim(), at }] : []);
-    }
-    return out;
-  }
-  const p = o.payload || {};
-  if (o.type === 'session_meta') return { cwd: p.cwd, where: p.source === 'vscode' ? 'IDE' : p.source === 'cli' || p.source === 'exec' ? 'CLI' : 'App' };
-  if (o.type === 'turn_context') return { cwd: p.cwd };
-  if (p.type === 'function_call' || p.type === 'custom_tool_call') return { steps: [{ tool: p.name || 'Tool', input: p.arguments ?? p.input, at }] };
-  if (p.type === 'message' && p.phase === 'commentary') {
-    const full = (p.content || []).map(c => c?.text || '').join('\n').trim(), text = clean(full);
-    return text ? { steps: [{ text, full, at }] } : null;
-  }
-  if (p.type === 'task_complete' && typeof p.last_agent_message === 'string' && p.last_agent_message.trim()) {
-    return { answer: { text: p.last_agent_message.trim(), at } };
-  }
-  return null;
-}
 
 export function createChats({ getSessions, onAnswer, onUser, onStep, onResult }) {
   // session id -> chat. Kept a day after the proxy last knew it, with how far it was read: a chat that
@@ -120,7 +56,12 @@ export function createChats({ getSessions, onAnswer, onUser, onStep, onResult })
     while (c.offset < size) {
       const buf = await readPart(c.file, c.offset, Math.min(size, c.offset + CHUNK));
       const end = buf.lastIndexOf(10);
-      if (end < 0) { if (buf.length < CHUNK) break; c.offset += buf.length; partial = true; continue; }
+      if (end < 0) {
+        if (buf.length < CHUNK) break;
+        c.offset += buf.length;
+        partial = true;
+        continue;
+      }
       const lines = buf.subarray(0, end).toString('utf8').split('\n');
       if (partial) { lines.shift(); partial = false; }
       for (const l of lines) take(c, l);
@@ -143,7 +84,11 @@ export function createChats({ getSessions, onAnswer, onUser, onStep, onResult })
     if (r.where) c.where = r.where;
     if (r.oneOff != null) c.oneOff = r.oneOff;
     for (const s of r.steps || []) {
-      if (s.id) { c.calls ??= new Map(); c.calls.set(s.id, s); if (c.calls.size > 50) c.calls.delete(c.calls.keys().next().value); }
+      if (s.id) {
+        c.calls ??= new Map();
+        c.calls.set(s.id, s);
+        if (c.calls.size > 50) c.calls.delete(c.calls.keys().next().value);
+      }
       onStep?.(view(c), { text: s.tool ? inWords(s.tool, s.input) : s.text, full: s.full, at: s.at });
     }
     for (const id of r.results || []) { const s = c.calls?.get(id); if (s) { c.calls.delete(id); onResult?.(c.id, s); } }

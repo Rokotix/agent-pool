@@ -36,7 +36,9 @@ export function createTabs({ routes, openChats, waiting, reopen, ready, notice }
     if (phase === 'asked') return false;          // the tab it is in now may be closed
     if (routes.has(tab.chat.id)) return true;
     if (phase === 'opening') return false;
-    if (await openChats.state(tab.chat.id) !== 'open') tab.closedAt ??= Date.now();
+    const state = await openChats.state(tab.chat.id);
+    if (state === 'unsure') tab.closedAt = null;           // it may be open: looked at again
+    else if (state !== 'open') tab.closedAt ??= Date.now();
     else {
       tab.closedAt = null;
       await openAgain(tab);

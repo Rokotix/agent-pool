@@ -19,9 +19,10 @@ function fake(w) {
   return {
     getMe: () => ({ username: 'pool_bot', has_topics_enabled: w.topics }), getMyName: () => ({ name: 'Pool' }),
     getFile: () => ({ file_path: 'photos/x.jpg' }),
-    async getUpdates() {
+    // One that was given up meanwhile takes nothing: the next one is there for it, as with the real Telegram.
+    async getUpdates(_, res) {
       for (let i = 0; i < 20 && !w.updates.length; i++) await sleep(10);
-      return w.updates.splice(0);
+      return res.destroyed ? [] : w.updates.splice(0);
     },
     createForumTopic(b) {
       w.threads.push({ id: ++thread, name: b.name });
@@ -47,7 +48,7 @@ export async function topicWindow({ topics = true, saved = {}, ...over } = {}) {
     if (req.url.startsWith('/file/')) return res.end('a picture');
     const method = req.url.split('/').pop(), form = raw.startsWith('--'), b = form ? { form: raw } : JSON.parse(raw || '{}');
     w.calls.push([method, b]);
-    const got = await w.trouble(method, b) || await (methods[method] || (() => true))(b);
+    const got = await w.trouble(method, b) || await (methods[method] || (() => true))(b, res);
     res.end(JSON.stringify(got.ok === false ? got : { ok: true, result: got }));
   }));
   process.env.AP_TELEGRAM_API = `http://127.0.0.1:${port}`;

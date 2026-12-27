@@ -1,0 +1,9 @@
+# Account tokens never go into an image
+data
+data-demo
+**/.env*
+.claude
+.git
+node_modules
+dist
+build/windows

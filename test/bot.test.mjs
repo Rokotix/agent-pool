@@ -18,7 +18,8 @@ async function connecting(w) {
   const state = await connect(w, TOKEN);
   assert.match(state.link, /pool_bot\?start=\w{24}/);
   assert(!JSON.stringify(state).includes(TOKEN));
-  assert.equal(statSync(join(w.data, 'telegram.json')).mode & 0o777, 0o600);
+  // Windows has no file modes: there the folder of the app is the user's own.
+  if (process.platform !== 'win32') assert.equal(statSync(join(w.data, 'telegram.json')).mode & 0o777, 0o600);
   return state.link.split('=')[1];
 }
 

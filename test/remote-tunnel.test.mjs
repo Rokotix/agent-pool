@@ -54,7 +54,9 @@ test('setting up creates the tunnel once and keeps the name cloudflared added', 
   const saved = state(world);
   assert.deepEqual([saved.enabled, saved.tunnelId], [false, 'tunnel-1']);
   assert.match(saved.tunnelName, /^agent-pool-[0-9a-f]{6}$/);
-  for (const file of ['remote.json', 'tunnel.json']) assert.equal(statSync(join(world.dir, file)).mode & 0o777, 0o600, file);
+  // Windows has no file modes: there the folder of the app is the user's own.
+  const files = process.platform === 'win32' ? [] : ['remote.json', 'tunnel.json'];
+  for (const file of files) assert.equal(statSync(join(world.dir, file)).mode & 0o777, 0o600, file);
   world.behave({ added: 'pool.example.com.Other.Example' });
   await world.remote.setup('pool.example.com');
   assert.equal(world.remote.summary().hostname, 'pool.example.com.other.example');

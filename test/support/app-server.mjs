@@ -17,7 +17,8 @@ export function isolatedEnv(dir) {
   const home = join(dir, 'home');
   mkdirSync(home, { recursive: true });
   return {
-    ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData'), XDG_CONFIG_HOME: join(home, '.config'),
+    ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData'), LOCALAPPDATA: join(home, 'LocalAppData'),
+    XDG_CONFIG_HOME: join(home, '.config'),
     CLAUDE_CONFIG_DIR: join(dir, 'claude'), CODEX_HOME: join(dir, 'codex'),
     AP_EDITOR_ROOTS: join(dir, 'programs'),               // never an editor of this computer
   };

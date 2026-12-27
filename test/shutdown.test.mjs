@@ -19,6 +19,8 @@ const WAYS = {
   'the app goes away': child => child.disconnect(),
   'a signal': child => child.kill('SIGTERM'),
 };
+const WIN = process.platform === 'win32';
+if (WIN) delete WAYS['a signal'];         // it ends a process there on the spot, without asking
 const alive = pid => {
   try { return process.kill(pid, 0); } catch { return false; }
 };
@@ -135,7 +137,9 @@ const SLOW = `
 import { appendFileSync } from 'node:fs';
 const note = x => appendFileSync(process.env.EVENTS_LOG, x + '\\n');
 note('proxy ' + process.pid);
-process.on('SIGTERM', () => { note('asked'); setTimeout(() => { note('done'); process.exit(0); }, 2000); });
+const asked = () => { note('asked'); setTimeout(() => { note('done'); process.exit(0); }, 2000); };
+process.on('SIGTERM', asked);
+process.on('message', asked);          // how it is asked on Windows
 setInterval(() => {}, 1000);
 `;
 function slowEngine(dir) {
@@ -160,7 +164,7 @@ test('a proxy that needs a while is asked once, ends by itself, and is not start
   let answer = await post('/api/proxy/start');
   while (answer.status === 409) answer = await post('/api/proxy/start');     // until the app has heard it
   assert.deepEqual(answer, { status: 503, error: 'Agent Pool is closing.' });
-  app.child.kill('SIGTERM');
+  if (!WIN) app.child.kill('SIGTERM');
   assert.deepEqual(await app.ended, { code: 0, signal: null }, app.said());
   await until('ended by itself', () => app.events().includes('done'));
   assert.equal(app.events().split('\n').filter(e => e === 'asked').length, 1);

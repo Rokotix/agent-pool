@@ -17,7 +17,8 @@ export function ownHome() {
   mkdirSync(bin);
   mkdirSync(programs);
   Object.assign(process.env, {
-    HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData'), XDG_CONFIG_HOME: join(home, '.config'),
+    HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData'), LOCALAPPDATA: join(home, 'LocalAppData'),
+    XDG_CONFIG_HOME: join(home, '.config'),
     AP_EDITOR_ROOTS: programs, PATH: [bin, ...SYSTEM_PATH].join(delimiter),
   });
   assert.equal(homedir(), home, 'the home of this process is the made-up one');

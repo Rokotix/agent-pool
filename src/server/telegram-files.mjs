@@ -4,7 +4,8 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, parse, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { keyOf } from './telegram-text.mjs';
 
 const PHOTO = /\.(png|jpe?g|webp)$/i, DOCUMENT = /\.(png|jpe?g|webp|gif|svg|pdf|docx?|xlsx?|pptx?|csv|md|txt|html?|zip|mp[34]|mov|wav)$/i;
@@ -17,19 +18,35 @@ function sendable(file) {
     return s.isFile() && s.size > 0 && s.size <= 50e6;
   } catch { return false; }        // not there
 }
+/** The path a name in an answer stands for, or null when it is an address of something else. */
+function pathOf(name) {
+  const n = name.trim().replace(/#.*$/, '').replace(/:\d+(-\d+)?$/, '');
+  if (/^file:\/\//i.test(n)) {
+    try { return fileURLToPath(n); } catch { return n.slice(7).replace(/^\/(?=[a-z]:)/i, ''); }
+  }
+  if (/^[a-z][a-z+.-]+:/i.test(n)) return null;
+  try { return decodeURIComponent(n); } catch { return n; }
+}
+/**
+ * Whether only looking at a file would make Windows sign in to another computer, whose name anybody can have put into an
+ * answer. The share the chat itself works on is fine.
+ */
+const isElsewhere = (file, folder) => /^[\\/]{2}/.test(file) && process.platform === 'win32'
+  && parse(file).root.toLowerCase() !== parse(resolve(folder || '.')).root.toLowerCase();
+// Windows takes / and \, and names in capitals or not, for the same file.
+const keyOfPath = file => process.platform === 'win32' ? file.toLowerCase() : file;
+
 /** The documents and pictures an answer names that are on this computer: at most three. Source code is not offered. */
 export function filesIn(md, folder) {
-  const names = [...md.matchAll(/\]\(<?((?:[^()\n<>]|\([^()\n]*\))+)>?\)|`([^`\n]+)`/g)].map(m => m[1] ?? m[2]), out = [];
-  for (let n of names) {
-    n = n.trim().replace(/^file:\/\//, '').replace(/#.*$/, '').replace(/:\d+(-\d+)?$/, '');
-    if (/^[a-z][a-z+.-]+:/i.test(n)) continue;               // an address, not a file
-    try { n = decodeURIComponent(n); } catch { /* as it is */ }
-    if (n.startsWith('~/')) n = join(homedir(), n.slice(2));
-    if (!DOCUMENT.test(n) || (!isAbsolute(n) && !folder)) continue;
-    const file = isAbsolute(n) ? n : resolve(folder, n);
-    if (sendable(file) && !out.includes(file)) out.push(file);
+  const names = [...md.matchAll(/\]\(<?((?:[^()\n<>]|\([^()\n]*\))+)>?\)|`([^`\n]+)`/g)].map(m => m[1] ?? m[2]), out = new Map();
+  for (const name of names) {
+    let n = pathOf(name);
+    if (n?.startsWith('~/')) n = join(homedir(), n.slice(2));
+    if (!n || !DOCUMENT.test(n) || (!isAbsolute(n) && !folder)) continue;
+    const file = isAbsolute(n) ? resolve(n) : resolve(folder, n), key = keyOfPath(file);
+    if (!out.has(key) && !isElsewhere(file, folder) && sendable(file)) out.set(key, file);
   }
-  return out.slice(0, 3);
+  return [...out.values()].slice(0, 3);
 }
 
 export function createFiles({ link, out }) {

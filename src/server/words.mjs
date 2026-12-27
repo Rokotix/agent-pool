@@ -2,7 +2,9 @@
 
 const file = p => String(p).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 const line = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 300);
-const site = u => { try { return new URL(u).hostname; } catch { return 'a web page'; } };
+const site = u => {
+  try { return new URL(u).hostname; } catch { return 'a web page'; }
+};
 
 /** "Read the file src/a.js". `input` may be the JSON text Codex keeps. */
 export function inWords(tool, input) {

@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { AS_CLAUDE, calledClaude, fakeTelegram, SESSION, sleep, start, stopAll, until } from './support/telegram-rig.mjs';
 
-const skip = process.platform === 'win32' && 'chats in an editor cannot be written to on Windows';
+const skip = process.platform === 'win32' && 'a link to Node stands in for Claude Code, and programs are ended with signals';
 after(stopAll);
 async function setUp(options) {
   const tg = await fakeTelegram();

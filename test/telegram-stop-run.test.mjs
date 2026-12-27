@@ -59,6 +59,7 @@ const runs = () => existsSync(at('runs')) ? readFileSync(at('runs'), 'utf8').tri
 
 /** Writes down what it is asked, as Claude Code does. Then it fails, or works until it is stopped. */
 function fakeClaude() {
+  if (process.argv[2] === '--version') return;
   const { appendFileSync, readFileSync: read } = require('node:fs'), content = read(0, 'utf8');
   const line = { type: 'user', entrypoint: 'sdk-cli', timestamp: new Date().toISOString(), message: { role: 'user', content } };
   process.on('SIGINT', () => process.exit(130));
@@ -102,7 +103,7 @@ const reply = async pattern => {
   await until(String(pattern), () => sent.slice(from).find(m => pattern.test(m.text)));
 };
 
-const skip = process.platform === 'win32';
+const skip = process.platform === 'win32' && 'a script stands in for Claude Code, and it is stopped with a signal';
 test('/stop ends the run, and nothing that has ended or did not start is called at work', { skip }, async () => {
   const api = await startApp();
   const { link } = await api('/api/telegram/connect', { token: `123456789:${'A'.repeat(35)}` });

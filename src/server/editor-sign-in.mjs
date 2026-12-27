@@ -1,4 +1,5 @@
-// Whether an editor's Claude Code is signed in, and the placeholder that stands in when it is not.
+// Whether the Claude Code of an editor, or of a run in the background, is signed in, and the placeholder that stands in
+// when it is not.
 //
 // The extension shows its login page, and Claude Code sends nothing, until they know a sign-in. The accounts are in the
 // pool, so a made-up token is enough: the proxy asks no key of this computer and puts an account's token in its place.
@@ -15,7 +16,7 @@ const isPlaceholder = e => e?.name === PLACEHOLDER.name && e.value === PLACEHOLD
 export const withoutPlaceholder = entries => entries.filter(e => !isPlaceholder(e));
 
 function canTell(version) {
-  const parts = version.split('.').map(Number);
+  const parts = String(version).split('.').map(Number);
   for (const [i, least] of FIRST_WITH_STATUS.entries()) {
     if (parts[i] !== least) return parts[i] > least;
   }
@@ -30,26 +31,32 @@ function environment(entries) {
   return Object.fromEntries([...own, ...theirs]);
 }
 
+/** What a program prints. It gets nothing to read, and is given up on after a while. */
+const printed = (program, args, options) => new Promise(res => {
+  const limits = { timeout: LIMIT, killSignal: 'SIGKILL', windowsHide: true };
+  // Signed out also ends with a failure code, so only what it printed counts.
+  const child = execFile(program, args, { ...options, ...limits }, (_error, out) => res(out));
+  child.stdin?.end();
+});
+
+/** Asks Claude Code itself: true, false, or null when it cannot tell. */
+async function askStatus(program, options) {
+  try {
+    const { loggedIn } = JSON.parse(await printed(program, ['auth', 'status'], options));
+    return typeof loggedIn === 'boolean' ? loggedIn : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Asks the extension's own Claude Code; the placeholder does not count.
  * @param extension what findExtension() gave
  * @returns true, false, or null when it cannot tell
  */
-export function signedIn(extension, entries) {
-  if (!extension?.program || !canTell(extension.version)) return Promise.resolve(null);
-  return new Promise(res => {
-    const options = { env: environment(entries), timeout: LIMIT, killSignal: 'SIGKILL', windowsHide: true };
-    // Signed out also ends with a failure code, so only what it printed counts.
-    const child = execFile(extension.program, ['auth', 'status'], options, (_error, out) => {
-      try {
-        const { loggedIn } = JSON.parse(out);
-        res(typeof loggedIn === 'boolean' ? loggedIn : null);
-      } catch {
-        res(null);
-      }
-    });
-    child.stdin?.end();
-  });
+export async function signedIn(extension, entries) {
+  if (!extension?.program || !canTell(extension.version)) return null;
+  return askStatus(extension.program, { env: environment(entries) });
 }
 
 /** The variables with the placeholder where it is needed. `known`: what signedIn() gave; null changes nothing. */
@@ -57,6 +64,19 @@ export function settleSignIn(known, entries) {
   if (known === null) return entries;
   const rest = withoutPlaceholder(entries);
   return known ? rest : [...rest, PLACEHOLDER];
+}
+
+/**
+ * The variables a run in the background starts with, settled the same way. It is asked with all the run itself gets, in
+ * the run's folder: a credential of the user's own among them, or a key helper of that project, is a real sign-in.
+ */
+export async function settleRun(program, { env, cwd, signal }) {
+  const entries = Object.entries(env).map(([name, value]) => ({ name, value }));
+  const variables = list => Object.fromEntries(list.map(e => [e.name, e.value]));
+  const options = { env: variables(withoutPlaceholder(entries)), cwd, signal };
+  const [version] = (await printed(program, ['--version'], options).catch(() => '')).match(/\d+(\.\d+)+/) || [];
+  const known = canTell(version) ? await askStatus(program, options) : null;
+  return variables(settleSignIn(known, entries));
 }
 
 /** For the list: 'ok', 'missing', 'placeholder' (stands in), 'unneeded' (hides a real sign-in), or null: unknown. */

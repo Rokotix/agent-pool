@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isolatedEnv, ROOT, startApp } from './app-server.mjs';
 import { stopAll, throwawayFolder } from './cleanup.mjs';
 import { until } from './wait.mjs';
@@ -14,16 +15,24 @@ process.stdout.write('stub ' + JSON.stringify(args) + '\\n');
 process.stderr.write('stub-err\\n');
 if (args[0] === 'server' || args.at(-1) === 'wait') {
   process.stdin.on('data', d => { process.stdout.write('got ' + d); process.exit(3); });
+  process.on('message', m => { if (m.type === 'shutdown') process.exit(0); });      // how it is stopped on Windows
   setInterval(() => {}, 1000);
 }
 `;
+
+// Windows links a file only for an administrator or in Developer Mode, and a junction links only a whole folder. So a
+// module that passes on all of the real one stands there. A folder needs nothing: only the real modules use it.
+function passOn(from, to) {
+  if (from.endsWith('.js')) writeFileSync(to, `export * from ${JSON.stringify(pathToFileURL(from).href)};\n`);
+}
+const link = process.platform === 'win32' ? passOn : symlinkSync;
 
 // The real engine modules, linked, with only the command line replaced.
 function stubEngine(dir) {
   const engine = join(dir, 'engine'), src = join(ROOT, 'engine', 'src');
   mkdirSync(join(engine, 'src'), { recursive: true });
   for (const name of readdirSync(src)) {
-    if (name !== 'index.js') symlinkSync(join(src, name), join(engine, 'src', name));
+    if (name !== 'index.js') link(join(src, name), join(engine, 'src', name));
   }
   writeFileSync(join(engine, 'package.json'), '{"type":"module"}');
   writeFileSync(join(engine, 'src', 'index.js'), STUB);
@@ -67,7 +76,7 @@ export function assertKeys(object, names, what) {
 
 // Nothing the app writes for "the user" may land outside the throwaway folder.
 function checkThrowaway(env, dir) {
-  for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
+  for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
     assert(env[name]?.startsWith(dir + sep), `${name} is not in the throwaway folder`);
   }
 }
@@ -82,6 +91,9 @@ const NO_TELEGRAM = 'http://127.0.0.1:9';
 export async function apiWorld({ demo = false, real = false, config = {}, prepare, telegram = NO_TELEGRAM } = {}) {
   const dir = throwawayFolder(), env = isolatedEnv(dir), data = join(dir, 'data');
   if (demo) env.DEMO = '1';
+  // As the desktop app starts it, which keeps the computer awake: started from source, nothing does that on Windows.
+  // The demo runs from source, and starts no proxy to stay awake for.
+  if (process.platform === 'win32' && !demo) env.AP_DESKTOP = '1';
   if (!real) env.AP_ENGINE_DIR = stubEngine(dir);
   mkdirSync(data, { recursive: true });
   checkThrowaway(env, dir);

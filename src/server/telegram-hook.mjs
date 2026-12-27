@@ -1,18 +1,16 @@
-// What the Telegram options need on this computer: the hook's listener, the hooks in Claude Code's settings, and
-// the program that Claude Code is started through in an editor.
+// What the Telegram options need on this computer: the hook's listener, the hooks in Claude Code's settings, the door for
+// chats that are open in an editor, and the program they are started through there (telegram-editors.mjs).
 
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hookEntry, setHooks } from './claude-hooks.mjs';
-import { HAS_PROGRAM, installProgram, PROGRAM } from './editor-program.mjs';
 import { DATA_DIR, DEMO } from './environment.mjs';
 import { hookServer } from './hook-server.mjs';
 import { openEntry } from './open-chats.mjs';
+import { createTelegramEditors } from './telegram-editors.mjs';
 
 const HOOK_STATE = join(DATA_DIR, 'telegram-hook.json');
-const WRAPPER = join(DATA_DIR, PROGRAM);
-const WIN = process.platform === 'win32';
 const RETRY_MS = Number(process.env.AP_HOOK_RETRY_MS) || 60_000;
 
 async function readState() {
@@ -33,57 +31,17 @@ async function writeHooks(hook, state, { on, control }) {
   await saveState(next);
 }
 
+/** Resolves with the error of `work`, or null. */
+const failureOf = work => Promise.resolve().then(work).then(() => null, e => e);
+
 export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
   let hook = null;               // { port, secret, close }
-  let wrapTaken = [];            // editors with a process wrapper of the user's own
-  // Whether the program for editors runs here. On Windows only a trial run of it tells, so until one has
-  // succeeded the answer is no: the page and the bot then say that an open chat has to be closed first.
-  let reaches = HAS_PROGRAM && !WIN;
-  let problem = null;            // why the last trial run failed, in words for the user
   let queue = Promise.resolve();
-  let failed = null, retry = null;      // failed: why the settings could not be changed
-  let notSet = null, setAgain = null;   // notSet: which editors could not be set up, and why
+  let failed = null, retry = null;      // failed: why something could not be set up
+  let shut = false;                     // whether that keeps messages out of the editors: the hooks do not
+  const editors = createTelegramEditors({ telegram, ide, deliver, helper, inTurn, retryMs: RETRY_MS });
 
-  /** Without the program Claude Code would not start from an editor: then the editors are left as they were. */
-  async function putInPlace() {
-    try {
-      await installProgram({ dir: DATA_DIR, sock: deliver.sock });
-      problem = null;
-      return true;
-    } catch (e) {
-      if (!WIN) throw e;
-      // Antivirus takes the launcher away now and then. Saying so beats a chat that silently cannot be written to.
-      console.error(`Telegram: ${e.message}`);
-      problem = `Messages cannot go into a chat that is open in an editor: ${e.message} `
-        + 'Open Agent Pool again to put the program back and try it once more.';
-      return false;
-    }
-  }
-
-  async function wrapEditors() {
-    if (DEMO || !HAS_PROGRAM) return;
-    const on = telegram.options.control;
-    if (on) reaches = await putInPlace();
-    else problem = null;           // nothing is in anybody's way while the option is off
-    await setEditors();
-  }
-
-  /** Points the editors at the program. One that cannot be changed is tried again, which leaves the program as it is. */
-  async function setEditors() {
-    clearTimeout(setAgain);
-    const on = telegram.options.control, failures = [];
-    wrapTaken = await ide.wrap(on && reaches ? WRAPPER : null, WRAPPER, why => failures.push(why));
-    notSet = on && failures.length ? `${failures.join(' ')} Agent Pool tries again every minute.` : null;
-    if (notSet) tryAgain();
-    helper.settle(on && reaches);          // not waited for: it runs the editor's own program, which takes seconds
-  }
-  function tryAgain() {
-    setAgain = setTimeout(() => inTurn(setEditors).catch(tryAgain), RETRY_MS).unref();
-  }
-
-  async function match() {
-    if (DEMO) return;
-    const { prompts, control } = telegram.options, on = prompts || control;
+  async function matchHooks({ on, control }) {
     const state = await readState();
     if (on && !hook) {
       const secret = state?.secret || randomBytes(24).toString('base64url');
@@ -94,14 +52,30 @@ export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
       await setHooks({ PermissionRequest: null, SessionStart: null, Stop: null });
       await saveState({ ...state, installed: false });
     }
-    if (control) await deliver.routes.listen();
-    await wrapEditors();
-    if (!control) deliver.routes.close();
-    if (hook && !on) {
-      telegram.prompts.closeAll();
-      hook.close();
-      hook = null;
+    if (!hook || on) return;
+    telegram.prompts.closeAll();
+    hook.close();
+    hook = null;
+  }
+
+  /**
+   * Each part by itself: messages get into an open chat without the hooks, which only bring prompts and say where chats are.
+   * @param again only what failed is tried once more: a trial run of the program every minute would help nobody
+   */
+  async function match(again) {
+    if (DEMO) return;
+    const { prompts, control } = telegram.options;
+    const hooks = await failureOf(() => matchHooks({ on: prompts || control, control }));
+    const failures = [hooks];
+    if (!again || shut) {
+      const door = control ? await failureOf(() => deliver.routes.listen()) : null;
+      const wrapped = await failureOf(editors.wrap);
+      if (!control) deliver.routes.close();
+      shut = !!(door || wrapped);
+      failures.push(door, wrapped);
     }
+    const why = failures.filter(Boolean).map(e => e.message);
+    if (why.length) throw new Error(why.join(' '));
   }
 
   /** One at a time. */
@@ -110,38 +84,33 @@ export function createTelegramHook({ telegram, ide, deliver, helper, onAsk }) {
     queue = run.catch(() => {});
     return run;
   }
-  /** Makes the hook's listener and Claude Code's settings match the options. */
-  async function sync() {
+  /** Makes the hook's listener, Claude Code's settings and the editors match the options. */
+  async function sync(again = false) {
     clearTimeout(retry);
     try {
-      await inTurn(match);
+      await inTurn(() => match(again));
       failed = null;
       telegram.ready?.();
     } catch (e) {
       failed = e.message;
-      retry = setTimeout(() => sync().catch(() => {}), RETRY_MS).unref();
+      clearTimeout(retry);
+      retry = setTimeout(() => sync(true).catch(() => {}), RETRY_MS).unref();
       throw e;
     }
   }
 
   return {
-    sync, wrapEditors: () => inTurn(wrapEditors),
+    sync: () => sync(), wrapEditors: () => inTurn(editors.wrap),
     /** Whether a message gets into a chat that is open in a connected editor. */
-    reachesEditors: () => reaches && !failed && !notSet,
-    /** Why prompts and messages do not work at all. It is tried again by itself. */
+    reachesEditors: () => editors.reaches() && !shut,
+    /** Why prompts, or messages, do not work. It is tried again by itself. */
     setupProblem: () => failed,
-    /** Why it does not: the program for editors would not run, or an editor could not be set up. Null while nothing is wrong. */
-    editorProblem: () => problem || notSet,
-    /**
-     * Whether turning the option on will write claudeCode.claudeProcessWrapper into the editors' settings. That is
-     * what has to be disclosed before the user agrees, so it asks whether the program is here, not whether a trial
-     * run has proved it: the trial only happens afterwards.
-     */
-    setsEditors: () => !DEMO && HAS_PROGRAM,
-    wrapTaken: () => wrapTaken,
+    editorProblem: editors.problem,
+    setsEditors: editors.sets,
+    wrapTaken: editors.wrapTaken,
     close() {
       clearTimeout(retry);
-      clearTimeout(setAgain);
+      editors.close();
       hook?.close();
     },
   };
