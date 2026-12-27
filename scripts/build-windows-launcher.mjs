@@ -1,13 +1,12 @@
-// Makes what Windows needs for messages from Telegram into chats that are open in an editor, in build/windows/:
-// the launcher (src/windows/claude-in-editor.cs) and the Node it starts, which is the one this script runs on.
-// Runs on Windows only; `npm run dist:win` calls it. The compiler is the one that is part of Windows.
+// Makes what Windows needs for messages from Telegram into chats that are open in an editor, in an empty build/windows/:
+// see src/server/windows-launcher-build.mjs. `npm run dist:win` calls it, on Windows only, so that the package has it;
+// an app that runs from source makes it by itself.
 
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), OUT = join(ROOT, 'build', 'windows');
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { madeIn } from '../src/server/editor-program-windows.mjs';
+import { ROOT } from '../src/server/environment.mjs';
+import { buildLauncher, plainNode } from '../src/server/windows-launcher-build.mjs';
 
 function fail(why) {
   console.error(why);
@@ -15,18 +14,8 @@ function fail(why) {
 }
 
 if (process.platform !== 'win32') fail('The Windows app can only be built on Windows: its launcher needs the compiler that is part of it.');
-const compiler = join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-if (!existsSync(compiler)) fail(`The C# compiler of Windows is missing: ${compiler}`);
-
-rmSync(OUT, { recursive: true, force: true });
-mkdirSync(OUT, { recursive: true });
-execFileSync(compiler, [
-  '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/warnaserror+', `/out:${join(OUT, 'claude-in-editor.exe')}`,
-  join(ROOT, 'src', 'windows', 'claude-in-editor.cs'),
-  join(ROOT, 'src', 'windows', 'win32-calls.cs'),
-], { stdio: 'inherit' });
-copyFileSync(process.execPath, join(OUT, `node-${process.versions.node}.exe`));
-const licence = join(dirname(process.execPath), 'LICENSE');
-if (existsSync(licence)) copyFileSync(licence, join(OUT, 'node-LICENSE'));
-else if (process.env.CI) fail(`The licence of Node has to go with it, and is not there: ${licence}`);
-console.log(`Made ${OUT}`);
+const made = madeIn(ROOT);
+rmSync(made, { recursive: true, force: true });
+await buildLauncher({ node: await plainNode() }).catch(e => fail(e.message));
+if (process.env.CI && !existsSync(join(made, 'node-LICENSE'))) fail('The licence of Node has to go with it, and was not beside it.');
+console.log(`Made ${made}`);

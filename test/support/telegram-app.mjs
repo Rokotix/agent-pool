@@ -39,8 +39,8 @@ async function askHook(at, command) {
   return res.text();
 }
 
-/** The whole app with one chat, already linked and allowed to write to agents. */
-export async function app(tg, { from = 'sdk-cli', slow = false, settings } = {}) {
+/** The whole app with one chat, already linked and allowed to write to agents. `log` is an open file for what it says. */
+export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 'inherit' } = {}) {
   const dir = folder(), at = name => join(dir, name), work = at('work');
   for (const d of ['data', 'work', 'home', 'bin', 'claude/projects/p']) mkdirSync(at(d), { recursive: true });
   copyFileSync(join(HERE, 'fake-claude.mjs'), at('bin/claude'));
@@ -61,7 +61,7 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings } = {})
     PATH: `${at('bin')}${delimiter}${process.env.PATH}`, UI_PORT: String(ui), TC_PORT: String(await freePort()),
     AP_HOOK_RETRY_MS: process.env.AP_HOOK_RETRY_MS || '', AP_TELEGRAM_API: tg.url, FAKE_LOG: at('runs.log'), FAKE_TRANSCRIPT: talk.file,
   };
-  const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', log] });
   let server = boot();
   const url = `http://127.0.0.1:${ui}`;
   // New at each start of the app.

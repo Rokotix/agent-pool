@@ -46,7 +46,7 @@ jobs:
       - run: npm test
 
   windows:
-    # The files that do pass on Windows, named one by one. Four of them cover only what is different there and
+    # The files that do pass on Windows, named one by one. Six of them cover only what is different there and
     # are skipped everywhere else, so without this job they would run nowhere at all.
     runs-on: windows-latest
     timeout-minutes: 20
@@ -64,6 +64,9 @@ jobs:
         run: >
           node --test
           test/windows-launcher.test.mjs
+          test/windows-launcher-build.test.mjs
+          test/telegram-editors-windows.test.mjs
+          test/telegram-hook.test.mjs
           test/editor-pipe.test.mjs
           test/editor-pipe-windows.test.mjs
           test/editor-program-windows.test.mjs
