@@ -21,7 +21,7 @@ export async function setHooks(entries, backupDir) {
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (before == null && !Object.values(entries).some(Boolean)) return;
   let cfg;
-  try { cfg = before?.trim() ? JSON.parse(before) : {}; } catch {
+  try { cfg = before?.trim() ? JSON.parse(before.replace(/^\uFEFF/, '')) : {}; } catch {
     throw new Error(`${path} is not valid JSON, so it was left alone. Fix it and try again.`);
   }
   const was = JSON.stringify(cfg);

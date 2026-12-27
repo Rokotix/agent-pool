@@ -45,7 +45,8 @@ export async function hookServer({ port, secret, onAsk, onOpen }) {
     });
   });
   await listen(port || 0).catch(e => {
-    if (!port || e.code !== 'EADDRINUSE') throw e;
+    // EACCES: after a restart Windows reserves ranges of ports (Hyper-V, Docker), and the saved one may fall in one.
+    if (!port || !['EADDRINUSE', 'EACCES'].includes(e.code)) throw e;
     return listen(0);
   });
   return {
