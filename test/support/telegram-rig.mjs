@@ -27,7 +27,12 @@ export function fromApp(name) {
 const undo = [];
 /** Ends all that was started and removes the folders. For after(), so that a test file ends; also done when it exits. */
 export function stopAll() {
-  for (const f of undo.splice(0).reverse()) f();
+  const failures = [];
+  // One that fails is told of last: the programs whose turn is after it would go on, and the file of tests never end.
+  for (const f of undo.splice(0).reverse()) {
+    try { f(); } catch (e) { failures.push(e); }
+  }
+  if (failures.length) throw failures[0];
 }
 process.on('exit', stopAll);
 

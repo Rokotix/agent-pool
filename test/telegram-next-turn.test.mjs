@@ -6,11 +6,6 @@ import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, fromApp, SESSION, sleep, stopAll, until } from './support/telegram-rig.mjs';
 
-// A run in the background starts Claude Code itself (findClaude in src/server/runner.mjs looks for claude.exe).
-// The stand-in here is a .mjs, which Windows cannot run under that name, so these cases wait for a Windows
-// stand-in of its own. See docs/development.md.
-const noBackgroundRun = process.platform === 'win32'
-  && 'a run in the background needs a Windows stand-in for Claude Code';
 after(stopAll);
 async function setUp() {
   const tg = await fakeTelegram();
@@ -93,7 +88,7 @@ test('each command that waits has a turn of its own, after the words sent before
   assert.ok(!waits());
 });
 
-test('what was not sent is told again until Telegram took it', { skip: noBackgroundRun }, async () => {
+test('what was not sent is told again until Telegram took it', async () => {
   const { tg, at, runs, restart } = await setUp(), file = at('data/telegram-unsent.json');
   tg.say('HANG one');
   await until('it runs', () => runs().length);

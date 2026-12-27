@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createRemote } from '../../src/server/remote.mjs';
 import { listen } from './cleanup.mjs';
 import { ownHome } from './own-home.mjs';
+import { putStandIn } from './stand-in.mjs';
 import { until } from './wait.mjs';
 import './no-internet.mjs';
 
@@ -18,6 +19,10 @@ export const POOL_KEY = 'tc-made-up-pool-key';
 
 export function installFake(dir) {
   const source = readFileSync(join(SUPPORT, 'fake-cloudflared.cjs'), 'utf8');
+  if (process.platform === 'win32') {
+    writeFileSync(join(dir, 'cloudflared.cjs'), source);      // beside the program: it looks there for behave.json
+    return putStandIn(join(dir, 'cloudflared.exe'), join(dir, 'cloudflared.cjs'));
+  }
   writeFileSync(join(dir, 'cloudflared'), `#!${process.execPath}\n${source}`);
   chmodSync(join(dir, 'cloudflared'), 0o755);
 }
