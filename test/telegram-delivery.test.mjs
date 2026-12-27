@@ -4,18 +4,13 @@ import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, sleep, stopAll, until } from './support/telegram-rig.mjs';
 
-// A run in the background starts Claude Code itself (findClaude in src/server/runner.mjs looks for claude.exe).
-// The stand-in here is a .mjs, which Windows cannot run under that name, so these cases wait for a Windows
-// stand-in of its own. See docs/development.md.
-const noBackgroundRun = process.platform === 'win32'
-  && 'a run in the background needs a Windows stand-in for Claude Code';
 after(stopAll);
 async function setUp(options) {
   const tg = await fakeTelegram();
   return { tg, ...await app(tg, options) };
 }
 
-test('messages close together never run two programs in one chat', { skip: noBackgroundRun }, async () => {
+test('messages close together never run two programs in one chat', async () => {
   const { tg, runs } = await setUp({ slow: true });
   tg.say(undefined, null, { media_group_id: 'g', caption: 'album SLOW', photo: [{ file_id: 'x', file_size: 10 }] });
   await sleep(900);
@@ -33,7 +28,7 @@ test('messages close together never run two programs in one chat', { skip: noBac
   assert.ok(all.indexOf('one') < all.indexOf('two') && all.indexOf('two') < all.indexOf('three'), all);
 });
 
-test('words of a run in the background are not taken for what is typed later', { skip: noBackgroundRun }, async () => {
+test('words of a run in the background are not taken for what is typed later', async () => {
   const { tg, talk } = await setUp();
   tg.say('continue');
   await tg.wait(/ANSWER to continue/);

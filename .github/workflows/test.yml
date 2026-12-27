@@ -1,10 +1,8 @@
 # Tests: `npm test` for every pull request and every push to main. The Release workflow calls this one
 # too, and builds nothing unless it passes.
 #
-# Claude Code is not installed on the runners, so the tests that drive it are skipped. `npm test` does not
-# run on Windows: it is not known to pass there (some tests expect Unix file permissions), so the `windows`
-# job names the files that do pass instead, and runs the trial of the program for editors. The full suite on
-# Windows is tracked in docs/development.md.
+# Claude Code is not installed on the runners, so the tests that drive it are skipped. Tests that cannot run on
+# Windows skip themselves there and say why. The `windows` job also runs the trial of the program for editors.
 name: Tests
 
 on:
@@ -46,8 +44,7 @@ jobs:
       - run: npm test
 
   windows:
-    # The files that do pass on Windows, named one by one. Six of them cover only what is different there and
-    # are skipped everywhere else, so without this job they would run nowhere at all.
+    # Some files cover only what is different there and are skipped everywhere else: this job is where they run.
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -60,24 +57,5 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run build:windows
-      - name: The tests that pass on Windows
-        run: >
-          node --test
-          test/windows-launcher.test.mjs
-          test/windows-launcher-build.test.mjs
-          test/telegram-editors-windows.test.mjs
-          test/telegram-hook.test.mjs
-          test/editor-pipe.test.mjs
-          test/editor-pipe-windows.test.mjs
-          test/editor-program-windows.test.mjs
-          test/telegram-delivery.test.mjs
-          test/telegram-tabs.test.mjs
-          test/messages-of-agents.test.mjs
-          test/telegram-take-back.test.mjs
-          test/telegram-next-turn.test.mjs
-          test/stopping-the-proxy.test.mjs
-          test/quit-during-renewal.test.mjs
-          test/editor-extension-install.test.mjs
-          test/desktop-update.test.mjs
-          test/proxy-status.test.mjs
+      - run: npm test
       - run: node scripts/try-windows-editor.mjs

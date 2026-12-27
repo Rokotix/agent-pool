@@ -15,6 +15,8 @@ export async function tunnel(t, port) {
   // The certificate is one the proxy made for itself a moment ago.
   const secure = connectTls({ socket, servername: UPSTREAM, ALPNProtocols: ['h2'], rejectUnauthorized: false });
   const session = connectHttp2(`https://${UPSTREAM}`, { createConnection: () => secure });
+  // After the test the proxy is ended first, which on Windows resets this connection. A request under way fails by itself.
+  if (process.platform === 'win32') session.on('error', () => {});
   t.after(() => session.destroy());
   return path => new Promise((done, failed) => {
     let status;

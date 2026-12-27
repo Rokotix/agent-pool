@@ -111,47 +111,19 @@ The `test/agent-*.test.mjs` files drive the real Claude Code program against the
 Windows, these tests are skipped and say why.
 
 GitHub Actions runs `npm test` for every pull request and every push to `main` (`.github/workflows/test.yml`),
-on Linux and macOS and without Claude Code; the **Release** workflow builds nothing unless it passes.
+on Linux, macOS and Windows and without Claude Code; the **Release** workflow builds nothing unless it passes.
 
-`npm test` passes on Linux and macOS. On Windows it does not, and this is known and measured: on main, 98 tests
-failed and 79 passed. The cause is the test harness, not the app. One confirmed root cause is
-`test/support/remote-world.mjs`, which writes its stand-in for cloudflared as a file named `cloudflared` with a
-`#!<node>` first line and mode 755. Windows cannot run that, so every remote test waits out its 15-second timeout.
-A second confirmed root cause is `test/support/api-world.mjs`, which links the engine into a throwaway folder with
-`symlinkSync`: on Windows that needs Developer Mode or admin rights, so it fails with `EPERM` and takes the eleven
-test files that use `apiWorld()` with it. **This one is a setting of the machine, not a fault in the code**: turn
-Windows Developer Mode on (Settings, System, For developers) and those eleven files stop failing for this reason.
-Switching it needs an elevated process. It is said to be held under
-`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock`, which was where an unset value was found on the
-machine this was measured on; that detail is not what matters, the setting is. Developer Mode does nothing for
-the `cloudflared` cause above, which has to be fixed in the fixture. Other files fail for their own reasons, as
-early as `test/api-bad-address.test.mjs`. A whole run there does not even end: after the last file the runner
-hangs instead of printing its totals, and has to be stopped by hand, so the figures above were counted from what
-it had printed by then.
+What cannot be tested on Windows skips itself there and says why: file modes, symbolic links, signals (one ends a
+process on the spot) and programs that are shell scripts. To put a script in the place of `claude.exe` or
+`cloudflared.exe`, use `putStandIn()` of `test/support/stand-in.mjs`: Windows does not run a file for its `#!` line.
 
-What does run on Windows is `node scripts/try-windows-editor.mjs`: it drives the launcher, a stand-in extension,
-a stand-in Claude Code and a stand-in Telegram through the whole way in a throwaway folder. It needs
-`npm run build:windows` first, and GitHub Actions runs both on every pull request and before every release.
-Beside the trial, the `windows` job of `test.yml` runs the test files that do pass there, named one by one:
-`windows-launcher`, `editor-pipe`, `editor-pipe-windows`, `editor-program-windows`, `telegram-delivery`,
-`telegram-take-back` and `telegram-next-turn`. The first four cover only what is different on Windows and skip
-themselves everywhere else, so that job is the only place they run at all.
+`node scripts/try-windows-editor.mjs` drives the launcher, a stand-in extension, a stand-in Claude Code and a
+stand-in Telegram through the whole way in a throwaway folder. It needs `npm run build:windows` first, and GitHub
+Actions runs both on every pull request and before every release.
 
 `npm run build:windows` compiles `src/windows/claude-in-editor.cs` and `win32-calls.cs` with the C# compiler that
 is part of Windows, and copies the Node it runs on, into `build/windows/` (git-ignored). When working from source
 on Windows, run it once by hand; `npm run dist:win` runs it itself.
-
-Thirteen of the cases in `test/telegram-delivery.test.mjs`, `telegram-take-back.test.mjs` and
-`telegram-next-turn.test.mjs` run on Windows. Six do not, and each says its own reason in the test output rather
-than only "Windows", so that whoever lifts them knows what to build:
-
-- Five need **a Windows stand-in for Claude Code**. A run in the background starts Claude Code itself, and
-  `findClaude()` (`src/server/runner.mjs`) looks for `claude.exe`, while `test/support/telegram-app.mjs` copies
-  `fake-claude.mjs` to `bin/claude`, which Windows will not run under that name. The shipping code is right: the
-  real `claude.exe` that the IDE extension brings sits exactly where `findClaude()` looks for it
-  (`~/.vscode/extensions/anthropic.claude-code-<version>/resources/native-binary/claude.exe`), and was found
-  there on a real Windows machine. Only the fixture is wrong, so do not "fix" `findClaude()` for this.
-- One needs to hold a program still, which is `SIGSTOP` and `SIGCONT`: Node has neither on Windows.
 
 ## Desktop app
 

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { apiWorld, checkUnreadable } from './support/api-world.mjs';
+import { putStandIn } from './support/stand-in.mjs';
 
 const ACTIONS = ['install', 'login', 'setup', 'enable', 'disable', 'remove', 'signout', 'cancel', 'device-add', 'device-remove'];
 const OK = { status: 200, body: { ok: true } };
@@ -18,6 +19,11 @@ const SAVED_TUNNEL = JSON.stringify({ enabled: false, hostname: 'pool.example.co
 function fakeBinary({ data }) {
   const remote = join(data, 'remote');
   mkdirSync(remote, { recursive: true });
+  if (process.platform === 'win32') {
+    const script = join(remote, 'cloudflared.cjs');
+    writeFileSync(script, `require('node:fs').writeFileSync(${JSON.stringify(join(data, 'cloudflared-ran'))}, '')`);
+    return putStandIn(join(remote, 'cloudflared.exe'), script);
+  }
   writeFileSync(join(remote, 'cloudflared'), `#!/bin/sh\ntouch "${data}/cloudflared-ran"\n`, { mode: 0o755 });
 }
 

@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { createServer } from 'node:http';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { putStandIn } from './stand-in.mjs';
 import { folder, freePort, listen, ROOT, SESSION, start, TOKEN, until } from './telegram-rig.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -43,8 +44,12 @@ async function askHook(at, command) {
 export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 'inherit' } = {}) {
   const dir = folder(), at = name => join(dir, name), work = at('work');
   for (const d of ['data', 'work', 'home', 'bin', 'claude/projects/p']) mkdirSync(at(d), { recursive: true });
-  copyFileSync(join(HERE, 'fake-claude.mjs'), at('bin/claude'));
-  chmodSync(at('bin/claude'), 0o755);
+  if (WIN) {
+    putStandIn(at('bin/claude.exe'), join(HERE, 'fake-claude.mjs'));
+  } else {
+    copyFileSync(join(HERE, 'fake-claude.mjs'), at('bin/claude'));
+    chmodSync(at('bin/claude'), 0o755);
+  }
   if (slow) slowLook(at);
   if (settings) writeFileSync(at('claude/settings.json'), settings);
   const talk = transcript(at(`claude/projects/p/${SESSION}.jsonl`), work);
@@ -61,7 +66,8 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 
     PATH: `${at('bin')}${delimiter}${process.env.PATH}`, UI_PORT: String(ui), TC_PORT: String(await freePort()),
     AP_HOOK_RETRY_MS: process.env.AP_HOOK_RETRY_MS || '', AP_TELEGRAM_API: tg.url, FAKE_LOG: at('runs.log'), FAKE_TRANSCRIPT: talk.file,
   };
-  const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio: ['ignore', 'ignore', log] });
+  const stdio = ['ignore', 'ignore', log, ...(WIN ? ['ipc'] : [])];
+  const boot = () => start(process.execPath, [join(ROOT, 'src', 'server', 'server.mjs')], { env, stdio });
   let server = boot();
   const url = `http://127.0.0.1:${ui}`;
   // New at each start of the app.
@@ -77,7 +83,8 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 
   })).json();
   const { link } = await api('/api/telegram/connect', { token: TOKEN });
   tg.say(`/start ${link.split('=')[1]}`);
-  await tg.wait(/Linked/);
+  // Windows first tries out the program for editors, for which the app gives it 20 s: antivirus looks at a new program.
+  await tg.wait(/Linked/, WIN ? 30_000 : undefined);
   await until('the chat', async () => (await api('/api/telegram')).chats.length);
   tg.say('/chats');
   const list = await tg.wait(/Tap a chat/);
@@ -96,7 +103,8 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 
   /** Quits the app as the desktop app does, and starts it again. `closed` is called in between. */
   async function restart(closed) {
     const gone = new Promise(done => { server.once('exit', done); });
-    server.kill('SIGTERM');
+    if (WIN) server.send({ type: 'shutdown' });      // a signal there ends it on the spot
+    else server.kill('SIGTERM');
     await gone;
     await closed?.();
     server = boot();
