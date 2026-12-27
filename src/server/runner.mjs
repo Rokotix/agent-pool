@@ -65,8 +65,8 @@ function readOutput(child, onWords) {
 
 /**
  * @param settings   () => what --settings gets: the pool's address, and the hook when it is not installed.
- * @param variables  async (program, { env, cwd }) => the environment it starts with. Not in the settings: those are above
- *                   the user's own, and a token would be in a file.
+ * @param variables  async (program, { env, cwd, signal }) => the environment it starts with; `signal` tells
+ *                   to give up. Not in the settings: those are above the user's own, and a token would be in a file.
  */
 export function createRunner({ settings, variables = async (_program, { env }) => env }) {
   const running = new Map();   // session id -> how to cancel it
@@ -79,10 +79,14 @@ export function createRunner({ settings, variables = async (_program, { env }) =
     if (!cwd || !existsSync(cwd)) throw new Error('The folder of that chat is gone.');
     const args = argsFor({ session, images, model, effort, mode }, settings(), accountSwitch);
     let child = null, output = () => ({ result: null, err: '' }), cancelled = false, ended = false;
+    const asking = new AbortController();
     running.set(session, {
       cancel() {
         cancelled = true;
-        if (!child) return setImmediate(end, null);      // it is not started any more
+        if (!child) {                    // it is not started any more
+          asking.abort();
+          return setImmediate(end, null);
+        }
         child.kill('SIGINT');
         setTimeout(() => child.kill('SIGKILL'), 5000).unref();
       },
@@ -115,7 +119,7 @@ export function createRunner({ settings, variables = async (_program, { env }) =
       // Not an argument: other users could read it in the process list.
       child.stdin.end(inputFor(text, images));
     };
-    variables(bin, { env: cleanEnv(), cwd }).then(begin).catch(e => end(-1, e.message));
+    variables(bin, { env: cleanEnv(), cwd, signal: asking.signal }).then(begin).catch(e => end(-1, e.message));
   }
 
   return {

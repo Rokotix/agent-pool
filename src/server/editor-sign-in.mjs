@@ -70,10 +70,10 @@ export function settleSignIn(known, entries) {
  * The variables a run in the background starts with, settled the same way. It is asked with all the run itself gets, in
  * the run's folder: a credential of the user's own among them, or a key helper of that project, is a real sign-in.
  */
-export async function settleRun(program, { env, cwd }) {
+export async function settleRun(program, { env, cwd, signal }) {
   const entries = Object.entries(env).map(([name, value]) => ({ name, value }));
   const variables = list => Object.fromEntries(list.map(e => [e.name, e.value]));
-  const options = { env: variables(withoutPlaceholder(entries)), cwd };
+  const options = { env: variables(withoutPlaceholder(entries)), cwd, signal };
   const [version] = (await printed(program, ['--version'], options).catch(() => '')).match(/\d+(\.\d+)+/) || [];
   const known = canTell(version) ? await askStatus(program, options) : null;
   return variables(settleSignIn(known, entries));

@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 // Stands in for Claude Code: writes its transcript the way the real program does (2.1.356), and a log of what it got.
 // Words in a message say what it does: SLOW takes a second, LONG five, HANG goes on until it is stopped, SILENT ends without an answer.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeSync } from 'node:fs';
+
+// Asked before a run in the background. That is no turn, so nothing of it is written down.
+const asked = { '--version': '2.1.356 (Claude Code)', auth: '{"loggedIn":true}' }[process.argv[2]];
+if (asked) {
+  writeSync(1, asked);
+  process.exit(0);
+}
 
 const add = (file, o) => appendFileSync(file, `${JSON.stringify(o)}\n`);
 const log = o => add(process.env.FAKE_LOG, { at: Date.now(), pid: process.pid, ...o });

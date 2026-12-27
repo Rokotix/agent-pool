@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
+import { putStandIn } from './support/stand-in.mjs';
 import { folder, fromApp, SESSION, stopAll, until } from './support/telegram-rig.mjs';
 
 const { settleRun } = await fromApp('editor-sign-in.mjs');
@@ -59,12 +60,11 @@ test('it is asked in the folder of the run, and the placeholder does not count',
 });
 
 // From here on the program is started as `claude`, with the arguments of a run, which Node itself refuses.
-const skip = process.platform === 'win32' && 'a run in the background needs a Windows stand-in for Claude Code';
 
 /** Answers as the real one does (2.1.358): only with a sign-in, and else says what to do. Notes how it was started. */
 const claude = (status, version) => `#!${process.execPath}
 const args = process.argv.slice(2), told = require('node:path').join(__dirname, 'started');
-require('node:fs').appendFileSync(told, JSON.stringify({ args, token: process.env.${TOKEN} ?? null }) + '\\n');
+require('node:fs').appendFileSync(told, JSON.stringify({ args, pid: process.pid, token: process.env.${TOKEN} ?? null }) + '\\n');
 if (args[0] === '--version') console.log('${version} (Claude Code)');
 else if (args[0] === 'auth') { ${STATUS[status]} }
 else {
@@ -78,8 +78,10 @@ else {
 async function sendTo(status, { version = '2.1.41', during } = {}) {
   const dir = folder(), at = name => join(dir, name), path = process.env.PATH;
   for (const d of ['bin', 'work', 'data']) mkdirSync(at(d));
-  writeFileSync(at('bin/claude'), claude(status, version));
-  chmodSync(at('bin/claude'), 0o755);
+  const windows = process.platform === 'win32', script = at(windows ? 'bin/claude.cjs' : 'bin/claude');
+  writeFileSync(script, claude(status, version));
+  chmodSync(script, 0o755);
+  if (windows) putStandIn(at('bin/claude.exe'), script);
   const kept = CREDENTIALS.map(name => [name, process.env[name]]);
   for (const name of CREDENTIALS) delete process.env[name];
   process.env.PATH = `${at('bin')}${delimiter}${path}`;
@@ -100,7 +102,7 @@ async function sendTo(status, { version = '2.1.41', during } = {}) {
 }
 const FINE = { cancelled: false, error: null };
 
-test('signed out: the message is answered, and the token is in no argument and no file', { skip }, async () => {
+test('signed out: the message is answered, and the token is in no argument and no file', async () => {
   const { how, started, settings } = await sendTo('out');
   assert.deepEqual(how, FINE);
   assert.deepEqual(started.map(s => s.token), [null, null, PLACEHOLDER]);
@@ -108,24 +110,24 @@ test('signed out: the message is answered, and the token is in no argument and n
   assert.deepEqual(JSON.parse(settings), { env: { ANTHROPIC_BASE_URL: 'http://localhost:1234' } });
 });
 
-test('signed in: the run uses that sign-in', { skip }, async () => {
+test('signed in: the run uses that sign-in', async () => {
   const { how, started } = await sendTo('in');
   assert.deepEqual(how, FINE);
   assert.deepEqual(started.map(s => s.token), [null, null, null]);
 });
 
-test('unknown: the run starts as it is, and what Claude Code says about it is told', { skip }, async () => {
+test('unknown: the run starts as it is, and what Claude Code says about it is told', async () => {
   const { how, started } = await sendTo('unknown');
   assert.equal(how.error, 'Not logged in');
   assert.equal(started.at(-1).token, null);
 });
 
-test('a Claude Code from before `auth status` is only asked for its version', { skip }, async () => {
+test('a Claude Code from before `auth status` is only asked for its version', async () => {
   const { started } = await sendTo('out', { version: '2.1.40' });
   assert.deepEqual(started.map(s => s.args[0]), ['--version', '-p']);
 });
 
-test('stopped while it is being asked: the chat was at work, and no run starts', { skip }, async () => {
+test('stopped while it is being asked: the chat was at work, and no run starts', async () => {
   const { how, started, busy } = await sendTo('hangs', { during: async (runner, soFar) => {
     assert.ok(runner.busy(SESSION));
     await until('it is asked', () => soFar().length === 2);
@@ -134,4 +136,7 @@ test('stopped while it is being asked: the chat was at work, and no run starts',
   assert.deepEqual(how, { cancelled: true, error: null });
   assert.ok(!busy);
   assert.deepEqual(started.map(s => s.args[0]), ['--version', 'auth']);
+  await until('nobody is asked any more', () => {
+    try { return !process.kill(started[1].pid, 0); } catch { return true; }
+  }, 3000);
 });
