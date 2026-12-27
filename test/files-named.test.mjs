@@ -28,6 +28,14 @@ test('a file named by its address is offered, and once when its path is there to
   assert.deepEqual(filesIn(`[a](${pathToFileURL(file)}) and \`${file}\``, dir), [file]);
 });
 
+const windowsOnly = { skip: process.platform !== 'win32' && 'only there' };
+test('Windows: the address as VS Code writes it, and other capitals, are the same file', windowsOnly, () => {
+  const dir = project(), file = join(dir, 'README.md');
+  const address = pathToFileURL(file).href.replace(/^file:\/\/\/(\w):/, (_, drive) => `file:///${drive.toLowerCase()}%3A`);
+  assert.deepEqual(filesIn(`[a](${address})`, null).map(f => f.toLowerCase()), [file.toLowerCase()]);
+  assert.equal(filesIn(`\`${file}\` [a](${address}) \`${file.toUpperCase()}\``, dir).length, 1);
+});
+
 test('a relative name means nothing without the folder of the chat', () => {
   assert.deepEqual(filesIn('`README.md` `nope.pdf` `../../x.md`', null), []);
 });
