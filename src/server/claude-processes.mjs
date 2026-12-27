@@ -3,6 +3,7 @@
 
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
 
 const WIN = process.platform === 'win32';
 const ASK_MS = 5000, LOOK_MS = 15_000;     // starting PowerShell alone takes a second, and far longer on a busy computer
@@ -11,6 +12,9 @@ const SAME_MS = 50, SLACK_MS = 2000;
 /** The Claude desktop app, whose program has the same name. The Claude Code it brings along is in another folder. */
 const APP = WIN ? /\\WindowsApps\\Claude_[^\\]*\\app\\claude\.exe$|\\AnthropicClaude\\(app-[^\\]+\\)?claude\.exe$/i
   : /\/Claude\.app\/Contents\/(MacOS|Frameworks)\/|(^|\s|\/)claude-desktop\s*$/;
+
+/** The time for `since`, in ms. The clock of the computer can be set back, and an old look would pass for a new one. */
+export const clock = () => performance.now();
 
 /** What a program says, '' when it found nothing. Null when it could not be asked, or not in time. */
 const ask = (cmd, args, options) => new Promise(done => {
@@ -45,9 +49,10 @@ foreach ($p in [Diagnostics.Process]::GetProcessesByName('claude')) {
 const FILETIME = /^1[34]\d{16}$/;           // 100 ns since 1601. Claude Code writes down the same
 const toMs = filetime => Number(BigInt(filetime) / 10_000n) - 11_644_473_600_000;
 
-let last = null, failedAt = 0;             // { found, at }: the last look that told something, and when the last that did not began
+let last = null, failedAt = -1;            // { found, at, date }: the last look that told something, and when the last that did not began
 let running = null, next = null;           // { at, done }: a look that is under way, and the promise of the one after it
 async function lookNow(at) {
+  const date = Date.now();
   const out = await ask('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', LIST], { timeout: LOOK_MS });
   if (!out || !/^end\s*$/m.test(out)) {
     failedAt = at;
@@ -57,7 +62,7 @@ async function lookNow(at) {
   const found = new Map(lines.map(([, pid, parent, start, file]) => [Number(pid), {
     pid: Number(pid), parent: Number(parent), at: FILETIME.test(start) ? toMs(start) : null, app: APP.test(file),
   }]));
-  last = { found, at };
+  last = { found, at, date };
   return found;
 }
 /** Map of pid -> { pid, parent, at, app }, or null: as a look that began at `since` or later saw them. Those who ask together share it. */
@@ -71,7 +76,7 @@ function look(since) {
       return look(since);
     });
   }
-  const at = Date.now();
+  const at = clock();
   running = { at, done: lookNow(at).finally(() => { running = null; }) };
   return running.done;
 }
@@ -83,11 +88,11 @@ function isThat(one, { started, began }) {
   return Number.isFinite(began) ? one.at <= began + SLACK_MS : null;
 }
 async function isItOnWindows(known, since, recent) {
-  if (last) {
+  if (last && Math.abs(Date.now() - last.date - (clock() - last.at)) < SLACK_MS) {       // else the clock was set
     const was = isThat(last.found.get(known.pid), known);
-    if (was && recent && Date.now() - last.at < RECENT_MS) return true;
+    if (was && recent && clock() - last.at < RECENT_MS) return true;
     // It ran before that look, which did not find it: it has ended, and never comes back.
-    if (was === false && known.began < last.at) return false;
+    if (was === false && known.began < last.date) return false;
   }
   const found = await look(since);
   return found && isThat(found.get(known.pid), known);
@@ -117,14 +122,14 @@ async function isItElsewhere(known) {
  * @param since look at the processes no earlier than this @param recent a yes may be older, up to 30 seconds. Never
  *        before a process is ended
  */
-export async function isIt(known, { since = Date.now(), recent = false } = {}) {
+export async function isIt(known, { since = clock(), recent = false } = {}) {
   if (!alive(known.pid)) return false;
   return WIN ? isItOnWindows(known, since, recent) : isItElsewhere(known);
 }
 
 /** Every process of Claude Code that is not one of `known`, nor a helper that one of those started, such as the one it searches
  *  with. When that cannot be told, one that stands for them: [0]. */
-export async function othersThan(known, since = Date.now()) {
+export async function othersThan(known, since = clock()) {
   if (WIN) {
     const found = await look(since);
     if (!found) return [0];

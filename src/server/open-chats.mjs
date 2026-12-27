@@ -7,7 +7,7 @@
 
 import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { alive, isIt } from './claude-processes.mjs';
+import { alive, clock, isIt } from './claude-processes.mjs';
 import { listed, unlisted } from './open-sessions.mjs';
 
 export const OPEN_PATH = '/hooks/agent-pool-open';
@@ -89,7 +89,7 @@ export function createOpenChats({ dataDir }) {
     return false;
   }
   /** Where a chat is open, { pid, sure }, or null: as Claude Code lists it itself, else as our hooks reported it. */
-  async function openIn(id, how = { since: Date.now() }) {
+  async function openIn(id, how = { since: clock() }) {
     const said = (await load()).get(id), all = await listed() || [];       // before the processes are looked at
     const found = await inList(id, all, how);
     if (found) return { pid: found.entry.pid, sure: found.sure };
@@ -107,7 +107,7 @@ export function createOpenChats({ dataDir }) {
     const now = await listed() || [];
     for (const pid of others.filter(alive)) {
       const entry = now.find(s => s.pid === pid);
-      if (!entry || await isIt(entry, how) === false) return true;
+      if (!entry || await isIt(entry, how) !== true) return true;
     }
     return false;
   }
@@ -133,11 +133,15 @@ export function createOpenChats({ dataDir }) {
      * looked at. Then nothing may be started in the chat.
      */
     async state(id) {
-      const how = { since: Date.now(), recent: true }, where = await openIn(id, how);
-      if (where) return where.sure ? 'open' : 'unsure';
-      if ((await load()).has(id)) return 'closed';
-      const all = await listed();
-      return all && !await othersRun(all, how) ? 'closed' : 'unknown';
+      const seen = where => where && (where.sure ? 'open' : 'unsure');
+      const how = { since: clock(), recent: true }, where = await openIn(id, how);
+      if (where) return seen(where);
+      if (!(await load()).has(id)) {
+        const all = await listed();
+        if (!all || await othersRun(all, how)) return 'unknown';
+      }
+      // Looking takes seconds, in which it may have been opened.
+      return seen(await openIn(id, { since: clock(), recent: true })) || 'closed';
     },
     /** Whether an open chat is open in an editor. Null when the list does not tell. */
     inEditor: async id => (await listing(id))?.editor ?? null,

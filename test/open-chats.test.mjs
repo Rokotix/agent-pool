@@ -15,9 +15,10 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 after(stopAll);
 
 // The one thing a real process cannot give: a look at the processes that runs into its time limit.
-const run = childProcess.execFile, looks = { fail: false, count: 0 };
+const run = childProcess.execFile, looks = { fail: false, count: 0, during: null };
 childProcess.execFile = (cmd, args, options, done) => {
   looks.count++;
+  looks.during?.();
   if (!looks.fail) return run(cmd, args, options, done);
   return setImmediate(done, Object.assign(new Error('Command failed'), { killed: true, code: null, signal: 'SIGTERM' }), '', '');
 };
@@ -60,6 +61,7 @@ function world(t, entries = []) {
   process.env.CLAUDE_CONFIG_DIR = dir;
   t.after(() => {
     looks.fail = false;
+    looks.during = null;
     if (known === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = known;
   });
@@ -143,6 +145,21 @@ test('a Claude Code that only does something short does not make a chat unknown'
   assert.equal(await chats.state(SESSION), 'closed');
   await claude();
   assert.equal(await chats.state(SESSION), 'unknown', 'one that stays');
+});
+
+test('a chat that is opened while the processes are looked at is not a closed one', async t => {
+  const { chats, list } = world(t);
+  for (const pid of await unlisted([])) list({ pid, sessionId: OTHER });       // those of this computer
+  const child = await claude();
+  looks.during = () => list({ pid: child.pid, startedAt: Date.now() });
+  assert.equal(await chats.state(SESSION), 'open');
+});
+
+test('a look from before the clock was set back is not taken for a new one', windowsOnly, async t => {
+  await unlisted([]);
+  t.mock.method(Date, 'now', () => new Date().getTime() - 3_600_000);
+  const child = await claude();
+  assert((await unlisted([])).includes(child.pid));
 });
 
 test('a helper that a listed Claude Code started from its own program is not another chat', async t => {
