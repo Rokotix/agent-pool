@@ -81,7 +81,8 @@ export function createDeliver({ dataDir, chats, telegram, proxyPort, wrapTaken, 
       if (started !== era || !telegram.options.control) throw new Error(OFF);
       return false;
     };
-    const mine = (lines.get(id) || Promise.resolve()).then(() => way.over() ? null : run(way)).finally(way.arrived);
+    const before = (lines.get(id) || Promise.resolve()).then(() => routes.found(id));
+    const mine = before.then(() => way.over() ? null : run(way)).finally(way.arrived);
     const settled = mine.catch(() => {}).then(() => { if (lines.get(id) === settled) lines.delete(id); });
     lines.set(id, settled);
     return mine;

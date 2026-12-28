@@ -18,12 +18,13 @@ const TAIL = 512 * 1024;             // read at first sight, for the name and th
 const CHUNK = 8 * 1024 * 1024;
 const MISS_MS = 20_000;              // how long "no transcript" is believed
 const PAIR_MS = 150;                 // a queued message and the line that takes it out again are written this close
+const MAX_KNOWN = 2000;
 const RECALLED_MS = 3600_000;        // as long as the proxy knows a chat that is idle
 const NEW_MS = 60_000;               // but a chat this new may just not have written it yet
 
 export function createChats({ getSessions, onAnswer, onUser, onStep, onResult }) {
-  // session id -> chat. Kept a day after the proxy last knew it, with how far it was read: a chat that
-  // comes back (an hour idle, a proxy restart) must not have its old answers reported again.
+  // session id -> chat. Kept with how far it was read, also when the proxy forgets it: a chat that comes back
+  // (after a weekend, a proxy restart) must not have its old answers reported again.
   const known = new Map();
   const missed = new Map();   // session id -> { first, last }: when no transcript was found
   const recalled = new Map(); // session id -> when the user wrote to it, though nobody else knew it any more
@@ -112,7 +113,7 @@ export function createChats({ getSessions, onAnswer, onUser, onStep, onResult })
       const e = live.get(s.session);     // one client session can be several conversations (subagents)
       live.set(s.session, { active: !!(e?.active || s.active), lastSeen: Math.max(e?.lastSeen || 0, s.lastSeen || 0) });
     }
-    for (const [id, c] of known) if (!(c.live = live.has(id)) && Date.now() - c.lastSeen > 24 * 3600_000) known.delete(id);
+    for (const [id, c] of known) if (!(c.live = live.has(id)) && known.size > MAX_KNOWN) known.delete(id);
     for (const id of missed.keys()) if (!live.has(id)) missed.delete(id);
     for (const [id, s] of live) {
       let c = known.get(id);
@@ -162,9 +163,9 @@ export function createChats({ getSessions, onAnswer, onUser, onStep, onResult })
     scan: look,
     /** Finds a chat again by its transcript, when the app was started anew or it was idle for long. */
     async recall(id) {
-      await running?.catch(() => {});          // that look began without it
-      recalled.set(id, Date.now());
+      recalled.set(id, Date.now());            // first: others wait for the same look, and may begin the next one
       missed.delete(id);
+      await running?.catch(() => {});          // that look began without it
       await look();
     },
     list: () => [...known.values()].filter(c => c.live).map(view).sort((a, b) => b.lastSeen - a.lastSeen),

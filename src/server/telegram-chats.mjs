@@ -27,7 +27,7 @@ export function createChatViews(t) {
   /** The chat that is written to may be forgotten, after a night or a start of the app. It is still where it was. */
   async function recall() {
     const id = currentId();
-    if (id && !getChat(id)) await t.recall(id).catch(e => console.error(`A chat to find again: ${e.message}`));
+    if (id && !getChats().some(c => c.id === id)) await t.recall(id).catch(e => console.error(`A chat to find again: ${e.message}`));
   }
 
   /** Shown in the empty text field: where typing goes. */

@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { createDoor } from './editor-door.mjs';
 
+const DIALS_MS = 4500, OPENS_MS = 15_000;      // the programs look for the app every 3 s; the door opens soon after the start
+
 /**
  * @param before (session) => Promise: resolves when the chat may be opened in the editor
  * @param moved  (): something was said in an open chat
@@ -17,6 +19,8 @@ export function createRoutes({ sock, before, moved, ended, closed, words }) {
   const door = createDoor(sock);
   const sends = new Map();     // key of a message without an answer yet -> its link
   const launch = randomUUID();
+  const madeAt = Date.now();
+  let openedAt = null;
   let server = null, n = 0, models = null;     // models: as Claude Code last listed them
   /** Never the same twice: a program in the editor outlives the app. */
   const nextKey = () => `${launch}-${++n}`;
@@ -105,8 +109,14 @@ export function createRoutes({ sock, before, moved, ended, closed, words }) {
       await door.open(s);
       s.on('error', () => {});
       server = s;
+      openedAt = Date.now();
     },
     has: id => !!find(id),
+    /** After a start of the app: until an open chat has found it again, or had the time to. */
+    async found(id) {
+      const early = () => Date.now() < (openedAt ? openedAt + DIALS_MS : madeAt + OPENS_MS);
+      while (!find(id) && early()) await new Promise(done => { setTimeout(done, 100); });
+    },
     /** The chats that are open there, as the proxy lists its sessions. It forgets one that is idle for an hour, and this does not. */
     sessions: () => [...links].filter(l => l.session).map(l => ({ session: l.session, active: false, lastSeen: l.seen })),
     /** Puts a message into the open chat. Resolves with { busy, turns }: whether the agent was at work, and its turns are reported. */

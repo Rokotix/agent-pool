@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { app } from './support/telegram-app.mjs';
 import { fakeTelegram, stopAll, until } from './support/telegram-rig.mjs';
+import { keyOf } from '../src/server/telegram-text.mjs';
 import { topicWindow } from './support/topic-window.mjs';
 
 after(stopAll);
@@ -40,7 +41,20 @@ test('a chat that is open nowhere goes on in the background after the app was st
   assert.equal(tg.all(/Which chat|nothing to write to/).length, 0);
 });
 
-test('what is typed or tapped in the topic of a forgotten chat finds it again', async () => {
+test('a message written while the app was closed goes into the chat that is open in an editor', { timeout: 90_000 }, async () => {
+  const tg = await fakeTelegram(), world = await app(tg, { from: 'claude-vscode' }), { child } = await world.editor();
+  tg.say('before');
+  const { pid } = await gotBy(world, tg, 'before'), sent = tg.sent.length;
+  await world.restart(() => {
+    world.pool.knows = false;
+    tg.say('meanwhile');
+  });
+  assert.equal((await gotBy(world, tg, 'meanwhile')).pid, pid);
+  assert.deepEqual(tg.sent.slice(sent).filter(m => /Which chat|nothing to write|close it|Reload/.test(m.text)), []);
+  child.stdin.end();
+});
+
+test('what is typed in the topic of a forgotten chat finds it again', async () => {
   const asked = [], w = await topicWindow({ recall: async id => {
     asked.push(id);
     w.chats.push(...away.splice(0));
@@ -52,6 +66,15 @@ test('what is typed or tapped in the topic of a forgotten chat finds it again', 
   w.say('again', a);
   await until('sent', () => w.got.length === 2);
   assert.deepEqual(asked, ['A'], 'one that is known is not looked for');
+});
+
+test('a button works in the topic of a chat that is known but not listed any more', async () => {
+  const listed = [], w = await topicWindow({ getChats: () => listed, recall: async () => { listed.push(...w.chats); } });
+  const thread = await w.withTopic('A');
+  w.press(`o:${keyOf('A')}`, { id: 1, thread });
+  const said = () => w.calls.find(([method]) => method === 'answerCallbackQuery')?.[1].text;
+  await until('the tap is answered', said);
+  assert.equal(said(), 'It is in its topic now.');
 });
 
 test('a chat that cannot be found again is asked about, and the bot goes on', async () => {
