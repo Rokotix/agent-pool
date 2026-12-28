@@ -30,7 +30,7 @@ export function createTelegramService({ ide, overview, pool }) {
   // The chats of the user's other devices (see tap.mjs).
   const tap = createTap({ wanted: () => telegram.linked, onAnswer: (chat, a) => telegram.answer(chat, a) });
   const chats = createChats({
-    getSessions: poolSessions,
+    getSessions: async () => [...await poolSessions(), ...deliver.routes.sessions()],
     onUser: (chat, u) => telegram.said(chat, u),
     onAnswer: (chat, a) => telegram.answer(chat, a),
     onStep: (chat, s) => telegram.step(chat, s),
@@ -41,6 +41,7 @@ export function createTelegramService({ ide, overview, pool }) {
     getChats: DEMO ? demoChats : () => [...chats.list(), ...tap.list()].sort((a, b) => b.lastSeen - a.lastSeen),
     conversation: async id => tap.conversation(id) ?? chats.conversation(id),
     getChat: id => (DEMO ? demoChats() : tap.list()).find(c => c.id === id) ?? chats.get(id),
+    recall: id => chats.recall(id),
     // The models of a chat, and changing it: in the open chat itself, or for its next run in the background.
     models(chat) {
       if (chat.remote || chat.agent !== 'Claude') throw new Error('The model can only be changed in Claude Code chats on this computer.');

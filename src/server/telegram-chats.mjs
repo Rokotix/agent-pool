@@ -24,6 +24,12 @@ export function createChatViews(t) {
   const currentId = () => (t.topics.on() ? t.topics.here() : link.cfg.current);
   const current = () => currentId() && getChat(currentId());
 
+  /** The chat that is written to may be forgotten, after a night or a start of the app. It is still where it was. */
+  async function recall() {
+    const id = currentId();
+    if (id && !getChats().some(c => c.id === id)) await t.recall(id).catch(e => console.error(`A chat to find again: ${e.message}`));
+  }
+
   /** Shown in the empty text field: where typing goes. */
   function placeholder() {
     const c = link.cfg.control && current();
@@ -109,7 +115,7 @@ export function createChatViews(t) {
   }
 
   return {
-    reads, currentId, plainLabel, heading, canWrite, current, menu, writingTo, list, open, pick, seenAtWork, sendingText,
+    reads, recall, currentId, plainLabel, heading, canWrite, current, menu, writingTo, list, open, pick, seenAtWork, sendingText,
     byKey: key => getChats().find(c => keyOf(c.id) === key),
     isAtWork: async c => seenAtWork(c.id) || unanswered(c, await conversation(c.id)),
     /** The chat that is open here; says so when there is none to change. */

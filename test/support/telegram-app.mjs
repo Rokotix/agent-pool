@@ -54,8 +54,9 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 
   if (settings) writeFileSync(at('claude/settings.json'), settings);
   const talk = transcript(at(`claude/projects/p/${SESSION}.jsonl`), work);
   talk.answer('from before', from, -60_000);
+  const pool = { knows: true };         // whether the proxy still knows the chat
   const port = await listen(createServer((_, res) => {
-    res.end(JSON.stringify({ sessions: [{ session: SESSION, active: true, lastSeen: Date.now() }] }));
+    res.end(JSON.stringify({ sessions: pool.knows ? [{ session: SESSION, active: true, lastSeen: Date.now() }] : [] }));
   }));
   const ui = await freePort();
   writeFileSync(at('data/agent-pool.json'), JSON.stringify({ proxy: { port, apiKey: 'tc-test' }, autoUpdate: false, accounts: [] }));
@@ -112,7 +113,7 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 
     token = null;
   }
   return {
-    at, api, talk, runs, ask, restart, tabKnown, open: () => open(at, env), editor: () => editor(at, env),
+    at, api, pool, talk, runs, ask, restart, tabKnown, open: () => open(at, env), editor: () => editor(at, env),
     mute: () => api('/api/telegram/follow', { id: SESSION, on: false }),
   };
 }

@@ -12,6 +12,7 @@ export const LAUNCHER = 'claude-in-editor.exe', NODE = /^node-[\d.]+\.exe$/;
 /** Where a copy of the app has the launcher and its Node. */
 export const madeIn = root => join(root, 'build', 'windows');
 const ASIDE = '.old-';
+const PAUSES_MS = [1000, 3000];      // before it is tried again: a busy computer or antivirus can stop it once
 const TRIAL_MS = 20_000;       // antivirus may look at a new program first
 const COMPLAINT = /^claude-in-editor: (.+)$/m;      // what the launcher says of itself, see src/windows/claude-in-editor.cs
 
@@ -66,13 +67,22 @@ const listOf = program => join(dirname(program), `${basename(program, '.exe')}.t
 /**
  * What the program that is there already does, when a newer one could not be put in its place: 'reaches' when a chat that
  * it starts can be written to, 'starts' when it only starts Claude Code, null when it is gone or no chat would start.
+ * Null takes it out of the editors, and a chat opened then stays out of reach, so one failure is not believed.
  */
 export async function whatRuns(program) {
   if (!existsSync(program)) return null;
   const [node, js] = await readFile(listOf(program), 'utf8').then(text => text.split('\n'), () => []);
   const through = !!js && existsSync(node) && existsSync(js);      // as the launcher itself decides it
   // Without its Node the launcher starts Claude Code directly, for which the one this runs on stands in here.
-  return tryOut(program, through ? node : process.execPath).then(() => (through ? 'reaches' : 'starts'), () => null);
+  const runs = () => tryOut(program, through ? node : process.execPath).then(() => true, () => false);
+  let good = await runs();
+  for (const ms of PAUSES_MS) {
+    if (good) break;
+    await new Promise(done => { setTimeout(done, ms); });
+    good = await runs();
+  }
+  if (!good) return null;
+  return through ? 'reaches' : 'starts';
 }
 
 /** @param made where the launcher and its Node were built; given only by the tests, which build neither. */
