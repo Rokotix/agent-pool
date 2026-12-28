@@ -61,7 +61,7 @@ const clearOf = ({ link, out, chats, prompts, turns, held }) => createClear({
 
 /** All parts of the bot. The order matters: a part takes those above it when it is made, and those below when it runs. */
 function assemble(given) {
-  const t = { demo: false, dropWaiting: () => 0, folder: () => null, onLinked: async () => {}, ...given };
+  const t = { demo: false, dropWaiting: () => 0, folder: () => null, onLinked: async () => {}, recall: async () => {}, ...given };
   t.link = createLink({ dataDir: t.dataDir, api: API });
   t.sent = createSent();
   t.topics = createTopics(t);

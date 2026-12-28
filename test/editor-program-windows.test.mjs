@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { installWindowsProgram, replaceProgram } from '../src/server/editor-program-windows.mjs';
+import { installWindowsProgram, replaceProgram, whatRuns } from '../src/server/editor-program-windows.mjs';
 import { stop, throwawayFolder, track } from './support/cleanup.mjs';
 import { until } from './support/wait.mjs';
 
@@ -112,4 +112,23 @@ test('a launcher that says nothing of itself passes the trial run', { skip: noCo
 
 test('what the launcher says on any other subject does not fail the trial run', { skip: noCompiler }, async t => {
   await putInPlace(madeFolder('node: some warning of its own that is nothing to do with us'));
+});
+
+test('a program that fails once or twice is not taken for one that does not run', { skip: noCompiler, timeout: 30_000 }, async () => {
+  const dir = throwawayFolder(), program = join(dir, 'claude-in-editor.exe'), count = join(dir, 'count'), source = join(dir, 'stub.cs');
+  writeFileSync(source, `using System;
+using System.IO;
+class Stub {
+  static int Main() {
+    File.AppendAllText(${JSON.stringify(count)}, "x");
+    if (File.ReadAllText(${JSON.stringify(count)}).Length < 3) return 1;
+    Console.Out.WriteLine("it runs");
+    return 0;
+  }
+}
+`);
+  execFileSync(CSC, ['/nologo', '/target:winexe', '/platform:x64', `/out:${program}`, source], { stdio: 'pipe' });
+  writeFileSync(join(dir, 'claude-in-editor.txt'), `${[process.execPath, source, 'route.json'].join('\n')}\n`);
+  assert.equal(await whatRuns(program), 'reaches');
+  assert.equal(readFileSync(count, 'utf8'), 'xxx');
 });

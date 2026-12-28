@@ -325,6 +325,9 @@ tool calls are put into words (`src/server/words.mjs`).
   (`GET /teamclaude/chats`), and each is looked up among the transcripts Claude Code and Codex keep in
   `~/.claude/projects` and `~/.codex/sessions`. The transcript formats are the CLIs' own and may change
   with their updates.
+  The proxy forgets a chat that is idle for an hour, and the app all of them when it ends. So chats that are open in an
+  editor count as well (`routes.sessions()`), and one that is written to in its topic, or is the open one, is found again by
+  its transcript (`recall`).
 - **Other devices** (`src/server/tap.mjs`): their transcripts are not here, so the remote gateway reads
   the answers from the responses passing through it. The last five of each chat are kept, in memory only.
   No steps, no control.
@@ -382,7 +385,8 @@ again whenever the app starts; the page has no switch for them. Turned off throu
   `npm run build:windows`, put in place by `editor-program-windows.mjs`) that starts the program on a Node of its
   own, or Claude Code directly when something is missing. Instead of the socket there is a named pipe with a new
   name at each start; `data/route.json` tells it, with the key the app has to prove (`editor-door.mjs`). The
-  setting is written only when a trial run of the launcher succeeds.
+  setting is written only when a trial run of the launcher succeeds, and taken out only when several in a row fail: a chat
+  opened without it stays out of reach until its window is loaded again.
   How the launcher tells a chat from any other call is its weak point, and on Windows it is the only switch there
   is: it looks for the text ` --input-format stream-json ` in its raw command line. Extension 2.1.355 and 2.1.357
   were both read, and both pass those as separate words, so it matches. Two things follow, and were measured by

@@ -76,6 +76,7 @@ export function createButtons(t) {
   /** Does what the button says, and answers the tap. */
   return async function onTap(q) {
     const { message } = q, about = { chat_id: link.cfg.chatId, message_id: message.message_id };
+    await chats.recall();
     const { notice, markup } = await press(String(q.data || ''), message.message_id).catch(e => ({ notice: e.message }));
     await link.call('answerCallbackQuery', { callback_query_id: q.id, ...(notice ? { text: notice.slice(0, 190) } : {}) }).catch(() => {});
     if (markup) await link.call('editMessageReplyMarkup', { ...about, reply_markup: markup }).catch(() => {});

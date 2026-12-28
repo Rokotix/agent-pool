@@ -74,6 +74,7 @@ export function createMessages(t) {
     deliver,
     async onMessage(m) {
       if (isNotice(m)) return;
+      await chats.recall();
       return m.photo || m.document ? onPicture(m) : onText(m);
     },
   };

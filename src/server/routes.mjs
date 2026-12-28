@@ -29,13 +29,14 @@ export function createRoutes({ sock, before, moved, ended, closed, words }) {
   const gone = id => { if (id && !find(id)) closed?.(id); };
 
   function greeted(l, m) {
-    Object.assign(l, { session: m.session || null, turns: !!m.turns });
+    Object.assign(l, { session: m.session || null, turns: !!m.turns, seen: Date.now() });
     links.add(l);
     keep(l, m);
     if (m.starting) Promise.resolve(l.session && before(l.session)).catch(() => {}).then(() => l.write({ go: 1 }));
   }
   function movedOn(l, m) {
     const { turn } = l;
+    l.seen = Date.now();
     moved?.();
     if (m.ended && l.session) ended?.(l.session, () => l.turn !== turn);
   }
@@ -106,6 +107,8 @@ export function createRoutes({ sock, before, moved, ended, closed, words }) {
       server = s;
     },
     has: id => !!find(id),
+    /** The chats that are open there, as the proxy lists its sessions. It forgets one that is idle for an hour, and this does not. */
+    sessions: () => [...links].filter(l => l.session).map(l => ({ session: l.session, active: false, lastSeen: l.seen })),
     /** Puts a message into the open chat. Resolves with { busy, turns }: whether the agent was at work, and its turns are reported. */
     send(id, { text, images = [] }) {
       const l = find(id), k = nextKey();
