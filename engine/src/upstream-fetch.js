@@ -15,6 +15,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { ReadableStream } from 'node:stream/web';
 import { tunnelTls } from './sx.js';
+import { framed } from './framing.js';
 import { proxyForHost, proxyAgent } from './upstream-proxy.js';
 import { routingAgent } from './account-routing.js';
 import { AdmissionGate, DEFAULT_MAX_QUEUE, DEFAULT_QUEUE_TIMEOUT_MS } from './admission-gate.js';
@@ -151,6 +152,7 @@ function headersTimeoutError(ms) {
 /** @param {Record<string, any>} [opts] */
 export function upstreamFetch(url, opts = {}, sx = null, useProxy = false) {
   const { headersTimeoutMs, defaultHeadersTimeoutMs, queueTimeoutMs, routing, direct, ...fetchOpts } = opts;
+  if (fetchOpts.headers) fetchOpts.headers = framed(fetchOpts.method, fetchOpts.headers, fetchOpts.body?.length ?? 0);
   const timeoutMs = resolveHeadersTimeout(headersTimeoutMs, defaultHeadersTimeoutMs);
   // The admission wait is a per-call option of the node:http paths only; the
   // global-fetch escape hatch is not gated (it has no socket pool to protect).

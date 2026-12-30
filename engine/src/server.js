@@ -35,6 +35,7 @@ import { createUsageRecorder, resolveUsageDimensions, usageDimensionHeaderNames 
 import { responsesEventUsage, isResponsesBody, normalizeResponsesUsage } from './responses-usage.js';
 import { classificationPath } from './classification-path.js';
 import { notForModels } from './model-requests.js';
+import { framed, framedLike } from './framing.js';
 import { serveManagementMcp } from './mcp-tools.js';
 import { isLocalAIPath, serveLocalAIPassthrough } from './local-ai.js';
 import { isCliproxyPath, presentedManagementKey, serveCliproxyApi } from './cliproxy-api.js';
@@ -2256,7 +2257,7 @@ export function relayHttpForward(req, res, stripOverage = false, /** @type {Reco
     headers[key] = value;
   }
 
-  const upstreamReq = transport.request(target, { method: req.method, headers, lookup: guardedLookup(req.socket) }, (upstreamRes) => {
+  const upstreamReq = transport.request(target, { method: req.method, headers: framedLike(req, headers), lookup: guardedLookup(req.socket) }, (upstreamRes) => {
     const responseHeaders = {};
     for (const [key, value] of Object.entries(upstreamRes.headers)) {
       if (CONNECTION_SPECIFIC_HEADERS.has(key)) continue;
@@ -3547,7 +3548,7 @@ function relayStream(req, res, upstream, sx, stripOverage = false, strip = null)
   const agent = useProxy ? sxAgent(sx, target.hostname) : undefined;
   const transport = target.protocol === 'http:' ? http : https;
 
-  const upstreamReq = transport.request(target, { method: req.method, headers, agent }, (upstreamRes) => {
+  const upstreamReq = transport.request(target, { method: req.method, headers: framedLike(req, headers), agent }, (upstreamRes) => {
     const responseHeaders = {};
     for (const [key, value] of Object.entries(upstreamRes.headers)) {
       if (CONNECTION_SPECIFIC_HEADERS.has(key) || key === 'content-encoding' || key === 'content-length') continue;
@@ -3710,7 +3711,7 @@ export function relayUpgrade(req, socket, head, upstream, sx, { client = null, c
   // is not callable as such.
   const transport = /** @type {typeof https} */ (target.protocol === 'http:' ? http : https);
 
-  const upstreamReq = transport.request(target, { method: req.method, headers, agent });
+  const upstreamReq = transport.request(target, { method: req.method, headers: framed(req.method, headers), agent });
 
   upstreamReq.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
     const headerLines = Object.entries(upstreamRes.headers)
