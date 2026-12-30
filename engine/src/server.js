@@ -35,6 +35,7 @@ import { createUsageRecorder, resolveUsageDimensions, usageDimensionHeaderNames 
 import { responsesEventUsage, isResponsesBody, normalizeResponsesUsage } from './responses-usage.js';
 import { classificationPath } from './classification-path.js';
 import { notForModels } from './model-requests.js';
+import { framedLike, sendsBody } from './framing.js';
 import { serveManagementMcp } from './mcp-tools.js';
 import { isLocalAIPath, serveLocalAIPassthrough } from './local-ai.js';
 import { isCliproxyPath, presentedManagementKey, serveCliproxyApi } from './cliproxy-api.js';
@@ -2256,7 +2257,7 @@ export function relayHttpForward(req, res, stripOverage = false, /** @type {Reco
     headers[key] = value;
   }
 
-  const upstreamReq = transport.request(target, { method: req.method, headers, lookup: guardedLookup(req.socket) }, (upstreamRes) => {
+  const upstreamReq = transport.request(target, { method: req.method, headers: framedLike(req, headers), lookup: guardedLookup(req.socket) }, (upstreamRes) => {
     const responseHeaders = {};
     for (const [key, value] of Object.entries(upstreamRes.headers)) {
       if (CONNECTION_SPECIFIC_HEADERS.has(key)) continue;
@@ -2275,7 +2276,7 @@ export function relayHttpForward(req, res, stripOverage = false, /** @type {Reco
     }
   });
   res.on('close', () => upstreamReq.destroy());
-  if (['GET', 'HEAD'].includes(req.method)) upstreamReq.end();
+  if (!sendsBody(req.method)) upstreamReq.end();
   else req.pipe(upstreamReq);
 }
 
@@ -3547,7 +3548,7 @@ function relayStream(req, res, upstream, sx, stripOverage = false, strip = null)
   const agent = useProxy ? sxAgent(sx, target.hostname) : undefined;
   const transport = target.protocol === 'http:' ? http : https;
 
-  const upstreamReq = transport.request(target, { method: req.method, headers, agent }, (upstreamRes) => {
+  const upstreamReq = transport.request(target, { method: req.method, headers: framedLike(req, headers), agent }, (upstreamRes) => {
     const responseHeaders = {};
     for (const [key, value] of Object.entries(upstreamRes.headers)) {
       if (CONNECTION_SPECIFIC_HEADERS.has(key) || key === 'content-encoding' || key === 'content-length') continue;
@@ -3584,7 +3585,7 @@ function relayStream(req, res, upstream, sx, stripOverage = false, strip = null)
   // upstream side too instead of leaking an open connection.
   res.on('close', () => upstreamReq.destroy());
 
-  if (['GET', 'HEAD'].includes(req.method)) upstreamReq.end();
+  if (!sendsBody(req.method)) upstreamReq.end();
   else req.pipe(upstreamReq);
 }
 
@@ -3694,6 +3695,8 @@ export function relayUpgrade(req, socket, head, upstream, sx, { client = null, c
     // credential to us, not to upstream) and the usage-dimension headers in
     // `strip` (the operator's labels, as on the request paths) are dropped.
     if (lk.startsWith(':') || lk === 'host' || lk === 'x-api-key' || isProxyForwardedHeader(lk)) continue;
+    // Agent Pool: a handshake is sent without a body, whatever its method, so it must not announce one (framing.js).
+    if (lk === 'content-length' || lk === 'transfer-encoding') continue;
     // The handshake's own names are exempt even when configured as a
     // dimension, so the handshake reaches upstream as the client sent it:
     // without connection or upgrade a Node upstream sees a plain request, not
@@ -5657,7 +5660,7 @@ export async function forwardRequest(req, res, body, accountManager, upstream, r
         // local model may be loaded from disk inside the request, which takes
         // longer still.
         defaultHeadersTimeoutMs: localEndpoint ? LOCAL_AI_HEADERS_TIMEOUT_MS : defaultHeadersTimeoutFor(account),
-        body: ['GET', 'HEAD'].includes(method) ? undefined : sendBody,
+        body: sendsBody(method) ? sendBody : undefined,
         redirect: 'manual',
       }, sx, route);
     } finally {
