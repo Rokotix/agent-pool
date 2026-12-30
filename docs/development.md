@@ -245,6 +245,14 @@ extension's own Claude Code (`auth status`, from 2.1.41), and when it is signed 
 placeholder the proxy replaces by an account's token (`src/server/editor-sign-in.mjs`). It would hide a real sign-in and its
 claude.ai features, so it is never added over one. The Connect page offers to add or remove it when that changes.
 
+## Remote devices
+
+A device key is only for requests to a model. The list, by method and path, is in `engine/src/model-requests.js`. The remote
+gateway goes by it for every request, whatever its key, and the proxy again for a key with the scope `inference`, which opens no
+tunnel either. An address counts only as it is written there: any other spelling is refused, not repaired. The answer is 404 for
+what is not on the list, 403 for a control route and 400 for what is malformed. The websocket of Codex gets 426, after which
+Codex goes on over HTTP. If a new version of a client needs another address, add it there, with the reason beside it.
+
 ## Claude app
 
 Settings → Connect → Desktop app sets up the Claude app's own mode for gateways (`src/server/claude-app.mjs`): an applied entry in
