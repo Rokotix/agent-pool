@@ -3,11 +3,11 @@
 // The proxy admits loopback callers without a key unless the request carries a forwarding header. cloudflared
 // connects from 127.0.0.1, so pointing it straight at the proxy would rest the whole pool's safety on Cloudflare
 // always adding X-Forwarded-For. The gateway sets that header on every request itself, so the proxy always
-// treats tunnel traffic as remote and requires a key; it also refuses keyless requests and the proxy's control
-// routes before they reach the proxy.
+// treats tunnel traffic as remote and requires a key; it also refuses keyless requests, and all that are not requests
+// to a model, before they reach the proxy.
 
-import { createServer, request as httpRequest } from 'node:http';
-import { cleanHeaders, deny, fail, headOf, isPath, passHead, refusedPath, UNREACHABLE } from './gateway-headers.mjs';
+import { createServer, request as httpRequest, STATUS_CODES } from 'node:http';
+import { cleanHeaders, deny, fail, headOf, notForDevices, passHead, UNREACHABLE } from './gateway-headers.mjs';
 import { portOpen } from './proxy-status.mjs';
 
 const toProxy = (req, port) =>
@@ -30,8 +30,8 @@ export async function startGateway({ proxyPort, readConfig, tap, log }) {
 
   async function onRequest(req, res) {
     if (!req.headers['x-api-key']) return deny(res, 401, 'Agent Pool: this device has no key (x-api-key).');
-    if (!isPath(req.url)) return deny(res, 400, 'Agent Pool: the address must be a path that starts with "/".');
-    if (refusedPath(req.url)) return deny(res, 403, 'Agent Pool: control routes are only available on the host machine.');
+    const refused = notForDevices(req);
+    if (refused) return deny(res, refused.status, `Agent Pool: ${refused.message}`, refused.type);
     const port = await proxyPort();
     if (!port || !(await portOpen(port))) return deny(res, 503, 'Agent Pool: the proxy on the host machine is off.');
     const watch = tap ? await watcher(req) : null;
@@ -54,8 +54,8 @@ export async function startGateway({ proxyPort, readConfig, tap, log }) {
 
   async function onUpgrade(req, socket, first) {
     if (!req.headers['x-api-key']) return fail(socket, 401, 'Unauthorized');
-    if (!isPath(req.url)) return fail(socket, 400, 'Bad Request');
-    if (refusedPath(req.url)) return fail(socket, 403, 'Forbidden');
+    const refused = notForDevices(req, true);
+    if (refused) return fail(socket, refused.status, STATUS_CODES[refused.status]);
     const port = await proxyPort();
     if (!port || !(await portOpen(port))) return fail(socket, 503, 'Service Unavailable');
     const up = httpRequest(toProxy(req, port));
