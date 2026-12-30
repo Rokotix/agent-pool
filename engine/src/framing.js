@@ -2,7 +2,8 @@
 // kept alive and shared by all clients. If the headers name a body that is not sent, the next request of anybody is taken
 // for it; if a body is sent that they do not name, it is read as a request of its own.
 
-const NO_BODY = new Set(['GET', 'HEAD']);       // sent on without the body that a client may have added
+/** Whether a request goes on with its body. HTTP/2 also lets a client write "get", which Node sends on as GET. */
+export const sendsBody = (method = 'GET') => !['GET', 'HEAD'].includes(method.toUpperCase());
 
 /**
  * @template {Record<string, any>} H
@@ -13,7 +14,7 @@ const NO_BODY = new Set(['GET', 'HEAD']);       // sent on without the body that
  */
 export function framed(method = 'GET', headers, length = 0) {
   const name = Object.keys(headers).find(key => key.toLowerCase() === 'content-length');
-  if (NO_BODY.has(method.toUpperCase())) {
+  if (!sendsBody(method)) {
     if (name === undefined) return headers;
     const { [name]: _, ...rest } = headers;
     return /** @type {H} */ (rest);

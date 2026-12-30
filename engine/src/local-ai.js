@@ -35,6 +35,7 @@ import http from 'node:http';
 import { dirname, isAbsolute, join, basename } from 'node:path';
 import { installOxinfer, listInstalled, parseVersion, pruneInstalls, verifyInstalled } from './oxinfer-install.js';
 import { safeLine } from './safe-text.js';
+import { framed } from './framing.js';
 
 /** Thrown for a `localAI` block that cannot be used; the message says why. */
 export class LocalAIConfigError extends Error {}
@@ -956,7 +957,7 @@ export async function serveLocalAIPassthrough(req, res, localAI) {
   const port = Number(new URL(endpoint.url).port);
   await new Promise((resolve) => {
     let received = 0;
-    const upstream = http.request({ host: '127.0.0.1', port, method, path: path + query, headers }, (ures) => {
+    const upstream = http.request({ host: '127.0.0.1', port, method, path: path + query, headers: framed(method, headers) }, (ures) => {
       /** @type {Record<string, string>} */
       const out = {};
       for (const name of RESPONSE_HEADERS) {

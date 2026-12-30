@@ -2,8 +2,12 @@
 // provider takes the next request on that connection, of anybody, for the missing body, or a body for a request.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import http2 from 'node:http2';
 import { ACCOUNT_KEY, engineWorld } from './support/engine-world.mjs';
-import { framedLike } from '../engine/src/framing.js';
+import { serveLocalAIPassthrough } from '../engine/src/local-ai.js';
+import { createProxyRequestListener } from '../engine/src/server.js';
+import { listen } from './support/cleanup.mjs';
 import { ask, DEVICE_KEY, POOL_KEY, raw, upgradeText } from './support/remote-world.mjs';
 
 const BODY = '{"model":"m","max_tokens":1,"messages":[]}';
@@ -83,14 +87,64 @@ test('a DELETE without a body stays without one', async t => {
   }
 });
 
-test('an upgrade does not take a length along either', async t => {
+test('an upgrade announces no body, whatever its method, and spoils nothing when it is refused', async t => {
   const w = await engineWorld(t);
-  await raw(w.port, upgradeText('/v1/code/x', [`x-api-key: ${POOL_KEY}`, 'content-length: 42']).replace('pool.example.com', '127.0.0.1'));
-  assert.deepEqual([w.got.at(-1).url, w.got.at(-1).headers['content-length']], ['/v1/code/x', undefined]);
+  w.upstream.upgrade = (req, socket) => socket.end('HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n');
+  for (const method of ['GET', 'POST']) {
+    for (const header of ['content-length: 42', 'transfer-encoding: chunked']) {
+      const text = upgradeText('/v1/code/x', [`x-api-key: ${POOL_KEY}`, header]).replace('pool.example.com', '127.0.0.1');
+      await raw(w.port, text.replace('GET', method));
+      const { url, headers } = w.got.at(-1);
+      assert.equal(url, '/v1/code/x');
+      assert(!Number(headers['content-length']) && !headers['transfer-encoding'], `${method} ${header}`);
+    }
+  }
 });
 
-test('over HTTP/2 the end of the stream says whether there is a body', () => {
-  const req = endAfterHeaders => ({ method: 'DELETE', headers: {}, httpVersionMajor: 2, stream: { endAfterHeaders } });
-  assert.deepEqual(framedLike(req(false), {}), { 'transfer-encoding': 'chunked' });
-  assert.deepEqual(framedLike(req(true), {}), {});
+/** A server that keeps [method, path, body] of what it gets. */
+async function keeper(t) {
+  const got = [];
+  const { port, close } = await listen(createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    got.push([req.method, req.url, body]);
+    res.end('{}');
+  }));
+  t.after(close);
+  return { got, port };
+}
+
+test('over HTTP/2, where a method can be written in small letters and a body has no header', async t => {
+  const { got, port } = await keeper(t);
+  const proxy = http2.createServer(createProxyRequestListener({ accountManager: {}, upstream: `http://127.0.0.1:${port}` }));
+  await new Promise(done => proxy.listen(0, '127.0.0.1', done));
+  const client = http2.connect(`http://127.0.0.1:${proxy.address().port}`);
+  t.after(() => {
+    client.destroy();
+    proxy.close();
+  });
+  const send = (method, body, more = {}) => new Promise((done, failed) => {
+    const req = client.request({ ':method': method, ':path': '/v1/code/x', ...more }, { endStream: !body });
+    req.on('error', failed).on('end', done).resume();
+    if (body) req.end(body);
+  });
+  const hidden = 'GET /hidden HTTP/1.1\r\nhost: a\r\n\r\n';
+  for (const [method, sent] of [['get', ''], ['GET', ''], ['head', ''], ['DELETE', hidden], ['POST', hidden]]) {
+    for (const more of [{}, { 'content-length': hidden.length }]) {
+      got.length = 0;
+      await send(method, hidden, more);
+      await send('DELETE');
+      assert.deepEqual(got, [[method.toUpperCase(), '/v1/code/x', sent], ['DELETE', '/v1/code/x', '']], method);
+    }
+  }
+});
+
+test('nor does a request to the local AI spoil the next one', async t => {
+  const { got, port } = await keeper(t);
+  const localAI = { enabled: () => true, ensureRunning: async () => ({ url: `http://127.0.0.1:${port}`, key: 'made-up' }) };
+  const proxy = await listen(createServer((req, res) => serveLocalAIPassthrough(req, res, localAI)));
+  t.after(proxy.close);
+  assert.equal((await ask(proxy.port, { path: '/v1/audio/voices', method: 'GET', ...withBody })).status, 200);
+  assert.equal((await ask(proxy.port, { path: '/v1/embeddings', body: BODY })).status, 200);
+  assert.deepEqual(got, [['GET', '/v1/audio/voices', ''], ['POST', '/v1/embeddings', BODY]]);
 });
