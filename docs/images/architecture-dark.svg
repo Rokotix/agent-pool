@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" aria-label="Claude Code, Codex, editors and the Claude app send requests to the proxy of Agent Pool on your computer, which passes them to your Claude and Codex accounts. Other devices reach it through a Cloudflare Tunnel. Your Telegram bot is served by the app.">
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-anchor:middle}.t{font-size:16px;font-weight:600}.s,.l{font-size:13px}</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6e7681"/></marker></defs>
+<rect x="10" y="10" width="640" height="290" rx="16" fill="#10151c" stroke="#3d444d" stroke-dasharray="6 5"/>
+<text x="330" y="36" class="l" fill="#9198a1">Your computer</text>
+<rect x="34" y="56" width="220" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="144" y="84" class="t" fill="#f0f6fc">Claude Code, Codex</text><text x="144" y="104" class="s" fill="#9198a1">in the terminal</text>
+<rect x="34" y="138" width="220" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="144" y="166" class="t" fill="#f0f6fc">VS Code, Cursor, ...</text><text x="144" y="186" class="s" fill="#9198a1">editors based on VS Code</text>
+<rect x="34" y="220" width="220" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="144" y="248" class="t" fill="#f0f6fc">Claude app</text><text x="144" y="268" class="s" fill="#9198a1">on the desktop</text>
+<rect x="390" y="56" width="236" height="146" rx="10" fill="#f0f6fc" stroke="#f0f6fc"/>
+<text x="508" y="125" class="t" fill="#0a0a0a">Proxy</text><text x="508" y="145" class="s" fill="#4a525c">picks the account</text>
+<rect x="390" y="220" width="236" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="508" y="248" class="t" fill="#f0f6fc">App</text><text x="508" y="268" class="s" fill="#9198a1">window and settings</text>
+<rect x="716" y="56" width="220" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="826" y="84" class="t" fill="#f0f6fc">Claude accounts</text><text x="826" y="104" class="s" fill="#9198a1">Anthropic</text>
+<rect x="716" y="138" width="220" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="826" y="166" class="t" fill="#f0f6fc">Codex accounts</text><text x="826" y="186" class="s" fill="#9198a1">OpenAI</text>
+<rect x="390" y="348" width="236" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="508" y="376" class="t" fill="#f0f6fc">Cloudflare Tunnel</text><text x="508" y="396" class="s" fill="#9198a1">off until you set it up</text>
+<rect x="34" y="348" width="220" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="144" y="376" class="t" fill="#f0f6fc">Your other devices</text><text x="144" y="396" class="s" fill="#9198a1">each with its own key</text>
+<rect x="716" y="220" width="220" height="64" rx="10" fill="#151b23" stroke="#3d444d"/>
+<text x="826" y="248" class="t" fill="#f0f6fc">Your Telegram bot</text><text x="826" y="268" class="s" fill="#9198a1">answers, prompts, quota</text>
+<path d="M254 88H388" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/><path d="M254 170H388" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/><path d="M254 252H322V186H388" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M626 88H714" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/><path d="M626 170H714" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M628 252H714" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M508 220V204" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/><path d="M254 380H388" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/><path d="M390 364H356V194H388" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+</svg>
