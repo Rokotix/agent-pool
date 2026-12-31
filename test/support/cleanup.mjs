@@ -20,8 +20,9 @@ process.on('exit', removeAll);
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
 
 export function throwawayFolder() {
-  // Resolved, because macOS reaches its temp folder through a link and Claude Code records the real path.
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ap-')));
+  // Resolved, because macOS reaches its temp folder through a link and Claude Code records the real path. `native`, as only that
+  // writes out a short name of Windows (RUNNER~1), as the app and the engine do.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'ap-')));
   folders.add(dir);
   return dir;
 }

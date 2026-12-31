@@ -63,6 +63,7 @@ export async function app(tg, { from = 'sdk-cli', slow = false, settings, log = 
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !FOREIGN.test(k))),
     HOME: at('home'), USERPROFILE: at('home'), APPDATA: at('appdata'), LOCALAPPDATA: at('local'),
+    XDG_CONFIG_HOME: at('home/.config'),       // set on some computers, and then it would lead out of here
     CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), AP_DATA_DIR: at('data'),
     AP_EDITOR_ROOTS: at('programs'),
     PATH: `${at('bin')}${delimiter}${process.env.PATH}`, UI_PORT: String(ui), TC_PORT: String(await freePort()),

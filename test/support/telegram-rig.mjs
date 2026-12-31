@@ -49,7 +49,7 @@ export async function until(what, check, ms = 10_000, context = () => '') {
 
 /** In a short path: a socket file goes in there. */
 export function folder() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ap-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'ap-')));
   undo.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
