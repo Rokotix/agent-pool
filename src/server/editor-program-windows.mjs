@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { copyFile, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { ROOT } from './environment.mjs';
 
 export const LAUNCHER = 'claude-in-editor.exe', NODE = /^node-[\d.]+\.exe$/;
@@ -91,7 +92,7 @@ export async function installWindowsProgram({ dir, js, sock, program, made = mad
   if (await sizeOf(node) !== await sizeOf(join(made, name))) await replaceProgram(join(made, name), node);
   const list = listOf(program);
   await writeFile(`${list}.tmp`, `${[node, js, sock].join('\n')}\n`);
-  await rename(`${list}.tmp`, list);
+  await replaceFile(`${list}.tmp`, list);
   await replaceProgram(join(made, LAUNCHER), program);
   await tidy(dir, name);
   await tryOut(program, node);

@@ -5,6 +5,7 @@
 import { chmod, copyFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { installWindowsProgram, LAUNCHER, whatRuns } from './editor-program-windows.mjs';
 import { canHaveLauncher, ensureLauncher } from './windows-launcher-build.mjs';
 
@@ -44,7 +45,7 @@ export async function installProgram({ dir, sock }) {
   for (const name of SCRIPTS) {
     const file = join(dir, name);
     await copyFile(join(HERE, name), `${file}.tmp`);
-    await rename(`${file}.tmp`, file);
+    await replaceFile(`${file}.tmp`, file);
   }
   if (WIN) return installWindowsProgram({ dir, js, sock, program });
   await writeFile(`${program}.tmp`, shell(js, sock));

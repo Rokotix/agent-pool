@@ -7,8 +7,9 @@
 // nothing until the app has proved that it has the key.
 
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 
 const WIN = process.platform === 'win32';
 /** The name of what the programs are given: the socket, or the file about the pipe. */
@@ -33,7 +34,7 @@ export function createDoor(file) {
     const name = `agent-pool-${randomUUID()}`, path = WIN ? `\\\\.\\pipe\\${name}` : file.replace(/json$/, 'sock');
     await listening(server, path);
     await writeFile(`${file}.tmp`, JSON.stringify({ path, key }), { mode: 0o600 });
-    await rename(`${file}.tmp`, file);
+    await replaceFile(`${file}.tmp`, file);
   }
   return {
     async open(server) {

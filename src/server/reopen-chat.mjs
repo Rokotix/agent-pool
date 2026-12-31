@@ -1,8 +1,9 @@
 // Has a chat opened again in its editor, by our extension there (src/editor-helper): it closes the tab and opens it anew.
 // Only while the agent is at rest, since whatever runs in the chat ends with its process.
 
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { processes, rests } from './chat-process.mjs';
 import { titlesOf } from './chat-titles.mjs';
 import { createWindowRest } from './window-rest.mjs';
@@ -42,7 +43,7 @@ export function createReopen({ dataDir, helper, openChats, chats }) {
     await rm(join(dir, `${id}.answer`), { force: true });
     await writeFile(`${file}.tmp`, JSON.stringify({ ...about, until: Date.now() + VALID_MS }), { mode: 0o600 });
     asked.set(id, { n, host, at: Date.now(), doneAt: null });
-    await rename(`${file}.tmp`, file);
+    await replaceFile(`${file}.tmp`, file);
   }
   async function answerTo(id, n) {
     try {

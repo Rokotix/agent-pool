@@ -134,7 +134,13 @@ export function start(t, { setting, remoteName } = {}) {
   };
   const write = text => {
     writeFileSync(join(asks, `${ID}.tmp`), text);
-    renameSync(join(asks, `${ID}.tmp`), join(asks, `${ID}.ask`));
+    try {
+      renameSync(join(asks, `${ID}.tmp`), join(asks, `${ID}.ask`));
+    } catch (e) {
+      if (e.code !== 'EPERM') throw e;
+      // Windows, while the extension reads the one before. It reads in this process, so waiting here would not let it end.
+      writeFileSync(join(asks, `${ID}.ask`), text);
+    }
   };
   const about = () => ({ id: ID, host: process.pid, list, titles: [TITLE], others: [], until: Date.now() + 10_000 });
   const ask = (over = {}) => write(JSON.stringify({ n: ++n, ...about(), ...over }));

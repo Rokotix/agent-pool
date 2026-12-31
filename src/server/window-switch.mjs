@@ -1,8 +1,9 @@
 // An editor was connected, or taken off the pool: has its windows with chats from before loaded again, by our extension
 // there, so that nobody has to do it. Each once its chats rest and nobody is at work in it. New chats need none of this.
 
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { isUnder } from './chat-process.mjs';
 import { isRunning } from './editors.mjs';
 import { sessionsFolder } from './open-sessions.mjs';
@@ -26,7 +27,7 @@ export function createWindowSwitch({ helper, rest, times = { look: LOOK_MS, answ
 
   async function ask(dir, about) {
     await writeFile(join(dir, 'ask.tmp'), JSON.stringify(about), { mode: 0o600 });
-    await rename(join(dir, 'ask.tmp'), join(dir, 'ask.json'));
+    await replaceFile(join(dir, 'ask.tmp'), join(dir, 'ask.json'));
   }
   /** The windows that said they are there and still are: { pid, done: nothing in it is from before }. */
   async function present(dir, all) {
