@@ -163,11 +163,14 @@ test('a look from before the clock was set back is not taken for a new one', win
 });
 
 test('a helper that a listed Claude Code started from its own program is not another chat', async t => {
-  const HELPER = "require('child_process').spawn(process.execPath, [...process.execArgv.slice(0, 2), '-e', 'process.stdin.resume()'])";
-  const child = await claude('claude-code', 60_000, HELPER);
+  // Told by its id, not by how many there are: others of this computer, and of other tests, come and go meanwhile.
+  const noted = join(folder(), 'helper');
+  const HELPER = `const c = require('child_process').spawn(process.execPath, [...process.execArgv.slice(0, 2), '-e', 'process.stdin.resume()']);
+    require('fs').writeFileSync(${JSON.stringify(noted)}, String(c.pid))`;
+  const child = await claude('claude-code', 60_000, HELPER), helper = Number(readFileSync(noted, 'utf8'));
   const { chats, list } = world(t), before = await unlisted([{ pid: child.pid, began: Date.now() }]);
-  const all = await unlisted([]);
-  assert.equal(all.filter(pid => pid !== child.pid).length, before.length + 1, 'the helper is there, and left out');
+  assert((await unlisted([])).includes(helper), 'the helper is there');
+  assert(!before.includes(helper), 'and left out');
   list({ pid: child.pid, sessionId: OTHER, startedAt: Date.now() });
   for (const pid of before) list({ pid, sessionId: OTHER });       // others of this computer
   assert.equal(await chats.state(SESSION), 'closed');
