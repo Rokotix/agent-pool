@@ -5,8 +5,9 @@
 // Claude Code runs our SessionStart and Stop hooks in the background; a small script reports the session
 // and the process it runs in, and ends.
 
-import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { alive, clock, isIt } from './claude-processes.mjs';
 import { listed, unlisted } from './open-sessions.mjs';
 
@@ -66,7 +67,7 @@ export function createOpenChats({ dataDir }) {
   const write = async () => {
     const entries = [...await load()].map(([id, { pid, began }]) => [id, pid, began]);
     await writeFile(FILE + '.tmp', JSON.stringify(entries), { mode: 0o600 });
-    await rename(FILE + '.tmp', FILE);
+    await replaceFile(FILE + '.tmp', FILE);
   };
 
   /** A chat's entry in the list whose process runs: { entry, sure }, not `sure` when its process could not be looked at. */

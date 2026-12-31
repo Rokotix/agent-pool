@@ -1,8 +1,9 @@
 // The settings.json of one editor: what it says about Claude Code's variables, a copy before it is changed, and
 // the write itself.
 
-import { readFile, writeFile, rename, stat, lstat, realpath, access, chmod, constants } from 'node:fs/promises';
+import { readFile, writeFile, stat, lstat, realpath, access, chmod, constants } from 'node:fs/promises';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { backupSettings } from './editor-backup.mjs';
 import { userDir } from './editors.mjs';
 import { scan, parseValue } from './jsonc.mjs';
@@ -77,7 +78,7 @@ export async function atomicWrite(ide, text) {
   const tmp = `${path}.agent-pool-${process.pid}.tmp`;
   await writeFile(tmp, text, { mode });
   if (kept) await chmod(tmp, mode);          // the umask must not narrow the file's own mode
-  await rename(tmp, path);
+  await replaceFile(tmp, path);
 }
 
 export const backup = (dataDir, ide, text) => backupSettings(join(dataDir, 'ide-backups'), ide.id, text);

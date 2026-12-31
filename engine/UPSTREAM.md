@@ -21,4 +21,5 @@ Local changes:
 - `classificationPath` in `src/classification-path.js` leaves out empty segments, and `src/server.js` also goes by it for `/v1/oauth/token` and `/api/event_logging`.
 - `src/server.js` answers the websocket of Codex with 426, for every key: the relay led to Anthropic and without an account.
 - `src/framing.js` (new), used in `upstreamFetch` in `src/upstream-fetch.js` in the relays in `src/server.js` and in `serveLocalAIPassthrough` in `src/local-ai.js`: the headers sent upstream name a body exactly when one is sent, so that no request spoils the next one on a shared connection.
+- `src/replace-file.js` (new) and its call in `writeJsonAtomic` in `src/config.js`: on Windows a file that another program has open at that moment is replaced a little later instead of not at all.
 - The `message` listener beside the signals in `src/index.js`: `{ type: 'shutdown' }` over IPC ends the server in order, for Windows, where a signal ends it at once.

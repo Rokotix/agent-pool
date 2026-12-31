@@ -1,4 +1,4 @@
-import { readFile, open, mkdir, chmod, rename, unlink, realpath } from 'node:fs/promises';
+import { readFile, open, mkdir, chmod, unlink, realpath } from 'node:fs/promises';
 import { openSync, writeSync, closeSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { resolveUpstreamProxy, setUpstreamProxy } from './upstream-proxy.js';
 import { ensureAccountIds, accountIdsComplete } from './account-id.js';
 import { envVar, NAME, LEGACY_NAME } from './brand.js';
+import { replaceFile } from './replace-file.js';
 import { decryptSecrets, encryptSecrets, freshKey, hasSealedSecrets, keyFor, KeyNotHeldError, rememberKey, secretsNeedRewrite, wantsSealed, withoutKeyCommand } from './config-secrets.js';
 
 export function getConfigPath() {
@@ -153,7 +154,7 @@ export async function writeJsonAtomic(path, value, { space = 2 } = {}) {
     }
     // `open`'s mode is masked by the umask; make the mode exact regardless.
     await chmod(tmp, 0o600).catch(() => {});
-    await rename(tmp, path);
+    await replaceFile(tmp, path);
   } catch (err) {
     // Never leave a half-written copy of the credentials lying beside the config.
     await unlink(tmp).catch(() => {});

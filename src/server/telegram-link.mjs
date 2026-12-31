@@ -1,8 +1,9 @@
 // The link to the user's bot: what is kept about it in data/telegram.json (owner-only), and calls of the Bot API.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { wholeText } from './telegram-text.mjs';
 
 /** The topic of the message or tap that is being answered: what is sent meanwhile without a topic of its own goes there. */
@@ -61,7 +62,7 @@ export function createLink({ dataDir, api }) {
     if (!link.cfg.token) return;             // disconnected meanwhile
     const tmp = `${file}.tmp`;
     await writeFile(tmp, JSON.stringify(link.cfg, null, 2) + '\n', { mode: 0o600 });
-    await rename(tmp, file);
+    await replaceFile(tmp, file);
   }
 
   /** What goes to the user's chat goes into the topic that is being answered in, unless it names one, also null. */

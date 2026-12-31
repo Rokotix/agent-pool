@@ -1,9 +1,10 @@
 // Our hooks in the settings of Claude Code: adding them to ~/.claude/settings.json (a copy is kept first), and taking them
 // out again, with nothing else changed. open-chats.mjs has two more.
 
-import { readFile, writeFile, rename, mkdir, realpath, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 
 export const HOOK_PATH = '/hooks/agent-pool-claude';
 const HOLD_S = 3600;
@@ -41,5 +42,5 @@ export async function setHooks(entries, backupDir) {
   } else if (before == null) await mkdir(join(path, '..'), { recursive: true });
   const mode = before == null ? 0o600 : (await stat(path)).mode & 0o777, tmp = `${path}.agent-pool.tmp`;
   await writeFile(tmp, JSON.stringify(cfg, null, 2) + '\n', { mode });
-  await rename(tmp, path);
+  await replaceFile(tmp, path);
 }

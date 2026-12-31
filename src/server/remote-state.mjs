@@ -1,8 +1,9 @@
 // What the parts of remote access share: where their files are, the log, how things stand now (`live`), and
 // what is kept over restarts (`saved`, in <data>/remote/remote.json).
 
-import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 
 const MAX_LOG = 64 * 1024;
 const NO_TUNNEL = { enabled: false, hostname: null, tunnelId: null, tunnelName: null };
@@ -28,6 +29,8 @@ export function createRemoteState(dataDir) {
     if (live.log.length > MAX_LOG) live.log = live.log.slice(-MAX_LOG);
   }
 
+  let saving = Promise.resolve();      // one after the other: they share the .tmp file
+
   return {
     paths, live, log,
     saved: { ...NO_TUNNEL },
@@ -40,11 +43,15 @@ export function createRemoteState(dataDir) {
         if (e.code !== 'ENOENT') log(`[agent-pool] the saved remote settings could not be read: ${e.message}`);
       }
     },
-    async save() {
-      await mkdir(DIR, { recursive: true, mode: 0o700 });
-      const tmp = STATE + '.tmp';
-      await writeFile(tmp, JSON.stringify(this.saved, null, 2) + '\n', { mode: 0o600 });
-      await rename(tmp, STATE);
+    save() {
+      const mine = saving.then(async () => {
+        await mkdir(DIR, { recursive: true, mode: 0o700 });
+        const tmp = STATE + '.tmp';
+        await writeFile(tmp, JSON.stringify(this.saved, null, 2) + '\n', { mode: 0o600 });
+        await replaceFile(tmp, STATE);
+      });
+      saving = mine.catch(() => {});       // told to the one who saves
+      return mine;
     },
   };
 }

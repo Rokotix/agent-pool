@@ -8,9 +8,10 @@
 // Versions up to 0.1.3 wrote the rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md instead. Saving
 // removes that block, so agents do not get the rules twice; the rest of those files is left alone.
 
-import { readFile, writeFile, mkdir, rename, stat, realpath } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, stat, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 
 const BLOCK = /\n*<!-- agent-pool:rules:start[^\n]*-->\n[\s\S]*?\n<!-- agent-pool:rules:end -->\n?/;
 const OLD_FILES = {
@@ -45,7 +46,7 @@ function checkFiles(input) {
 async function atomicWrite(p, text, mode = 0o600) {
   const tmp = `${p}.agent-pool-${process.pid}.tmp`;
   await writeFile(tmp, text, { mode });
-  await rename(tmp, p);
+  await replaceFile(tmp, p);
 }
 
 export const rulesFile = dataDir => join(dataDir, 'rules.json');

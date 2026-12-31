@@ -5,9 +5,10 @@
 // files when it starts, so the user has to quit and reopen it.
 
 import { existsSync } from 'node:fs';
-import { chmod, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
+import { replaceFile } from '../../engine/src/replace-file.js';
 import { lacksFeatures, NAMES, withFeatures } from './claude-app-features.mjs';
 
 const ENTRY = { id: 'a9e47b00-1c5d-4f0e-9b1a-3466c1a0de00', name: 'Agent Pool' };
@@ -70,7 +71,7 @@ async function write(path, value) {
   });
   const tmp = `${file}.agent-pool-${process.pid}.tmp`;
   await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  await rename(tmp, file);
+  await replaceFile(tmp, file);
 }
 /** Sets one member, or removes it when `value` is undefined; without any left the file goes too, unless it is a link. */
 async function writeMember(file, object, name, value) {
