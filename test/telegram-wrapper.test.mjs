@@ -114,16 +114,23 @@ test('one listener waits for room, however many lines there are', { skip }, asyn
   assert.equal(c.err, '');
 });
 
+/** What `make` makes, as if the app had started a while ago: right after a start, messages wait for the editors first. */
+function startedBefore(make) {
+  const { now } = Date;
+  Date.now = () => now() - 60_000;
+  try { return make(); } finally { Date.now = now; }
+}
+
 test('nothing is passed on while writing to agents is off', { skip }, async () => {
   const { createDeliver } = await fromApp('deliver.mjs');
   const options = { control: false }, asked = [];
   let free;
   const gate = new Promise(r => { free = r; });
-  const deliver = createDeliver({
+  const deliver = startedBefore(() => createDeliver({
     dataDir: folder(), wrapTaken: () => [], telegram: { options },
     chats: { source: () => ({ kind: 'claude', cwd: '/', oneOff: true }) },
     proxyPort: () => { asked.push(1); return gate.then(() => null); },
-  });
+  }));
   const chat = { id: SESSION }, msg = { text: 'x', images: [] };
   await assert.rejects(deliver.sendToAgent(chat, msg, true), /is off/);
   assert.equal(asked.length, 0);
@@ -164,9 +171,9 @@ async function delivering(work, over = {}) {
     },
   };
   const chats = { source: () => ({ kind: 'claude', cwd: work, oneOff: true }), scan: async () => {}, ...over.chats };
-  const deliver = createDeliver({
+  const deliver = startedBefore(() => createDeliver({
     dataDir: folder(), chats, telegram, wrapTaken: () => [], proxyPort: over.proxyPort || (async () => 1),
-  });
+  }));
   return { deliver, sent, over: ended, chat: { id: SESSION } };
 }
 // It is asked for its version before a run, which is not one.
