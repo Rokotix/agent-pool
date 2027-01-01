@@ -136,10 +136,10 @@ test('a step of the start that hangs does not hold the end longer than the deskt
 const SLOW = `
 import { appendFileSync } from 'node:fs';
 const note = x => appendFileSync(process.env.EVENTS_LOG, x + '\\n');
-note('proxy ' + process.pid);
 const asked = () => { note('asked'); setTimeout(() => { note('done'); process.exit(0); }, 2000); };
 process.on('SIGTERM', asked);
 process.on('message', asked);          // how it is asked on Windows
+note('proxy ' + process.pid);          // only now: the test asks it to end as soon as it reads this
 setInterval(() => {}, 1000);
 `;
 function slowEngine(dir) {
